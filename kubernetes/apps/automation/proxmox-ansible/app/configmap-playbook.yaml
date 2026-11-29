@@ -172,6 +172,17 @@ data:
       vars:
         allowed_ip: "{{ allowed_ip }}"
         ftp_password: "{{ lookup('env', 'FTP_SCANNER_PASSWORD') }}"
+        # Networks behind OPNsense that reach this host on vmbr1 and need a
+        # return route via OPNsense's LAN address (see "Ensure return routes to
+        # the VPN networks"): the scanner/office S2S network, the road-warrior
+        # tunnel, and the WireGuard networks from SECRET_RPC_ALLOWED_NETS
+        # minus the connected LAN.
+        vpn_return_gw: "192.168.10.1"
+        vpn_return_nets: >-
+          {{ (['192.168.40.0/24', '10.10.0.0/24']
+              + (lookup('env', 'RPC_ALLOWED_NETS') | default('', true)).split(',')
+                | map('trim') | reject('equalto', '') | list)
+             | reject('equalto', '192.168.10.0/24') | unique | list }}
         wazuh_manager: "192.168.10.111"
         # Must not exceed the manager's version -- an agent newer than its
         # manager is unsupported. Bump together with the image tags in
@@ -406,13 +417,51 @@ data:
         # caused this line to be appended past `source /etc/network/interfaces.d/*`,
         # outside any iface block, which ifupdown2 refuses to parse. Anchor on
         # the vmbr1 stanza's own address line instead, which is guaranteed present.
-        - name: Ensure LAN route to scanner network (192.168.40.0/24) via OPNsense
+        #
+        # The same applies to every network that reaches this host through
+        # OPNsense's WireGuard: the road-warrior tunnel 10.10.0.0/24 and the
+        # WireGuard networks in SECRET_RPC_ALLOWED_NETS (minus the connected
+        # LAN). Without a route the host answers them via its default route on
+        # the uplink, so SSH and 8006 over the VPN time out. Measured
+        # 2026-11-29: from 10.10.0.2 no answer on 22/8006, from 192.168.40.x
+        # (routed) both open. Since the Hetzner Robot firewall limits 22/8006
+        # on the public address to allowed_ip, the VPN is the only way in from
+        # anywhere else. The site networks are not printed (loop labels are
+        # indices, `diff: false`), as with the RPC lockdown.
+        - name: Ensure return routes to the VPN networks via OPNsense (persistent)
           ansible.builtin.lineinfile:
             path: /etc/network/interfaces
-            regexp: 'post-up ip route add 192\.168\.40\.0/24 via'
-            line: "        post-up ip route add 192.168.40.0/24 via 192.168.10.1"
+            regexp: '^\s*post-up ip route add {{ item | regex_escape }} via'
+            line: "        post-up ip route add {{ item }} via {{ vpn_return_gw }}"
             insertafter: '^\s*address 192\.168\.10\.0/24$'
             state: present
+          loop: "{{ vpn_return_nets }}"
+          loop_control:
+            index_var: vpn_idx
+            label: "net {{ vpn_idx }}"
+          diff: false
+
+        # post-up lines only take effect on ifreload/reboot, so add the routes
+        # live as well. A network is left alone if the host already has a route
+        # to it or to any part of it (`root` selects the exact prefix and every
+        # longer one), so this never shadows a connected or existing route.
+        - name: Read existing routes into the VPN networks
+          ansible.builtin.command: ip -4 route show root {{ item }}
+          loop: "{{ vpn_return_nets }}"
+          loop_control:
+            index_var: vpn_idx
+            label: "net {{ vpn_idx }}"
+          register: vpn_route_state
+          changed_when: false
+          check_mode: false
+
+        - name: Add missing return routes to the VPN networks (live)
+          ansible.builtin.command: ip route add {{ item.item }} via {{ vpn_return_gw }} dev vmbr1
+          loop: "{{ vpn_route_state.results }}"
+          loop_control:
+            index_var: vpn_idx
+            label: "net {{ vpn_idx }}"
+          when: item.stdout | trim | length == 0
 
         # Validate sysctl forwarding is enabled
         - name: Validate IPv4 forwarding sysctl in interfaces
