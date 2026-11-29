@@ -120,8 +120,8 @@ spec:
               PAPERLESS_SOCIAL_ACCOUNT_SYNC_GROUPS: "false"
               PAPERLESS_TASK_WORKERS: 2
               PAPERLESS_TIKA_ENABLED: 1
-              PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg-http.paperless.svc.cluster.local:3000
-              PAPERLESS_TIKA_ENDPOINT: http://tika-http.paperless.svc.cluster.local:9998
+              PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg.paperless.svc.cluster.local:3000
+              PAPERLESS_TIKA_ENDPOINT: http://tika.paperless.svc.cluster.local:9998
               # No TIMEZONE key exists in cluster-secrets (checked: only
               # SECRET_ALLOWED_IP/SECRET_DOMAIN/SECRET_MAIL_SERVER/
               # SECRET_NFS_SERVER) -- ${TIMEZONE} here failed Flux's postBuild
