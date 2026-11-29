@@ -287,7 +287,52 @@ class Tools:
     def _page_params(self, page: int, page_size: int) -> dict[str, Any]:
         return {"page": page, "page_size": min(page_size, self.valves.MAX_PAGE_SIZE)}
 
+    # The agent regularly guesses bulk_edit parameter names ("tag_id",
+    # "tag_ids", modify_tags without "remove_tags") and Paperless answers
+    # 400 ("tag not specified" / "remove_tags not specified"), which costs
+    # a retry per document. Map the guesses we have actually seen onto the
+    # shapes Paperless expects; correct keys are never overridden.
+    _ID_ALIASES = {
+        "set_correspondent": ("correspondent", "correspondent_id"),
+        "set_document_type": ("document_type", "document_type_id"),
+        "set_storage_path": ("storage_path", "storage_path_id"),
+    }
+
+    @classmethod
+    def _normalize_bulk_params(
+        cls, method: str, parameters: dict[str, Any]
+    ) -> tuple[str, dict[str, Any]]:
+        params = dict(parameters or {})
+        if method in ("add_tag", "remove_tag") and "tag" not in params:
+            for key in ("tag_id", "tag_ids", "tags"):
+                if key in params:
+                    value = params.pop(key)
+                    break
+            else:
+                return method, params
+            if isinstance(value, (list, tuple)):
+                if len(value) == 1:
+                    params["tag"] = value[0]
+                else:
+                    target = "add_tags" if method == "add_tag" else "remove_tags"
+                    other = "remove_tags" if method == "add_tag" else "add_tags"
+                    return "modify_tags", {target: list(value), other: []}
+            else:
+                params["tag"] = value
+        elif method == "modify_tags":
+            for alias, key in (("add_tag_ids", "add_tags"), ("remove_tag_ids", "remove_tags")):
+                if key not in params and alias in params:
+                    params[key] = params.pop(alias)
+            params.setdefault("add_tags", [])
+            params.setdefault("remove_tags", [])
+        elif method in cls._ID_ALIASES:
+            key, alias = cls._ID_ALIASES[method]
+            if key not in params and alias in params:
+                params[key] = params.pop(alias)
+        return method, params
+
     def _bulk_edit(self, document_ids: list[int], method: str, parameters: dict[str, Any]) -> str:
+        method, parameters = self._normalize_bulk_params(method, parameters)
         return str(
             self._post(
                 "/api/documents/bulk_edit/",
