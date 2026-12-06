@@ -209,6 +209,22 @@ spec:
             - name: filebeat-certs
               mountPath: /etc/ssl/filebeat
               readOnly: true
+            # API certificate (certificate.yaml, wazuh-manager-api). The
+            # entrypoint copies /wazuh-config-mount/* over /var/ossec with a
+            # plain `cp -r`, i.e. into the PVC-backed api/configuration/ssl,
+            # where the API looks for server.crt/server.key by default
+            # (api.yaml https.cert/key). An existing file keeps its owner
+            # (wazuh) and only gets new content; a new one would be owned by
+            # root, hence mode 0444 on the volume so that wazuh-apid can read
+            # it either way.
+            - name: api-cert
+              mountPath: /wazuh-config-mount/api/configuration/ssl/server.crt
+              subPath: tls.crt
+              readOnly: true
+            - name: api-cert
+              mountPath: /wazuh-config-mount/api/configuration/ssl/server.key
+              subPath: tls.key
+              readOnly: true
             - name: wazuh-manager-master
               mountPath: /var/ossec/api/configuration
               subPath: wazuh/var/ossec/api/configuration
@@ -274,6 +290,10 @@ spec:
           secret:
             secretName: wazuh-filebeat
             defaultMode: 0440
+        - name: api-cert
+          secret:
+            secretName: wazuh-manager-api
+            defaultMode: 0444
   volumeClaimTemplates:
     - metadata:
         name: wazuh-manager-master

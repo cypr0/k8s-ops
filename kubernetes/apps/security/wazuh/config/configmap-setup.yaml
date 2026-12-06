@@ -123,7 +123,7 @@ data:
     INDEXER_PASSWORD (indexer admin), ISMS_API_PASSWORD, ISMS_INDEXER_PASSWORD,
     ISMS_AGENT_NAMES (comma-separated agent names the indexer role may see),
     optional WAZUH_API (https://wazuh:55000), INDEXER (https://indexer:9200),
-    INDEXER_CA (/certs/ca.crt).
+    INDEXER_CA (/certs/ca.crt, the CA of both the API and the indexer).
     """
     import base64
     import json
@@ -143,11 +143,11 @@ data:
     # Exactly the fields the collector reads (its hosts contract, section 2).
     FLS = ["timestamp", "agent.name", "decoder.name", "decoder.parent", "rule.id", "rule.groups", "full_log"]
 
-    # The manager API certificate is self-signed by Wazuh and its CA is not
-    # published; reachability is limited by CiliumNetworkPolicy instead (same as
-    # the dashboard and wazuh-mcp). The indexer is verified against its CA.
-    API_TLS = ssl._create_unverified_context()  # noqa: S323
-    IDX_TLS = ssl.create_default_context(cafile=os.environ.get("INDEXER_CA", "/certs/ca.crt"))
+    # Both the API (certificate wazuh-manager-api) and the indexer present
+    # certificates from the same CA, so both are verified against its ca.crt.
+    CA = os.environ.get("INDEXER_CA", "/certs/ca.crt")
+    API_TLS = ssl.create_default_context(cafile=CA)
+    IDX_TLS = ssl.create_default_context(cafile=CA)
 
     class HttpError(Exception):
         def __init__(self, code, body):
@@ -170,6 +170,8 @@ data:
     def basic(user, password):
         return "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
 
+    # Retries on any connection or TLS error, so a run that starts before the
+    # manager has restarted onto its CA-issued certificate waits for it.
     def wait(base, ctx, path, auth, what, any_answer=False):
         for _ in range(120):
             try:

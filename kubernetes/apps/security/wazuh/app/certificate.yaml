@@ -132,6 +132,42 @@ spec:
     name: wazuh-indexer-ca
     kind: Issuer
 ---
+# Server certificate of the Wazuh API (:55000), from the same CA as the indexer.
+# Before 2026-12 the API ran on the self-signed certificate it generates on
+# first start, which no client could verify. With this one the setup Job and
+# the ISMS collector verify the API against ca.crt (the CA is public; the
+# collector pins it). Copied into place by the image's entrypoint, see
+# statefulset-manager.yaml; Reloader restarts the manager on renewal, because
+# the API reads its certificate only at start.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: wazuh-manager-api
+spec:
+  secretName: wazuh-manager-api
+  commonName: wazuh
+  subject:
+    organizations:
+      - "Wazuh"
+  dnsNames:
+    - wazuh
+    - wazuh.wazuh.svc
+    - wazuh.wazuh.svc.cluster.local
+    # The dashboard's API URL (deployment-dashboard.yaml).
+    - wazuh-manager-master-0.wazuh-cluster
+    - wazuh-manager-master-0.wazuh-cluster.wazuh.svc.cluster.local
+  duration: 8760h # 1y
+  renewBefore: 720h # 30d
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    encoding: PKCS8
+  usages:
+    - server auth
+  issuerRef:
+    name: wazuh-indexer-ca
+    kind: Issuer
+---
 # Client certificate the manager's Filebeat uses to ship alerts to the indexer.
 apiVersion: cert-manager.io/v1
 kind: Certificate
