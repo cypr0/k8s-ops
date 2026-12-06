@@ -65,14 +65,40 @@ data:
     fi
 
     # CHECK_FLAGS is deliberately unquoted: it must split into two arguments,
-    # or vanish when empty.
+    # or vanish when empty. A failing playbook no longer ends the script on
+    # the spot (set -e): its exit code is kept, the ISMS summary below still
+    # reports the run as failed, and the Job fails with that code at the end.
+    STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    RC=0
     ansible-playbook \
       -i /tmp/inventory.ini \
       /scripts/hardening.yml \
       $${CHECK_FLAGS} \
       -e "allowed_ip=$${ALLOWED_IP}" \
       -e "proxmox_host=$${PROXMOX_SSH_HOST}" \
-      -e "ansible_pubkey_env_name=PROXMOX_ANSIBLE_SSH_PUBKEY"
+      -e "ansible_pubkey_env_name=PROXMOX_ANSIBLE_SSH_PUBKEY" || RC=$$?
+    FINISHED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+    # ISMS nightly summary (isms_summary.yml): one line for the Wazuh agent to
+    # ship, written only for real runs - a dry run must not look like evidence.
+    # The revision is a digest over every file of this ConfigMap, as the Job
+    # has no git checkout to take a commit from.
+    if [ -z "$${CHECK_FLAGS}" ]; then
+      RESULT=completed
+      [ "$${RC}" -eq 0 ] || RESULT=failed
+      REVISION="sha256:$(cat /scripts/* | sha256sum | cut -c1-64)"
+      SUMMARY_RC=0
+      ansible-playbook \
+        -i /tmp/inventory.ini \
+        /scripts/isms_summary.yml \
+        -e "isms_run_id=$${HOSTNAME:-proxmox-ansible}" \
+        -e "isms_started_at=$${STARTED_AT}" \
+        -e "isms_finished_at=$${FINISHED_AT}" \
+        -e "isms_revision=$${REVISION}" \
+        -e "isms_result=$${RESULT}" || SUMMARY_RC=$$?
+      [ "$${RC}" -ne 0 ] || RC=$${SUMMARY_RC}
+    fi
+    exit "$${RC}"
 
   fix_key.py: |
     import re, sys
@@ -7782,3 +7808,1606 @@ data:
         condition: all
         rules:
           - 'c:/usr/local/lib/isms/pve-sca hostfs-permissions -> r:^PASS'
+  isms_summary.yml: |-
+    # ISMS nightly summary: one line per real (non-check) run, which the Wazuh
+    # agent ships to the manager (decoder isms-ansible-summary, rule 100950).
+    #
+    # Started by run.sh as a second ansible-playbook call after hardening.yml, so
+    # that a failed hardening run still reports (run.result=failed) instead of
+    # leaving the ISMS with a stale line. run.sh passes the run metadata as extra
+    # vars: isms_run_id, isms_started_at, isms_finished_at, isms_revision and
+    # isms_result. In a dry run (ANSIBLE_CHECK=1) run.sh does not start it at all.
+    #
+    # The probe (isms_summary.py) compares the host with isms_baseline.json and
+    # prints counters plus an inventory of what made them non-zero. Only the
+    # counters go into the line; the inventory is printed here, in the job log,
+    # for curating the baseline. Nothing in the line is a free string, a list or
+    # an address: the collector would drop it anyway.
+    - name: Proxmox Host — ISMS nightly summary
+      hosts: proxmox_ansible
+      become: yes
+      gather_facts: no
+      vars:
+        isms_summary_log: /var/log/isms/proxmox-ansible-summary.log
+        # The CIS recommendations whose state this summary reports; each one is
+        # re-checked read-only by the probe after hardening.yml has run. "apply"
+        # stays "none" until the playbook itself remediates the item.
+        isms_summary_recs:
+          - "1.2.1.3"
+          - "1.2.1.4"
+          - "1.2.1.5"
+          - "1.2.1.6"
+          - "1.2.1.7"
+          - "1.2.1.8"
+          - "1.2.1.9"
+          - "1.6.10"
+          - "2.3.1.1"
+          - "2.3.3.1"
+          - "3.3.1.1"
+          - "3.3.1.2"
+          - "3.3.1.3"
+          - "3.3.2.1"
+          - "3.3.2.2"
+          - "5.1.1"
+          - "5.1.2"
+          - "5.3.1.4"
+          - "6.2.4.1"
+          - "6.2.4.2"
+          - "6.2.4.3"
+          - "6.2.4.4"
+          - "6.2.4.5"
+          - "6.2.4.6"
+          - "6.2.4.7"
+          - "6.2.4.8"
+          - "6.2.4.9"
+          - "6.2.4.10"
+      tasks:
+        - name: ISMS summary | never in a dry run
+          ansible.builtin.assert:
+            that: not ansible_check_mode
+            fail_msg: run.sh starts this playbook only for real runs (ANSIBLE_CHECK unset)
+            quiet: true
+
+        - name: ISMS summary | program directory
+          ansible.builtin.file:
+            path: /usr/local/lib/isms
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: ISMS summary | install the probe and its baseline
+          ansible.builtin.copy:
+            src: "/scripts/{{ item.src }}"
+            dest: "/usr/local/lib/isms/{{ item.dest }}"
+            owner: root
+            group: root
+            mode: "{{ item.mode }}"
+          loop:
+            - {src: isms_summary.py, dest: summary, mode: "0750"}
+            - {src: isms_baseline.json, dest: baseline.json, mode: "0640"}
+          loop_control:
+            label: "{{ item.dest }}"
+          diff: false
+
+        - name: ISMS summary | state directory
+          ansible.builtin.file:
+            path: /var/lib/isms
+            state: directory
+            owner: root
+            group: root
+            mode: "0750"
+
+        - name: ISMS summary | run the probe
+          ansible.builtin.command:
+            argv:
+              - /usr/bin/python3
+              - /usr/local/lib/isms/summary
+              - --baseline
+              - /usr/local/lib/isms/baseline.json
+              - --state-dir
+              - /var/lib/isms
+              - --write-state
+          register: isms_probe
+          changed_when: false
+          # A probe that dies leaves facts and recs out of the line, which the ISMS
+          # reports as error; the line itself must still be written.
+          failed_when: false
+
+        - name: ISMS summary | build the line
+          vars:
+            probe: "{{ isms_probe.stdout | from_json if (isms_probe.rc == 0 and isms_probe.stdout | length > 0) else {} }}"
+            # Only the recs this summary is about, each with apply "none" for now.
+            known: "{{ isms_summary_recs | select('in', probe.recs | default({})) | list }}"
+          ansible.builtin.set_fact:
+            isms_summary:
+              schema: 1
+              run:
+                id: "{{ isms_run_id }}"
+                started_at: "{{ isms_started_at }}"
+                finished_at: "{{ isms_finished_at }}"
+                playbook_revision: "{{ isms_revision }}"
+                result: "{{ isms_result }}"
+                check_mode: false
+              recs: >-
+                {{ dict(known | zip(known | map('extract', probe.recs | default({}))
+                                         | map('combine', {'apply': 'none'}))) }}
+              facts: "{{ probe.facts | default({}) }}"
+            isms_probe_out: "{{ probe }}"
+
+        - name: ISMS summary | log directory
+          ansible.builtin.file:
+            path: /var/log/isms
+            state: directory
+            owner: root
+            group: wazuh
+            mode: "0750"
+
+        # lineinfile would de-duplicate; every run must append its own line.
+        - name: ISMS summary | append the line
+          ansible.builtin.shell:
+            cmd: |
+              set -eu
+              umask 027
+              touch {{ isms_summary_log }}
+              chown root:wazuh {{ isms_summary_log }}
+              chmod 0640 {{ isms_summary_log }}
+              printf '%s\n' "$$LINE" >> {{ isms_summary_log }}
+          environment:
+            LINE: "isms-ansible-summary: {{ isms_summary | to_json(separators=[',', ':'], sort_keys=true) }}"
+
+        - name: ISMS summary | weekly rotation
+          ansible.builtin.copy:
+            dest: /etc/logrotate.d/isms-ansible-summary
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              {{ isms_summary_log }} {
+                  weekly
+                  rotate 8
+                  compress
+                  delaycompress
+                  missingok
+                  notifempty
+                  create 0640 root wazuh
+              }
+
+        - name: ISMS summary | result
+          ansible.builtin.debug:
+            msg:
+              - "run: {{ isms_summary.run }}"
+              - "recs not verified: {{ isms_summary.recs | dict2items | rejectattr('value.verified') | map(attribute='key') | list }}"
+              - "recs missing: {{ isms_summary_recs | difference(isms_summary.recs.keys() | list) }}"
+              - "facts: {{ isms_summary.facts }}"
+              - "probe errors: {{ isms_probe_out.errors | default('probe failed: rc=' ~ isms_probe.rc ~ ' ' ~ (isms_probe.stderr | default('') | truncate(300))) }}"
+
+        - name: ISMS summary | why recs failed (job log only)
+          ansible.builtin.debug:
+            msg: "{{ isms_probe_out.rec_details | default({}) | dict2items | selectattr('key', 'in', isms_summary.recs | dict2items | rejectattr('value.verified') | map(attribute='key') | list) | items2dict }}"
+
+        - name: ISMS summary | inventory for curating the baseline (job log only)
+          ansible.builtin.debug:
+            var: isms_probe_out.inventory
+
+        # Last, after the line is written: a probe that crashed or printed no JSON
+        # fails the Job, so it shows up before the ISMS reports the gap as error.
+        - name: ISMS summary | the probe itself must have worked
+          ansible.builtin.assert:
+            that:
+              - isms_probe.rc == 0
+              - isms_probe_out.facts is defined
+            fail_msg: "ISMS summary probe failed (rc={{ isms_probe.rc }}); the line was written without its results"
+            quiet: true
+  isms_summary.py: |-
+    #!/usr/bin/env python3
+    """ISMS nightly summary probe for the Proxmox host (docs/apps/proxmox-ansible.md).
+
+    Run by isms_summary.yml after the hardening playbook. Prints one JSON object:
+
+      recs        {rec: {"verified": bool}}  read-only re-check of each CIS item the
+                  playbook is responsible for
+      rec_details {rec: short text}          why, for the job log only
+      facts       {block: {field: int|bool|null|ENUM}}  counters against the
+                  baseline (/usr/local/lib/isms/baseline.json)
+      inventory   {name: [...]}              what made a counter non-zero, so the
+                  baseline can be curated; job log only, never sent to Wazuh
+      errors      {block: text}              a block that could not be computed;
+                  it is left out of facts, which the ISMS reports as an error
+
+    Read only, with one exception: --write-state keeps the first-seen date of each
+    pending package in <state-dir>/patch-state.json (needed for patch_state).
+    Standard library only; Debian's python3 is enough.
+    """
+    import argparse
+    import fnmatch
+    import functools
+    import glob
+    import grp
+    import ipaddress
+    import json
+    import os
+    import pwd
+    import re
+    import shlex
+    import stat
+    import subprocess
+    import sys
+    import time
+
+    # ================================================================ CIS rec re-checks
+    # Read only. One function per recommendation the playbook is responsible for;
+    # each returns (verified, detail) and never raises.
+
+    _RC_BIN_DIRS = ("/usr/sbin", "/usr/bin", "/sbin", "/bin")
+    _RC_SYSCTL_DIRS = ("/etc/sysctl.d", "/run/sysctl.d", "/usr/local/lib/sysctl.d",
+                       "/usr/lib/sysctl.d", "/lib/sysctl.d")
+    _RC_AUDITD_CONF = "/etc/audit/auditd.conf"
+    _RC_AUDIT_TOOLS = ("auditctl", "aureport", "ausearch", "auditd", "augenrules")
+    _RC_SSHD_CONFIG = "/etc/ssh/sshd_config"
+    _RC_SSHD_DROPIN = "/etc/ssh/sshd_config.d"
+    _RC_WALK_LIMIT = 50000
+
+    # ---------------------------------------------------------------- generic helpers
+
+    def _rc_d(msg, limit=160):
+        msg = " ".join(str(msg).split())
+        return msg if len(msg) <= limit else msg[:limit - 3] + "..."
+
+    def _rc_safe(fn):
+        """Wrap a check so it never raises and always yields (bool, short str)."""
+        @functools.wraps(fn)
+        def wrapper():
+            try:
+                ok, msg = fn()
+                return bool(ok), _rc_d(msg)
+            except Exception as exc:  # noqa: BLE001 - checks must never raise
+                return False, _rc_d("error: %s: %s" % (type(exc).__name__, exc))
+        return wrapper
+
+    def _rc_which(name, dirs=_RC_BIN_DIRS):
+        for d in dirs:
+            p = os.path.join(d, name)
+            if os.path.isfile(p) and os.access(p, os.X_OK):
+                return p
+        return None
+
+    def _rc_run(args, timeout=10):
+        """Run a command (no shell); returns (returncode or None, stdout)."""
+        try:
+            env = dict(os.environ, LC_ALL="C", LANG="C")
+            p = subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=env)
+            return p.returncode, p.stdout
+        except (OSError, subprocess.SubprocessError, ValueError):
+            return None, ""
+
+    def _rc_read(path):
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return fh.read()
+
+    def _rc_uname(uid):
+        try:
+            return pwd.getpwuid(uid).pw_name
+        except KeyError:
+            return str(uid)
+
+    def _rc_gname(gid):
+        try:
+            return grp.getgrgid(gid).gr_name
+        except KeyError:
+            return str(gid)
+
+    def _rc_gids(*names):
+        """Resolve group names to gids; unknown names are dropped."""
+        out = {0} if "root" in names else set()
+        for g in grp.getgrall():
+            if g.gr_name in names:
+                out.add(g.gr_gid)
+        return out
+
+    def _rc_mode_excess(mode, maxmode):
+        """Bits set in mode that are not allowed by maxmode (0 means compliant)."""
+        return mode & ~maxmode & 0o7777
+
+    def _rc_attr_problems(path, maxmode=None, uids=(0,), gids=(0,), follow=True):
+        """List of problems for one path. Raises OSError if the path is missing."""
+        st = os.stat(path) if follow else os.lstat(path)
+        mode = stat.S_IMODE(st.st_mode)
+        probs = []
+        if maxmode is not None and _rc_mode_excess(mode, maxmode):
+            probs.append("%s mode %04o (max %04o)" % (path, mode, maxmode))
+        if uids is not None and st.st_uid not in uids:
+            probs.append("%s owner %s" % (path, _rc_uname(st.st_uid)))
+        if gids is not None and st.st_gid not in gids:
+            probs.append("%s group %s" % (path, _rc_gname(st.st_gid)))
+        return probs
+
+    def _rc_path_check(path, maxmode, uids=(0,), gids=(0,), missing_ok=False):
+        """Single path check (stat follows symlinks, like stat -L)."""
+        try:
+            probs = _rc_attr_problems(path, maxmode, uids, gids)
+        except FileNotFoundError:
+            return missing_ok, "%s does not exist" % path
+        if probs:
+            return False, "; ".join(probs)
+        return True, "%s ok%s" % (path, "" if maxmode is None else " (max %04o)" % maxmode)
+
+    def _rc_files_check(paths, maxmode, uids=(0,), gids=(0,), label="files", follow=True):
+        """Check many paths; vanished paths are skipped. Pass if no problems."""
+        bad, n = [], 0
+        for p in sorted(set(paths)):
+            try:
+                probs = _rc_attr_problems(p, maxmode, uids, gids, follow=follow)
+            except OSError:
+                continue
+            n += 1
+            bad.extend(probs)
+        if bad:
+            return False, "%d issue(s): %s" % (len(bad), "; ".join(bad[:3]))
+        return True, "%d %s checked, all ok" % (n, label)
+
+    def _rc_walk(top, follow=False, maxdepth=None, xdev=False, prune=()):
+        """Yield regular files below top, roughly like find [-L] -type f [-maxdepth] [-xdev]."""
+        try:
+            tst = os.stat(top)
+        except OSError:
+            return
+        if not stat.S_ISDIR(tst.st_mode):
+            return
+        seen, stack, count = set(), [(top, 1)], 0
+        while stack:
+            d, depth = stack.pop()
+            try:
+                dst = os.stat(d)
+                names = sorted(os.listdir(d))
+            except OSError:
+                continue
+            if (dst.st_dev, dst.st_ino) in seen:
+                continue  # symlink loop guard
+            seen.add((dst.st_dev, dst.st_ino))
+            for n in names:
+                count += 1
+                if count > _RC_WALK_LIMIT:
+                    return
+                p = os.path.join(d, n)
+                try:
+                    st = os.stat(p) if follow else os.lstat(p)
+                except OSError:
+                    continue
+                if xdev and st.st_dev != tst.st_dev:
+                    continue
+                if stat.S_ISREG(st.st_mode):
+                    yield p
+                elif stat.S_ISDIR(st.st_mode) and p not in prune \
+                        and (maxdepth is None or depth < maxdepth):
+                    stack.append((p, depth + 1))
+
+    def _rc_list_entries(d):
+        """Non-hidden entries of a directory (what a shell '*' glob returns)."""
+        try:
+            return [os.path.join(d, n) for n in sorted(os.listdir(d)) if not n.startswith(".")]
+        except OSError:
+            return []
+
+    # ---------------------------------------------------------------- APT key / source helpers
+
+    _RC_SIGNED_BY = re.compile(r"\bSigned-By\b\s*[=:]\s*(\S+)", re.I)
+
+    def _rc_signed_by_paths(files):
+        """Key file paths referenced by Signed-By in .list/.sources files."""
+        out = set()
+        for f in files:
+            try:
+                text = _rc_read(f)
+            except OSError:
+                continue
+            for m in _RC_SIGNED_BY.finditer(text):
+                for part in m.group(1).rstrip("]").split(","):
+                    if part.startswith("/"):
+                        out.add(part)
+        return out
+
+    def _rc_apt_source_files(base="/etc/apt"):
+        d = os.path.join(base, "sources.list.d")
+        return [os.path.join(base, "sources.list")] + sorted(
+            glob.glob(os.path.join(d, "*.list")) + glob.glob(os.path.join(d, "*.sources")))
+
+    # ---------------------------------------------------------------- sysctl helpers
+
+    def _rc_ufw_sysctl_file(default_file="/etc/default/ufw"):
+        try:
+            text = _rc_read(default_file)
+        except OSError:
+            return None
+        path = None
+        for line in text.splitlines():
+            m = re.match(r"\s*IPT_SYSCTL=(.*)$$", line)
+            if m:
+                path = m.group(1).strip().strip("\"'")
+        return path if path and os.path.isfile(path) else None
+
+    def _rc_sysctl_files(dirs=_RC_SYSCTL_DIRS, conf="/etc/sysctl.conf", ufw_default="/etc/default/ufw"):
+        """Config files in the order they are applied (last one wins)."""
+        chosen = {}
+        for d in dirs:
+            try:
+                names = os.listdir(d)
+            except OSError:
+                continue
+            for n in names:
+                if n.endswith(".conf") and n not in chosen:  # earlier dir masks later ones
+                    chosen[n] = os.path.join(d, n)
+        files = [chosen[n] for n in sorted(chosen)]
+        seen = {os.path.realpath(f) for f in files}
+        if os.path.isfile(conf) and os.path.realpath(conf) not in seen:
+            files.append(conf)
+        ufw = _rc_ufw_sysctl_file(ufw_default)
+        if ufw and os.path.realpath(ufw) not in seen:
+            files.append(ufw)  # ufw applies its file after systemd-sysctl
+        return files
+
+    def _rc_sysctl_file_value(path, key):
+        """Last value assigned to key in one file (dot or slash notation), or None."""
+        val = None
+        try:
+            text = _rc_read(path)
+        except OSError:
+            return None
+        for line in text.splitlines():
+            s = line.strip()
+            if not s or s[0] in "#;" or "=" not in s:
+                continue
+            k, v = s.split("=", 1)
+            if k.strip().lstrip("-").strip().replace("/", ".") == key:
+                val = v.strip()
+        return val
+
+    def _rc_sysctl_persisted(key, **kw):
+        """(effective persisted value, file it came from) or (None, None)."""
+        val, src = None, None
+        for f in _rc_sysctl_files(**kw):
+            v = _rc_sysctl_file_value(f, key)
+            if v is not None:
+                val, src = v, f
+        return val, src
+
+    def _rc_sysctl_running(key, proc="/proc/sys"):
+        try:
+            return _rc_read(os.path.join(proc, key.replace(".", "/"))).strip()
+        except OSError:
+            return None
+
+    def _rc_ipv6_enabled(sysfs="/sys/module/ipv6/parameters/disable", proc="/proc/sys"):
+        try:
+            if not re.match(r"\s*0\b", _rc_read(sysfs)):
+                return False
+        except OSError:
+            return False  # module parameter missing: the audit treats IPv6 as not enabled
+        return not (_rc_sysctl_running("net.ipv6.conf.all.disable_ipv6", proc) == "1"
+                    and _rc_sysctl_running("net.ipv6.conf.default.disable_ipv6", proc) == "1")
+
+    def _rc_sysctl_zero(key, ipv6=False):
+        if ipv6 and not _rc_ipv6_enabled():
+            return True, "IPv6 not enabled; %s not applicable" % key
+        run = _rc_sysctl_running(key)
+        val, src = _rc_sysctl_persisted(key)
+        probs = []
+        if run is None:
+            probs.append("running value unreadable")
+        elif run != "0":
+            probs.append("running %s=%s" % (key, run))
+        if val is None:
+            probs.append("not set in any sysctl config file")
+        elif val != "0":
+            probs.append("persisted %s=%s (%s)" % (key, val, src))
+        if probs:
+            return False, "; ".join(probs)
+        return True, "%s=0 running and persisted in %s" % (key, src)
+
+    # ---------------------------------------------------------------- service / ssh / audit helpers
+
+    def _rc_unit_state(unit):
+        """(enabled, active) as the audit greps them; None if systemctl is unavailable."""
+        sc = _rc_which("systemctl")
+        if not sc:
+            return None
+        _, en = _rc_run([sc, "is-enabled", unit])
+        _, ac = _rc_run([sc, "is-active", unit])
+        return "enabled" in en, any(l.startswith("active") for l in ac.splitlines())
+
+    def _rc_sshd_includes(conf=_RC_SSHD_CONFIG):
+        """Include patterns from the main sshd config (relative ones resolve under /etc/ssh)."""
+        pats = []
+        try:
+            text = _rc_read(conf)
+        except OSError:
+            return pats
+        for line in text.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0].lower() == "include":
+                for p in parts[1:]:
+                    pats.append(p if p.startswith("/") else os.path.join("/etc/ssh", p))
+        return pats
+
+    def _rc_parse_sshd_banner(text):
+        m = re.search(r"^banner\s+(/\S+)", text, re.I | re.M)
+        return m.group(1) if m else None
+
+    def _rc_auditd_value(name, conf=_RC_AUDITD_CONF):
+        """Last 'name = value' in auditd.conf; None if unset. Raises OSError if conf missing."""
+        val = None
+        for line in _rc_read(conf).splitlines():
+            m = re.match(r"\s*%s\s*=\s*(.*?)\s*$$" % re.escape(name), line, re.I)
+            if m:
+                val = m.group(1)
+        return val or None
+
+    def _rc_audit_logdir(conf=_RC_AUDITD_CONF):
+        """(directory, None) or (None, reason)."""
+        if not os.path.exists(conf):
+            return None, "%s not found (auditd installed?)" % conf
+        lf = _rc_auditd_value("log_file", conf)
+        if not lf:
+            return None, "log_file not set in %s" % conf
+        d = os.path.dirname(lf)
+        if not os.path.isdir(d):
+            return None, "audit log directory %s missing" % d
+        return d, None
+
+    def _rc_audit_conf_files(base="/etc/audit"):
+        return [p for p in _rc_walk(base)
+                if fnmatch.fnmatch(os.path.basename(p), "*.conf")
+                or fnmatch.fnmatch(os.path.basename(p), "*.rules")]
+
+    def _rc_audit_tools():
+        """(resolved paths, missing names); /sbin is a symlink to /usr/sbin on trixie."""
+        found, missing = [], []
+        for t in _RC_AUDIT_TOOLS:
+            for d in ("/sbin", "/usr/sbin"):
+                if os.path.exists(os.path.join(d, t)):
+                    found.append(os.path.join(d, t))
+                    break
+            else:
+                missing.append(t)
+        return found, missing
+
+    def _rc_tools_check(maxmode, uids, gids):
+        found, missing = _rc_audit_tools()
+        if missing:
+            return False, "audit tool(s) missing: %s" % ", ".join(missing)
+        return _rc_files_check(found, maxmode, uids, gids, "audit tools")
+
+    def _rc_parse_apt_policy(text):
+        inst = cand = None
+        for line in text.splitlines():
+            s = line.strip()
+            if inst is None and s.startswith("Installed:"):
+                inst = s.split(":", 1)[1].strip()
+            elif cand is None and s.startswith("Candidate:"):
+                cand = s.split(":", 1)[1].strip()
+        return inst, cand
+
+    def _rc_chrony_files(main="/etc/chrony/chrony.conf"):
+        """Main chrony config plus files pulled in via confdir/sourcedir."""
+        files = [main]
+        try:
+            text = _rc_read(main)
+        except OSError:
+            return files
+        for line in text.splitlines():
+            parts = line.split()
+            if len(parts) < 2 or parts[0] not in ("confdir", "sourcedir"):
+                continue
+            for loc in parts[1:]:
+                if os.path.isdir(loc):
+                    d, pat = loc, "*"
+                elif re.search(r"/\*\.[^#/]*\s*$$", loc) or os.path.isfile(loc):
+                    d, pat = os.path.dirname(loc), os.path.basename(loc)
+                else:
+                    continue
+                files += [os.path.realpath(p) for p in _rc_walk(d, follow=True)
+                          if fnmatch.fnmatch(os.path.basename(p), pat)]
+        return files
+
+    def _rc_chrony_sources(files):
+        rx = re.compile(r"^\s*(server|pool)(\s+|\s*:\s*).+\b", re.I | re.M)
+        hits = []
+        for f in files:
+            try:
+                if rx.search(_rc_read(f)):
+                    hits.append(f)
+            except OSError:
+                continue
+        return hits
+
+    # ---------------------------------------------------------------- checks
+
+    def _rc_c_apt_keys():
+        roots = ("/usr/share/keyrings/", "/etc/apt/trusted.gpg.d/")
+        step1 = [p for r in roots for p in _rc_walk(r, follow=True, xdev=True)
+                 if fnmatch.fnmatch(os.path.basename(p), "*gpg")]
+        ok1, d1 = _rc_files_check(step1, 0o644, label="keyring files")
+        extra = set()
+        for ref in _rc_signed_by_paths(_rc_apt_source_files()):
+            real = os.path.realpath(ref)
+            if os.path.exists(ref) and not real.startswith(roots):
+                extra.add(real)  # keys outside the two standard dirs
+        ok2, d2 = _rc_files_check(extra, 0o644, label="other Signed-By keys")
+        if not ok1:
+            return False, d1
+        if not ok2:
+            return False, "Signed-By key: " + d2
+        return True, "%s; %s" % (d1, d2)
+
+    def _rc_c_sources_files():
+        files = [p for p in _rc_list_entries("/etc/apt/sources.list.d") if os.path.isfile(p)]
+        return _rc_files_check(files, 0o644, label="sources.list.d files")
+
+    def _rc_c_banner():
+        sshd = _rc_which("sshd")
+        if not sshd:
+            return True, "sshd not installed; no banner file to check"
+        rc, out = _rc_run([sshd, "-T"])
+        if rc != 0:
+            return False, "error: sshd -T failed (rc=%s)" % rc
+        banner = _rc_parse_sshd_banner(out)
+        if not banner:
+            return True, "no sshd Banner file configured (see 1.6.5)"
+        return _rc_path_check(banner, 0o644, missing_ok=True)
+
+    def _rc_c_single_timesync():
+        tsd = _rc_unit_state("systemd-timesyncd.service")
+        chr_ = _rc_unit_state("chrony.service")
+        if tsd is None or chr_ is None:
+            return False, "systemctl not available; cannot determine time daemons"
+        in_use = [n for n, s in (("systemd-timesyncd", tsd), ("chrony", chr_)) if any(s)]
+        if len(in_use) == 1:
+            return True, "only %s is enabled/active" % in_use[0]
+        if not in_use:
+            return False, "no time sync daemon enabled or active"
+        return False, "both chrony and systemd-timesyncd are enabled/active"
+
+    def _rc_c_chrony():
+        st = _rc_unit_state("chrony.service")
+        if st is None:
+            return False, "systemctl not available; cannot tell if chrony is in use"
+        if not any(st):
+            return True, "chrony not in use; not applicable"
+        hits = _rc_chrony_sources(_rc_chrony_files())
+        if hits:
+            return True, "server/pool configured in %d file(s), e.g. %s" % (len(hits), hits[0])
+        return False, "no server/pool line in chrony configuration"
+
+    def _rc_c_sshd_config():
+        ok, d = _rc_path_check(_RC_SSHD_CONFIG, 0o600)
+        if not ok:
+            return False, d
+        files = {p for p in _rc_walk(_RC_SSHD_DROPIN, xdev=True) if p.endswith(".conf")}
+        for pat in _rc_sshd_includes():
+            files.update(p for p in glob.glob(pat) if os.path.isfile(p))
+        ok2, d2 = _rc_files_check(files, 0o600, label="drop-in files")
+        return ok2, d2 if not ok2 else "%s; %s" % (d, d2)
+
+    def _rc_c_sshd_dropin_dir():
+        dirs = [_RC_SSHD_DROPIN]
+        for pat in _rc_sshd_includes():  # extra Include dirs (other than /etc/ssh itself)
+            d = os.path.dirname(pat)
+            if glob.has_magic(pat) and not glob.has_magic(d) and d not in dirs \
+                    and d.rstrip("/") != "/etc/ssh":
+                dirs.append(d)
+        bad = []
+        for d in dirs:
+            try:
+                bad += _rc_attr_problems(d, 0o700)
+            except FileNotFoundError:
+                continue
+        if bad:
+            return False, "; ".join(bad)
+        return True, "sshd drop-in dir(s) ok or absent: %s" % ", ".join(dirs)
+
+    def _rc_c_cracklib_latest():
+        pkg = "cracklib-runtime"
+        dq, ac = _rc_which("dpkg-query"), _rc_which("apt-cache")
+        if not dq or not ac:
+            return False, "dpkg-query/apt-cache not available"
+        rc, out = _rc_run([dq, "-W", "-f=$${Status}", pkg])
+        if rc != 0 or not out.strip().endswith(" installed"):
+            return False, "%s is not installed" % pkg
+        _, pol = _rc_run([ac, "policy", pkg], timeout=30)  # local lists only, no update
+        inst, cand = _rc_parse_apt_policy(pol)
+        if not inst or inst == "(none)" or not cand or cand == "(none)":
+            return False, "cannot determine installed/candidate version of %s" % pkg
+        if inst != cand:
+            return False, "%s %s installed, candidate %s" % (pkg, inst, cand)
+        return True, "%s %s installed and equals apt candidate" % (pkg, inst)
+
+    def _rc_c_auditlog(maxmode, uids, label):
+        d, why = _rc_audit_logdir()
+        if not d:
+            return False, why
+        return _rc_files_check(_rc_walk(d, maxdepth=1), maxmode, uids, None, label, False)
+
+    def _rc_c_auditlog_group():
+        if not os.path.exists(_RC_AUDITD_CONF):
+            return True, "%s not found; nothing to check" % _RC_AUDITD_CONF
+        lg = _rc_auditd_value("log_group")
+        if lg and lg.lower() not in ("root", "adm"):
+            return False, "log_group=%s (expected root or adm)" % lg
+        lf = _rc_auditd_value("log_file")
+        if not lf:
+            return False, "log_file not set in %s" % _RC_AUDITD_CONF
+        d = os.path.dirname(lf)
+        files = _rc_walk(d, follow=True, prune=(os.path.join(d, "lost+found"),))
+        ok, det = _rc_files_check(files, None, None, _rc_gids("root", "adm"), "audit log files")
+        return ok, det if not ok else "log_group %s; %s" % (lg or "unset", det)
+
+    def _rc_c_auditlog_dir():
+        d, why = _rc_audit_logdir()
+        if not d:
+            return False, why
+        return _rc_path_check(d, 0o750, None, None)
+
+    def _rc_c_auditconf(maxmode, uids, gids):
+        return _rc_files_check(_rc_audit_conf_files(), maxmode, uids, gids, "audit config files")
+
+    _rc_S = _rc_safe
+
+    REC_CHECKS = {
+        "1.2.1.3": _rc_S(_rc_c_apt_keys),
+        "1.2.1.4": _rc_S(lambda: _rc_path_check("/etc/apt/trusted.gpg.d", 0o755)),
+        "1.2.1.5": _rc_S(lambda: _rc_path_check("/etc/apt/auth.conf.d", 0o755)),
+        "1.2.1.6": _rc_S(lambda: _rc_files_check(_rc_list_entries("/etc/apt/auth.conf.d"),
+                                                 0o640, label="auth.conf.d entries")),
+        "1.2.1.7": _rc_S(lambda: _rc_path_check("/usr/share/keyrings", 0o755)),
+        "1.2.1.8": _rc_S(lambda: _rc_path_check("/etc/apt/sources.list.d", 0o755)),
+        "1.2.1.9": _rc_S(_rc_c_sources_files),
+        "1.6.10": _rc_S(_rc_c_banner),
+        "2.3.1.1": _rc_S(_rc_c_single_timesync),
+        "2.3.3.1": _rc_S(_rc_c_chrony),
+        # 3.3.x: platform deviation documented elsewhere; expected False on a routing PVE host
+        "3.3.1.1": _rc_S(lambda: _rc_sysctl_zero("net.ipv4.ip_forward")),
+        "3.3.1.2": _rc_S(lambda: _rc_sysctl_zero("net.ipv4.conf.all.forwarding")),
+        "3.3.1.3": _rc_S(lambda: _rc_sysctl_zero("net.ipv4.conf.default.forwarding")),
+        "3.3.2.1": _rc_S(lambda: _rc_sysctl_zero("net.ipv6.conf.all.forwarding", ipv6=True)),
+        "3.3.2.2": _rc_S(lambda: _rc_sysctl_zero("net.ipv6.conf.default.forwarding", ipv6=True)),
+        "5.1.1": _rc_S(_rc_c_sshd_config),
+        "5.1.2": _rc_S(_rc_c_sshd_dropin_dir),
+        "5.3.1.4": _rc_S(_rc_c_cracklib_latest),
+        "6.2.4.1": _rc_S(lambda: _rc_c_auditlog(0o640, None, "audit log files")),
+        "6.2.4.2": _rc_S(lambda: _rc_c_auditlog(None, (0,), "audit log files")),
+        "6.2.4.3": _rc_S(_rc_c_auditlog_group),
+        "6.2.4.4": _rc_S(_rc_c_auditlog_dir),
+        "6.2.4.5": _rc_S(lambda: _rc_c_auditconf(0o640, None, None)),
+        "6.2.4.6": _rc_S(lambda: _rc_c_auditconf(None, (0,), None)),
+        "6.2.4.7": _rc_S(lambda: _rc_c_auditconf(None, None, (0,))),
+        "6.2.4.8": _rc_S(lambda: _rc_tools_check(0o755, None, None)),
+        "6.2.4.9": _rc_S(lambda: _rc_tools_check(None, (0,), None)),
+        "6.2.4.10": _rc_S(lambda: _rc_tools_check(None, None, (0,))),
+    }
+
+    # ================================================================ fact blocks
+
+    # ---------------------------------------------------------------- shared helpers
+
+    def _run(cmd, timeout=30):
+        """stdout of a command, "" if it is missing or fails to start."""
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+            return r.stdout
+        except (OSError, subprocess.SubprocessError):
+            return ""
+
+    def _read(path):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                return f.read()
+        except OSError:
+            return None
+
+    def _sysctl(key):
+        v = _read("/proc/sys/" + key.replace(".", "/"))
+        return None if v is None else v.strip()
+
+    def _ifaces(ignore):
+        out = []
+        for name in sorted(os.listdir("/sys/class/net")):
+            if name == "lo" or any(fnmatch.fnmatchcase(name, p) for p in ignore):
+                continue
+            out.append(name)
+        return out
+
+    def _if_addrs(fam):
+        """{iface: [ip_interface]} for global addresses of one family ("-4"/"-6")."""
+        res = {}
+        try:
+            data = json.loads(_run(["ip", "-j", fam, "addr", "show", "scope", "global"]) or "[]")
+        except ValueError:
+            data = []
+        for link in data:
+            for a in link.get("addr_info", []):
+                try:
+                    res.setdefault(link.get("ifname"), []).append(
+                        ipaddress.ip_interface(f"{a['local']}/{a.get('prefixlen', 128)}"))
+                except (KeyError, ValueError):
+                    pass
+        return res
+
+    # ---------------------------------------------------------------- kernel_modules
+
+    def facts_kernel_modules(bl, inv):
+        """Filesystem (kernel/fs, without nls) and network (kernel/net) modules of the
+        running kernel against the allow-list: loaded ones, and loadable ones that are
+        neither allow-listed nor disabled (install /bin/false|true AND blacklist)."""
+        allow = bl.get("kernel_modules", {}).get("allow", [])
+        base = f"/lib/modules/{os.uname().release}/kernel"
+        mods = {}                                     # name -> relative path
+        for top in ("fs", "net"):
+            for root, _, files in os.walk(os.path.join(base, top)):
+                rel_root = os.path.relpath(root, base)
+                if rel_root.startswith("fs/nls"):
+                    continue
+                for fn in files:
+                    if ".ko" in fn:
+                        mods.setdefault(fn.split(".ko")[0].replace("-", "_"), f"{rel_root}/{fn}")
+        if not mods:
+            return None
+        listed = {n for n, p in mods.items() if any(fnmatch.fnmatchcase(p, a) for a in allow)}
+        loaded = {l.split()[0] for l in (_read("/proc/modules") or "").splitlines() if l.strip()}
+        cfg = _run(["modprobe", "--showconfig"], 60)
+        inst = {m.replace("-", "_") for m in re.findall(r"^install\s+(\S+)\s+(?:/usr)?/bin/(?:false|true)\s*$$", cfg, re.M)}
+        black = {m.replace("-", "_") for m in re.findall(r"^blacklist\s+(\S+)\s*$$", cfg, re.M)}
+        unl_loaded = sorted(n for n in mods if n in loaded and n not in listed)
+        unl_open = sorted(n for n in mods if n not in listed and not (n in inst and n in black))
+        inv["kernel_modules_unlisted_loaded"] = [mods[n] for n in unl_loaded]
+        inv["kernel_modules_unlisted_loadable_dirs"] = sorted(
+            {os.path.dirname(mods[n]) for n in unl_open})
+        return {"modules_total": len(mods), "allowlisted": len(listed),
+                "unlisted_loaded": len(unl_loaded), "unlisted_loadable_not_disabled": len(unl_open)}
+
+    # ---------------------------------------------------------------- apt_sources
+
+    ALLOWED_KEYRING_DIRS = ("/usr/share/keyrings/", "/etc/apt/keyrings/")
+
+    def facts_apt_sources(bl, inv):
+        entries = []                                   # (file, signed_by or None)
+        files = ["/etc/apt/sources.list"] + sorted(glob.glob("/etc/apt/sources.list.d/*.list"))
+        for f in files:
+            for line in (_read(f) or "").splitlines():
+                m = re.match(r"^\s*deb(?:-src)?\s+(\[[^\]]*\])?", line)
+                if not m:
+                    continue
+                opts = m.group(1) or ""
+                sb = re.search(r"signed-by=([^\s\]]+)", opts)
+                entries.append((f, sb.group(1) if sb else None))
+        for f in sorted(glob.glob("/etc/apt/sources.list.d/*.sources")):
+            for stanza in re.split(r"\n\s*\n", _read(f) or ""):
+                fields, key = {}, None
+                for line in stanza.splitlines():
+                    if line.startswith("#"):
+                        continue
+                    if line[:1] in (" ", "\t") and key:
+                        fields[key] += "\n" + line.strip()
+                    elif ":" in line:
+                        key, _, val = line.partition(":")
+                        key = key.strip().lower()
+                        fields[key] = val.strip()
+                if "types" not in fields or fields.get("enabled", "yes").lower() in ("no", "false", "0"):
+                    continue
+                sb = fields.get("signed-by")
+                if sb and "BEGIN PGP" in sb:
+                    sb = "inline"
+                entries.append((f, sb or None))
+        without = sum(1 for _, sb in entries if not sb)
+        outside = sorted({sb for _, sb in entries if sb and sb != "inline"
+                          for p in sb.split(",") if not p.startswith(ALLOWED_KEYRING_DIRS)})
+        trusted = [p for p in glob.glob("/etc/apt/trusted.gpg.d/*") if os.path.isfile(p)]
+        if os.path.isfile("/etc/apt/trusted.gpg"):
+            trusted.append("/etc/apt/trusted.gpg")
+        inv["apt_without_signed_by"] = sorted({f for f, sb in entries if not sb})
+        inv["apt_keyrings_outside"] = outside
+        inv["apt_trusted_gpg"] = sorted(trusted)
+        return {"sources_total": len(entries), "sources_without_signed_by": without,
+                "keyrings_outside_allowed_dirs": len(outside), "trusted_gpg_keys": len(trusted)}
+
+    # ---------------------------------------------------------------- patch_state
+
+    def _days_since(ts, now):
+        return max(0, int((now - ts) // 86400))
+
+    def facts_patch_state(bl, inv, state_dir, write_state):
+        now = time.time()
+        out = _run(["apt", "list", "--upgradable"], 120)
+        pending = sorted({l.split("/")[0] for l in out.splitlines() if "/" in l and "[upgradable" in l})
+        held = set(_run(["apt-mark", "showhold"]).split())
+        unheld = [p for p in pending if p not in held]
+        sf = os.path.join(state_dir, "patch-state.json")
+        try:
+            first = json.loads(_read(sf) or "{}").get("first_seen", {})
+        except ValueError:
+            first = {}
+        first = {p: first.get(p, now) for p in unheld}
+        if write_state:
+            os.makedirs(state_dir, mode=0o750, exist_ok=True)
+            tmp = sf + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump({"first_seen": first}, f)
+            os.replace(tmp, sf)
+        oldest = _days_since(min(first.values()), now) if first else None
+        # Newest installed kernel vs the running one.
+        # The kernels proxmox-boot-tool keeps on the ESPs, else every /boot/vmlinuz-*;
+        # either way only versions whose image is in /boot (its mtime dates the install).
+        running = os.uname().release
+        kernels = [os.path.basename(p)[len("vmlinuz-"):] for p in glob.glob("/boot/vmlinuz-*")]
+        pbt = set(re.findall(r"^\s*(\d+\.\d+\S*)\s*$$", _run(["proxmox-boot-tool", "kernel", "list"]), re.M))
+        if pbt & set(kernels):
+            kernels = sorted(pbt & set(kernels))
+
+        def vkey(v):
+            return [int(x) if x.isdigit() else x for x in re.split(r"[.\-+~]", v)]
+
+        reboot = None
+        if kernels:
+            newest = max(kernels, key=vkey)
+            if newest != running:
+                try:
+                    reboot = _days_since(os.stat(f"/boot/vmlinuz-{newest}").st_mtime, now)
+                except OSError:
+                    reboot = None
+            inv["kernel_running_newest"] = [running, newest]
+        inv["patch_pending_unheld"] = unheld[:50]
+        return {"upgradable_unheld": len(unheld), "oldest_pending_days": oldest,
+                "kernel_reboot_pending_days": reboot}
+
+    # ---------------------------------------------------------------- listening_services
+
+    def _bind_class(addr, uplink_addrs):
+        a = addr.strip("[]").split("%")[0]
+        if a in ("*", "0.0.0.0", "::"):
+            return "wildcard"
+        try:
+            ip = ipaddress.ip_address(a)
+        except ValueError:
+            return "other"
+        if ip.is_loopback:
+            return "loopback"
+        if any(ip == i.ip for i in uplink_addrs):
+            return "uplink"
+        return "local"
+
+    def _sockets(uplink_addrs):
+        socks = []
+        for line in _run(["ss", "-H", "-tulpn"]).splitlines():
+            parts = line.split()
+            if len(parts) < 5:
+                continue
+            proto = parts[0]
+            local = parts[4]
+            addr, _, port = local.rpartition(":")
+            procs = re.findall(r'\("([^"]+)"', line)
+            socks.append({"proto": "tcp" if proto.startswith("tcp") else "udp",
+                          "port": int(port) if port.isdigit() else -1,
+                          "proc": procs[0] if procs else "?",
+                          "bind": _bind_class(addr, uplink_addrs)})
+        return socks
+
+    def facts_listening_services(bl, inv, ctx):
+        allow = bl.get("listening_services", {}).get("allow", [])
+
+        def listed(s):
+            for a in allow:
+                ports = a.get("ports", [a.get("port")])
+                if a.get("proc") not in ("*", s["proc"]) or a.get("proto", s["proto"]) != s["proto"]:
+                    continue
+                if "*" not in ports and s["port"] not in ports:
+                    continue
+                if s["bind"] in a.get("bind", ["loopback", "local", "wildcard", "uplink"]):
+                    return True
+            return False
+
+        socks = ctx["sockets"]
+        unl = [s for s in socks if not listed(s)]
+        upl = [s for s in unl if s["bind"] in ("wildcard", "uplink")]
+        inv["listening_unlisted"] = sorted({f"{s['proto']}/{s['port']} {s['proc']} {s['bind']}" for s in unl})
+        return {"sockets_total": len(socks), "unlisted": len(unl), "uplink_bound_unlisted": len(upl)}
+
+    # ---------------------------------------------------------------- ipv6
+
+    def facts_ipv6(bl, inv, ctx):
+        want = bl.get("ipv6", {})
+        ignore = want.get("ignore_ifaces", [])
+        soll = want.get("ifaces", {})
+        v6 = ctx["addrs6"]
+        dev = []
+        actual = {}
+        ifs = _ifaces(ignore)
+        for i in ifs:
+            a = {"disable_ipv6": _sysctl(f"net.ipv6.conf.{i}.disable_ipv6") == "1",
+                 "global": bool(v6.get(i)),
+                 "forwarding": _sysctl(f"net.ipv6.conf.{i}.forwarding") == "1"}
+            actual[i] = a
+            s = soll.get(i)
+            if s is None:
+                dev.append(f"{i}: no target state")
+                continue
+            dev += [f"{i}.{k}={a[k]}" for k in a if k in s and s[k] != a[k]]
+        pol = ctx["fw6"].policy_verdict("filter", "INPUT", ctx["probe_in"](6))
+        if want.get("input_policy") and pol != want["input_policy"]:
+            dev.append(f"ip6 INPUT {pol}")
+        inv["ipv6_interfaces"] = {i: "".join(k[0] if v else "-" for k, v in a.items()) for i, a in actual.items()}
+        inv["ipv6_deviations"] = dev
+        return {"interfaces_total": len(ifs), "deviations": len(dev)}
+
+    # ---------------------------------------------------------------- suid_sgid
+
+    SUID_SKIP_FS = {"nfs", "nfs4", "proc", "smb", "smb3", "cifs", "vfat", "iso9660", "efivarfs",
+                    "selinuxfs", "sysfs", "cgroup", "cgroup2", "bpf", "tracefs", "debugfs", "securityfs",
+                    "pstore", "configfs", "fusectl", "mqueue", "hugetlbfs", "autofs", "binfmt_misc", "devpts"}
+
+    def _suid_mounts(prune):
+        """Mount points to search: what findmnt lists, minus pseudo/remote/removable
+        file systems, mounts that are noexec or nosuid anyway, and guest storage."""
+        res = []
+        for line in _run(["findmnt", "-Rnl", "-o", "TARGET,FSTYPE,OPTIONS"]).splitlines():
+            parts = line.split()
+            if len(parts) < 3:
+                continue
+            target, fs, opts = parts[0], parts[1], parts[2].split(",")
+            if fs in SUID_SKIP_FS or "noexec" in opts or "nosuid" in opts:
+                continue
+            if any(target == g or target.startswith(g + "/") for g in prune):
+                continue
+            res.append(target)
+        return res or ["/"]
+
+    def facts_suid_sgid(bl, inv, ctx):
+        base = bl.get("suid_sgid", {}).get("baseline", {})
+        prune = ctx["guest_paths"]
+        found = {}
+        for mnt in _suid_mounts(prune):
+            try:
+                dev = os.lstat(mnt).st_dev
+            except OSError:
+                continue
+            for root, dirs, files in os.walk(mnt, topdown=True):
+                keep = []
+                for d in dirs:
+                    p = os.path.join(root, d)
+                    if p in prune:
+                        continue
+                    try:
+                        if os.lstat(p).st_dev != dev:   # -xdev: another mount, searched on its own
+                            continue
+                    except OSError:
+                        continue
+                    keep.append(d)
+                dirs[:] = keep
+                for fn in files:
+                    p = os.path.join(root, fn)
+                    try:
+                        st = os.lstat(p)
+                    except OSError:
+                        continue
+                    if stat.S_ISREG(st.st_mode) and st.st_mode & 0o6000:
+                        found[p] = f"{stat.S_IMODE(st.st_mode):o} {_uname(st.st_uid)} {_gname(st.st_gid)}"
+        new = sorted(p for p in found if p not in base)
+        changed = sorted(p for p in found if p in base and base[p] != found[p])
+        inv["suid_sgid_not_in_baseline"] = [f"{p} {found[p]}" for p in new]
+        inv["suid_sgid_changed"] = [f"{p} {base[p]} -> {found[p]}" for p in changed]
+        return {"files_total": len(found), "not_in_baseline": len(new), "changed_vs_baseline": len(changed)}
+
+    def _uname(uid):
+        try:
+            return pwd.getpwuid(uid).pw_name
+        except KeyError:
+            return str(uid)
+
+    def _gname(gid):
+        try:
+            return grp.getgrgid(gid).gr_name
+        except KeyError:
+            return str(gid)
+
+    # ---------------------------------------------------------------- encryption_at_rest
+
+    def _storage_cfg():
+        """{storage id: {"type": t, key: value}} from /etc/pve/storage.cfg."""
+        res, cur = {}, None
+        for line in (_read("/etc/pve/storage.cfg") or "").splitlines():
+            m = re.match(r"^(\w+):\s*(\S+)", line)
+            if m:
+                cur = res.setdefault(m.group(2), {"type": m.group(1)})
+            elif cur is not None and line.strip():
+                k, _, v = line.strip().partition(" ")
+                cur[k] = v.strip()
+        return res
+
+    def _mount_source(path):
+        out = _run(["findmnt", "-n", "-o", "SOURCE,FSTYPE", "-T", path]).split()
+        return (out[0], out[1]) if len(out) >= 2 else (None, None)
+
+    def _zfs_props(ds):
+        props = {}
+        for line in _run(["zfs", "get", "-H", "-o", "property,value",
+                          "encryption,keystatus,keylocation", ds]).splitlines():
+            k, _, v = line.partition("\t")
+            props[k] = v.strip()
+        return props
+
+    def _crypt_backed(dev):
+        """True if a block device sits on a dm-crypt (LUKS2) mapping."""
+        out = _run(["lsblk", "-s", "-n", "-o", "TYPE", dev])
+        return "crypt" in out.split()
+
+    def facts_encryption_at_rest(bl, inv):
+        cfg = bl.get("encryption_at_rest", {})
+        name_re = re.compile(cfg.get("vm_name_regex", ".*"))
+        stores = _storage_cfg()
+        targets = {}                                   # label -> ("zfs", dataset) | ("block", dev) | ("unknown", why)
+        for conf in sorted(glob.glob("/etc/pve/qemu-server/*.conf")):
+            text = (_read(conf) or "").split("\n[", 1)[0]
+            name = re.search(r"^name:\s*(\S+)", text, re.M)
+            if not name_re.search(name.group(1) if name else ""):
+                continue
+            for m in re.finditer(r"^(?:scsi|virtio|sata|ide|efidisk|tpmstate)\d+:\s*([^,\s]+)(.*)$$", text, re.M):
+                vol, rest = m.group(1), m.group(2)
+                if "media=cdrom" in rest or vol == "none" or ":" not in vol:
+                    continue
+                sid, _, vname = vol.partition(":")
+                st = stores.get(sid, {})
+                if st.get("type") == "zfspool":
+                    targets[f"{sid}:{vname}"] = ("zfs", f"{st.get('pool')}/{vname}")
+                elif st.get("type") in ("dir", "nfs", "cifs", "btrfs"):
+                    src, fs = _mount_source(st.get("path", "/"))
+                    targets[f"{sid}:{vname}"] = ("zfs", src) if fs == "zfs" else ("unknown", f"{st['type']} on {fs}")
+                elif st.get("type") in ("lvm", "lvmthin"):
+                    vg = st.get("vgname")
+                    lv = vname
+                    targets[f"{sid}:{vname}"] = ("block", f"/dev/{vg}/{lv}")
+                else:
+                    targets[f"{sid}:{vname}"] = ("unknown", st.get("type", "no storage.cfg entry"))
+        for line in (_read("/etc/exports") or "").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            path = line.split()[0].strip('"')
+            src, fs = _mount_source(path)
+            targets[f"nfs:{path}"] = ("zfs", src) if fs == "zfs" else ("unknown", f"export on {fs}")
+        noncompliant, plaintext, status = 0, 0, {}
+        for label, (kind, ref) in sorted(targets.items()):
+            ok = False
+            if kind == "zfs" and ref:
+                p = _zfs_props(ref)
+                ok = p.get("encryption") == "aes-256-gcm" and p.get("keystatus") == "available"
+                kl = p.get("keylocation", "")
+                if kl.startswith("file://"):
+                    ksrc, kfs = _mount_source(kl[len("file://"):])
+                    if kfs == "zfs" and ksrc and ksrc.split("/")[0] == ref.split("/")[0]:
+                        plaintext += 1
+                status[label] = f"{p.get('encryption', '?')}/{p.get('keystatus', '?')}"
+            elif kind == "block":
+                ok = _crypt_backed(ref)
+                status[label] = "luks" if ok else "plain"
+            else:
+                status[label] = f"unknown ({ref})"
+            noncompliant += 0 if ok else 1
+        inv["encryption_storages"] = status
+        return {"storages_total": len(targets), "storages_noncompliant": noncompliant,
+                "keylocation_plaintext_same_pool": plaintext}
+
+    # ---------------------------------------------------------------- iptables model
+
+    class _Fw:
+        """iptables-save of one family, with a conservative packet walk.
+
+        A rule whose matches cannot all be evaluated is assumed to MATCH when it
+        would let the packet through (ACCEPT, DNAT, a jump) and to NOT match when it
+        would stop it (DROP, REJECT), so unknowns always count against compliance.
+        """
+
+        TERMINAL = {"ACCEPT", "DROP", "REJECT"}
+
+        def __init__(self, family):
+            self.family = family
+            self.tables = {}
+            cmd = "iptables-save" if family == 4 else "ip6tables-save"
+            table = None
+            for line in _run([cmd], 30).splitlines():
+                if line.startswith("*"):
+                    table = self.tables.setdefault(line[1:].strip(), {"policy": {}, "rules": {}})
+                elif line.startswith(":") and table is not None:
+                    name, pol = line[1:].split()[:2]
+                    table["policy"][name] = pol
+                    table["rules"].setdefault(name, [])
+                elif line.startswith("-A ") and table is not None:
+                    try:
+                        toks = shlex.split(line)
+                    except ValueError:
+                        toks = line.split()
+                    table["rules"].setdefault(toks[1], []).append(toks[2:])
+
+        def rules(self, table, chain):
+            return self.tables.get(table, {}).get("rules", {}).get(chain, [])
+
+        def policy(self, table, chain):
+            return self.tables.get(table, {}).get("policy", {}).get(chain, "ACCEPT")
+
+        @staticmethod
+        def _ports(spec):
+            out = []
+            for part in spec.split(","):
+                a, _, b = part.partition(":")
+                if a.isdigit():
+                    out.append((int(a), int(b) if b.isdigit() else int(a)))
+            return out
+
+        def _match(self, toks, pkt):
+            """-> (matches: bool|None, target, target args). None = unknown."""
+            i, neg, unknown, ok = 0, False, False, True
+            target, targs = None, []
+            while i < len(toks):
+                t = toks[i]
+                if t == "!":
+                    neg = True
+                    i += 1
+                    continue
+                arg = toks[i + 1] if i + 1 < len(toks) else ""
+                res = None
+                if t in ("-j", "-g"):
+                    target, targs = arg, toks[i + 2:]
+                    break
+                if t in ("-i", "-o"):
+                    val = pkt.get("in" if t == "-i" else "out")
+                    pat = arg[:-1] if arg.endswith("+") else arg
+                    res = None if val is None else (val.startswith(pat) if arg.endswith("+") else val == arg)
+                    i += 2
+                elif t == "-p":
+                    res = arg in (pkt["proto"], "all")
+                    i += 2
+                elif t == "-s":
+                    try:
+                        res = ipaddress.ip_address(pkt["src"]) in ipaddress.ip_network(arg, strict=False)
+                    except ValueError:
+                        res = None
+                    i += 2
+                elif t in ("--dport", "--dports", "--destination-port", "--destination-ports"):
+                    res = any(a <= pkt["dport"] <= b for a, b in self._ports(arg))
+                    i += 2
+                elif t == "-m":
+                    i += 2                              # module name; its options follow
+                    neg = False
+                    continue
+                elif t in ("--comment",):
+                    i += 2
+                    neg = False
+                    continue
+                elif t in ("--state", "--ctstate"):
+                    res = "NEW" in arg.split(",")
+                    i += 2
+                else:                                   # -d, --match-set, addrtype, ...
+                    unknown = True
+                    i += 2 if not arg.startswith("-") else 1
+                    neg = False
+                    continue
+                if res is None:
+                    unknown = True
+                elif res == neg:
+                    ok = False
+                neg = False
+            if not ok:
+                return False, target, targs
+            return (None if unknown else True), target, targs
+
+        def walk(self, table, chain, pkt, depth=0):
+            """-> (verdict, rule tokens that decided it). Verdict ACCEPT/DROP/REJECT/DNAT/... or None (fell through)."""
+            if depth > 20:
+                return "ACCEPT", None
+            for toks in self.rules(table, chain):
+                m, target, targs = self._match(toks, pkt)
+                if m is False or target is None:
+                    continue
+                permissive = target not in ("DROP", "REJECT")
+                if m is None and not permissive:
+                    continue
+                if target in self.tables.get(table, {}).get("rules", {}):
+                    v, why = self.walk(table, target, pkt, depth + 1)
+                    if v is not None:
+                        return v, why
+                    continue
+                if target == "RETURN":
+                    return None, None
+                if target in self.TERMINAL or target in ("DNAT", "SNAT", "MASQUERADE", "REDIRECT"):
+                    return target, toks
+            return None, None
+
+        def policy_verdict(self, table, chain, pkt):
+            v, _ = self.walk(table, chain, pkt)
+            return v if v is not None else self.policy(table, chain)
+
+    # ---------------------------------------------------------------- host_firewall
+
+    def _pve_option(path, key, default):
+        sec = None
+        for line in (_read(path) or "").splitlines():
+            s = line.strip()
+            if s.startswith("["):
+                sec = s.upper()
+            elif sec == "[OPTIONS]" and s.split(":")[0].strip() == key:
+                return s.split(":", 1)[1].strip() == "1"
+        return default
+
+    def facts_host_firewall(bl, inv, ctx):
+        cfg = bl.get("host_firewall", {})
+        node = os.uname().nodename.split(".")[0]
+        cluster = _pve_option("/etc/pve/firewall/cluster.fw", "enable", False)
+        host = _pve_option(f"/etc/pve/nodes/{node}/host.fw", "enable", True)
+        status = _run(["pve-firewall", "status"])
+        active = "enabled/running" in status
+        pol = {}
+        for fam in (4, 6):
+            fw = ctx["fw4"] if fam == 4 else ctx["fw6"]
+            pol[fam] = fw.policy_verdict("filter", "INPUT", ctx["probe_in"](fam))
+        # Management ports that something listens on beyond loopback, and that a
+        # packet from an unapproved (documentation) address reaches on any interface.
+        mgmt = {(m["proto"], p) for m in cfg.get("mgmt_ports", []) for p in m["ports"]}
+        listening = {(s["proto"], s["port"]) for s in ctx["sockets"] if s["bind"] != "loopback"}
+        unrestricted = []
+        for proto, port in sorted(mgmt & listening):
+            for fam, fw in ((4, ctx["fw4"]), (6, ctx["fw6"])):
+                if fam == 6 and not ctx["addrs6"]:
+                    continue
+                for iface in ctx["ifaces_with_addr"][fam]:
+                    pkt = ctx["probe_in"](fam, iface=iface, proto=proto, dport=port)
+                    nat, _ = fw.walk("nat", "PREROUTING", pkt)
+                    if nat == "DNAT":
+                        continue
+                    if fw.policy_verdict("filter", "INPUT", pkt) == "ACCEPT":
+                        unrestricted.append(f"{proto}/{port} v{fam} {iface}")
+        inv["mgmt_unrestricted"] = sorted(set(unrestricted))
+        return {"cluster_enabled": cluster, "host_enabled": host, "service_active": active,
+                "input_policy_v4": pol[4], "input_policy_v6": pol[6],
+                "mgmt_ports_unrestricted": len({u.split()[0] for u in unrestricted})}
+
+    # ---------------------------------------------------------------- forwarding
+
+    def _rule_text(toks):
+        return " ".join(toks)
+
+    def _reachable(fw, table, start):
+        """start and every user chain a packet can be sent to from it."""
+        seen, todo = [], [start]
+        chains = fw.tables.get(table, {}).get("rules", {})
+        while todo:
+            c = todo.pop()
+            if c in seen:
+                continue
+            seen.append(c)
+            for toks in fw.rules(table, c):
+                for flag in ("-j", "-g"):
+                    if flag in toks and toks.index(flag) + 1 < len(toks):
+                        t = toks[toks.index(flag) + 1]
+                        if t in chains:
+                            todo.append(t)
+        return seen
+
+    def _net_in(value, approved):
+        """value (an address or network, as iptables prints it) equals an approved network."""
+        if value is None:
+            return False
+        try:
+            net = ipaddress.ip_network(value, strict=False)
+            return any(net == ipaddress.ip_network(a, strict=False) for a in approved)
+        except ValueError:
+            return False
+
+    def facts_forwarding(bl, inv, ctx):
+        cfg = bl.get("forwarding", {})
+        uplink = cfg.get("uplink_iface")
+        lan = cfg.get("probe_out_iface")
+        approved_fwd = [re.compile(r) for r in cfg.get("approved_forward_rules", [])]
+        dnat_to = set(cfg.get("approved_dnat_targets", []))
+        masq_src = set(cfg.get("approved_masquerade_sources", []))
+        out = {}
+        bad_fwd, bad_dnat, bad_masq, mgmt = [], [], [], []
+        for fam, fw in ((4, ctx["fw4"]), (6, ctx["fw6"])):
+            pkt = ctx["probe_in"](fam, iface=uplink)
+            pkt["out"] = lan
+            out[f"forward_policy_v{fam}"] = fw.policy_verdict("filter", "FORWARD", pkt)
+            for chain in _reachable(fw, "filter", "FORWARD"):
+                for toks in fw.rules("filter", chain):
+                    if "-j" in toks and toks[toks.index("-j") + 1] == "ACCEPT" and \
+                            not any(r.search(_rule_text(toks)) for r in approved_fwd):
+                        bad_fwd.append(f"v{fam} {chain} {_rule_text(toks)}")
+            for rules in fw.tables.get("nat", {}).get("rules", {}).values():
+                for toks in rules:
+                    txt = _rule_text(toks)
+                    if "-j DNAT" in txt:
+                        dest = re.search(r"--to-destination\s+\[?([0-9a-fA-F.:]+?)\]?(?::\d+)?(?:\s|$$)", txt)
+                        iface = toks[toks.index("-i") + 1] if "-i" in toks else None
+                        if not dest or dest.group(1) not in dnat_to or iface != uplink:
+                            bad_dnat.append(f"v{fam} {txt}")
+                    if "-j MASQUERADE" in txt or "-j SNAT" in txt:
+                        src = toks[toks.index("-s") + 1] if "-s" in toks else None
+                        oif = toks[toks.index("-o") + 1] if "-o" in toks else None
+                        if not _net_in(src, masq_src) or oif != uplink:
+                            bad_masq.append(f"v{fam} {txt}")
+            for port in (22, 8006):
+                p = ctx["probe_in"](fam, iface=uplink, proto="tcp", dport=port)
+                v, _ = fw.walk("nat", "PREROUTING", p)
+                if v == "DNAT":
+                    mgmt.append(f"v{fam} tcp/{port}")
+        inv["forward_unapproved"] = bad_fwd
+        inv["dnat_unapproved"] = bad_dnat
+        inv["masquerade_unapproved"] = bad_masq
+        out.update({"forward_unapproved": len(bad_fwd), "dnat_unapproved": len(bad_dnat),
+                    "dnat_mgmt_ports": len(mgmt), "masquerade_unapproved": len(bad_masq)})
+        return out
+
+    # ---------------------------------------------------------------- lxc
+
+    def facts_lxc(bl, inv):
+        total, priv, names = 0, 0, []
+        for conf in sorted(glob.glob("/etc/pve/lxc/*.conf")):
+            main = (_read(conf) or "").split("\n[", 1)[0]
+            total += 1
+            if not re.search(r"^unprivileged:\s*1\s*$$", main, re.M):
+                priv += 1
+                names.append(os.path.basename(conf)[:-5])
+        inv["lxc_privileged"] = names
+        return {"containers_total": total, "privileged": priv}
+
+    # ---------------------------------------------------------------- context and main
+
+    PROBE_SRC = {4: "203.0.113.7", 6: "2001:db8::7"}     # documentation ranges: never approved
+
+    def _context(bl):
+        ignore = bl.get("ipv6", {}).get("ignore_ifaces", [])
+        addrs4, addrs6 = _if_addrs("-4"), _if_addrs("-6")
+        uplink = bl.get("forwarding", {}).get("uplink_iface")
+        ctx = {"addrs4": addrs4, "addrs6": addrs6, "fw4": _Fw(4), "fw6": _Fw(6)}
+        ctx["ifaces_with_addr"] = {4: sorted(i for i in addrs4 if i and not any(fnmatch.fnmatchcase(i, p) for p in ignore)),
+                                   6: sorted(i for i in addrs6 if i and not any(fnmatch.fnmatchcase(i, p) for p in ignore))}
+
+        def probe_in(fam, iface=None, proto="tcp", dport=1):
+            return {"in": iface or uplink, "out": None, "proto": proto, "dport": dport, "src": PROBE_SRC[fam]}
+        ctx["probe_in"] = probe_in
+        ctx["sockets"] = _sockets(addrs4.get(uplink, []) + addrs6.get(uplink, []))
+        # Guest storage (VM images, container root file systems, backups) is not the
+        # host's: dir/NFS storage paths and the mount point of each ZFS pool storage.
+        guest = set(bl.get("guest_paths", []))
+        for st in _storage_cfg().values():
+            paths = [st.get("path", ""), st.get("mountpoint", "")]
+            if st.get("type") == "zfspool" and st.get("pool"):
+                paths.append(_run(["zfs", "get", "-H", "-o", "value", "mountpoint", st["pool"]]).strip())
+            for p in paths:
+                p = p.rstrip("/")
+                if p.startswith("/") and p not in ("/etc", "/usr", "/var", "/boot", "/root", "/home"):
+                    guest.add(p)
+        ctx["guest_paths"] = guest
+        return ctx
+
+    FACTS = [
+        ("kernel_modules", lambda bl, inv, ctx, a: facts_kernel_modules(bl, inv)),
+        ("apt_sources", lambda bl, inv, ctx, a: facts_apt_sources(bl, inv)),
+        ("patch_state", lambda bl, inv, ctx, a: facts_patch_state(bl, inv, a.state_dir, a.write_state)),
+        ("listening_services", lambda bl, inv, ctx, a: facts_listening_services(bl, inv, ctx)),
+        ("ipv6", lambda bl, inv, ctx, a: facts_ipv6(bl, inv, ctx)),
+        ("suid_sgid", lambda bl, inv, ctx, a: facts_suid_sgid(bl, inv, ctx)),
+        ("encryption_at_rest", lambda bl, inv, ctx, a: facts_encryption_at_rest(bl, inv)),
+        ("host_firewall", lambda bl, inv, ctx, a: facts_host_firewall(bl, inv, ctx)),
+        ("forwarding", lambda bl, inv, ctx, a: facts_forwarding(bl, inv, ctx)),
+        ("lxc", lambda bl, inv, ctx, a: facts_lxc(bl, inv)),
+    ]
+
+    def main(argv=None):
+        ap = argparse.ArgumentParser(description="ISMS nightly summary probe (read only, except the patch state file)")
+        ap.add_argument("--baseline", required=True)
+        ap.add_argument("--state-dir", default="/var/lib/isms")
+        ap.add_argument("--write-state", action="store_true")
+        a = ap.parse_args(argv)
+        with open(a.baseline) as f:
+            bl = json.load(f)
+        out = {"recs": {}, "rec_details": {}, "facts": {}, "inventory": {}, "errors": {}}
+        for key, fn in sorted(REC_CHECKS.items()):
+            try:
+                ok, detail = fn()
+            except Exception as e:                      # noqa: BLE001 - a broken check must not stop the rest
+                ok, detail = False, f"error: {type(e).__name__}"
+            out["recs"][key] = {"verified": bool(ok)}
+            out["rec_details"][key] = str(detail)[:200]
+        try:
+            ctx = _context(bl)
+        except Exception as e:                          # noqa: BLE001
+            out["errors"]["context"] = f"{type(e).__name__}: {e}"[:200]
+            ctx = None
+        for name, fn in FACTS:
+            if ctx is None:
+                break
+            try:
+                res = fn(bl, out["inventory"], ctx, a)
+                if res is not None:
+                    out["facts"][name] = res
+            except Exception as e:                      # noqa: BLE001 - a missing block is an ISMS error, not a crash
+                out["errors"][name] = f"{type(e).__name__}: {e}"[:200]
+        json.dump(out, sys.stdout, sort_keys=True)
+        return 0
+
+    if __name__ == "__main__":
+        sys.exit(main())
+  isms_baseline.json: |-
+    {
+      "_comment": "Target state for the ISMS summary probe (isms_summary.py). Curated from the inventory the probe prints in the job log; see docs/apps/proxmox-ansible.md.",
+      "guest_paths": [],
+      "kernel_modules": {
+        "_comment": "Globs over module paths relative to /lib/modules/<release>/kernel, for fs/ (without nls) and net/. Anything else must be disabled (install /bin/false and blacklist) or is reported.",
+        "allow": [
+          "fs/ext4/*",
+          "fs/fat/*",
+          "fs/fuse/*",
+          "fs/nfsd/*",
+          "fs/nfs_common/*",
+          "fs/lockd/*",
+          "fs/overlayfs/*",
+          "net/bridge/*",
+          "net/802/*",
+          "net/8021q/*",
+          "net/llc/*",
+          "net/netfilter/*",
+          "net/ipv4/netfilter/*",
+          "net/ipv6/netfilter/*",
+          "net/sched/*",
+          "net/sunrpc/*",
+          "net/sunrpc/auth_gss/*"
+        ]
+      },
+      "listening_services": {
+        "_comment": "proc as ss reports it, proto tcp|udp, ports (or [\"*\"]), bind classes allowed: loopback, local (a non-uplink address), wildcard, uplink.",
+        "allow": [
+          {"proc": "sshd", "proto": "tcp", "ports": [22], "bind": ["wildcard", "uplink", "local"]},
+          {"proc": "pveproxy", "proto": "tcp", "ports": [8006], "bind": ["wildcard"]},
+          {"proc": "pveproxy worker", "proto": "tcp", "ports": [8006], "bind": ["wildcard"]},
+          {"proc": "spiceproxy", "proto": "tcp", "ports": [3128], "bind": ["wildcard"]},
+          {"proc": "pvedaemon", "proto": "tcp", "ports": [85], "bind": ["loopback"]},
+          {"proc": "pvedaemon worke", "proto": "tcp", "ports": [85], "bind": ["loopback"]},
+          {"proc": "master", "proto": "tcp", "ports": [25], "bind": ["loopback"]},
+          {"proc": "chronyd", "proto": "udp", "ports": [323], "bind": ["loopback"]},
+          {"proc": "rpcbind", "proto": "tcp", "ports": [111], "bind": ["wildcard"]},
+          {"proc": "rpcbind", "proto": "udp", "ports": [111], "bind": ["wildcard"]},
+          {"proc": "rpc.mountd", "proto": "tcp", "ports": [20048], "bind": ["wildcard"]},
+          {"proc": "rpc.mountd", "proto": "udp", "ports": [20048], "bind": ["wildcard"]},
+          {"proc": "rpc.statd", "proto": "tcp", "ports": [20049], "bind": ["wildcard"]},
+          {"proc": "rpc.statd", "proto": "udp", "ports": [20049], "bind": ["wildcard"]},
+          {"proc": "?", "proto": "tcp", "ports": [2049, 20050], "bind": ["wildcard"]},
+          {"proc": "?", "proto": "udp", "ports": [20050], "bind": ["wildcard"]}
+        ]
+      },
+      "ipv6": {
+        "_comment": "Per interface the expected disable_ipv6 / global (has a global address) / forwarding. An interface without an entry is a deviation; ignore_ifaces are globs for guest-side devices.",
+        "ignore_ifaces": ["tap*", "veth*", "fwbr*", "fwpr*", "fwln*"],
+        "ifaces": {
+          "enp5s0": {"disable_ipv6": false, "global": true, "forwarding": true}
+        }
+      },
+      "suid_sgid": {
+        "_comment": "path -> \"<octal mode> <owner> <group>\" of every SUID/SGID file expected on the host.",
+        "baseline": {}
+      },
+      "encryption_at_rest": {
+        "_comment": "Disks of VMs whose name matches vm_name_regex, and every NFS export, must sit on aes-256-gcm ZFS with the key loaded, or on LUKS.",
+        "vm_name_regex": ".*"
+      },
+      "host_firewall": {
+        "_comment": "Ports that must not be reachable from an unapproved source on any interface (if something listens on them beyond loopback).",
+        "mgmt_ports": [
+          {"proto": "tcp", "ports": [22, 8006, 3128, 111, 2049, 20048, 20049, 20050]},
+          {"proto": "udp", "ports": [111, 2049, 20048, 20049, 20050]}
+        ]
+      },
+      "forwarding": {
+        "_comment": "Uplink and the bridge behind it; ACCEPT rules in forwarding chains must match one of approved_forward_rules (regexes over iptables -S text).",
+        "uplink_iface": "enp5s0",
+        "probe_out_iface": "vmbr0",
+        "approved_forward_rules": [],
+        "approved_dnat_targets": ["192.168.100.1"],
+        "approved_masquerade_sources": ["192.168.100.1/31"]
+      }
+    }
