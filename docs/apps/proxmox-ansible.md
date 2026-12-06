@@ -417,6 +417,41 @@ Wazuh's `cis_debian13` marks about a hundred recommendations of CIS Debian 13 v1
 - **Expected failures** (accepted deviations in the ISMS, not bugs): 4.1.5 (ufw, cannot run next to the PVE firewall), 7.1.11 and 7.1.12 (guest data; compensated by `hostfs-permissions`). Likely findings on the first run: plain-http APT sources (1.2.1.11), the APT options 1.2.1.12–1.2.1.15 that are not set explicitly, `/root/.forward` that PVE installs for its mail forwarding (7.2.10), PVE's world-readable task logs under `/var/log/pve` (6.1.3.1), and no remote rsyslog target (6.1.2.5; the Wazuh agent ships the logs).
 - **Source.** The check keys and their audit logic come from the ISMS component definition (private `isms/*` repositories); this repository only has the checks in own words.
 
+### ISMS nightly summary (`isms_summary.yml`)
+After `hardening.yml`, `run.sh` starts a second, short playbook that leaves one line per run for the ISMS:
+
+```
+isms-ansible-summary: {"schema":1,"run":{...},"recs":{...},"facts":{...}}
+```
+
+The line is appended to `/var/log/isms/proxmox-ansible-summary.log` (root:wazuh, 0640, rotated weekly by `/etc/logrotate.d/isms-ansible-summary`). The Wazuh agent reads the file (`localfile` in the manager's `agent.conf` for this host), and the manager turns the line into alert 100950 (`docs/apps/wazuh.md`). The ISMS collector reads the newest of those alerts.
+
+| File on the host | From the ConfigMap | What |
+| --- | --- | --- |
+| `/usr/local/lib/isms/summary` (root, 0750) | `isms_summary.py` | read-only probe, Python standard library only; prints recs, facts, an inventory and errors as JSON |
+| `/usr/local/lib/isms/baseline.json` (root, 0640) | `isms_baseline.json` | target state the facts are counted against |
+| `/var/lib/isms/patch-state.json` | written by the probe | first date each pending package was seen; the probe's only write |
+
+- **run.** `id` is the Job's pod name. `started_at`/`finished_at` frame the `hardening.yml` run. `result` is `failed` if `hardening.yml` exited non-zero. `playbook_revision` is `sha256:` plus a digest over every file of this ConfigMap, since the Job has no git checkout. `run.sh` no longer stops at a failed `hardening.yml`: it keeps the exit code, writes the summary, and then exits with that code. A failure of the summary itself fails the Job only when `hardening.yml` succeeded.
+- **Dry run.** With `ANSIBLE_CHECK=1`, `run.sh` does not start the summary at all, and the playbook also refuses to run in check mode. A dry run must not look like evidence.
+- **recs.** These are the 28 CIS Debian 13 items the ISMS expects from this playbook: APT key and source permissions, the sshd banner and config permissions, time sync, the IPv4/IPv6 forwarding sysctls, the cracklib version, and the audit log, config and tool permissions. Each is re-checked read-only after the run and reported as `verified`. `apply` is `none` until the playbook remediates the item itself. The forwarding items (3.3.1.x, 3.3.2.x) fail by design, because the host routes for OPNsense; that is a documented deviation in the ISMS.
+- **facts.** These are counters only, never names, lists or addresses:
+  - **`kernel_modules`:** fs (without nls) and net modules that are loaded or loadable but neither allow-listed nor disabled.
+  - **`apt_sources`:** Signed-By, keyring location and legacy `trusted.gpg` keys.
+  - **`patch_state`:** pending packages after the run's upgrade, their age, and the days a newer kernel has waited for a reboot.
+  - **`listening_services`:** sockets against the allow-list, and which of them bind to the uplink.
+  - **`ipv6`:** per-interface state against the baseline.
+  - **`suid_sgid`:** against the baseline, guest storage excluded.
+  - **`encryption_at_rest`:** VM disks and NFS exports on aes-256-gcm ZFS or LUKS, and key files on the same pool.
+  - **`host_firewall`:** PVE firewall flags and service, INPUT policies, and management ports reachable from an unapproved source.
+  - **`forwarding`:** FORWARD policies, and unapproved ACCEPT, DNAT and MASQUERADE rules.
+  - **`lxc`:** privileged containers.
+
+  The firewall blocks walk the live rule set with a test packet from a documentation address (203.0.113.7, 2001:db8::7). A match the probe cannot evaluate counts against compliance.
+- **Expected findings.** The PVE firewall is deliberately off (see Known quirks), so `host_firewall` and the FORWARD policies fail until that is decided. Those are real findings, not probe errors.
+- **Curating the baseline.** Each run prints `inventory for curating the baseline`: the module directories, sockets, SUID files, interfaces and rules behind each non-zero counter. Review it and put what is meant to be there into `isms_baseline.json` (`kernel_modules.allow`, `listening_services.allow`, `suid_sgid.baseline`, `ipv6.ifaces`, `forwarding.approved_*`). The first baseline is deliberately incomplete, so the first runs report these blocks as failed. The inventory goes to the Job log only and never into the Wazuh line.
+- **Errors.** A fact block the probe cannot compute is left out of the line, and the ISMS reports that as an error. The probe's `errors` and the reasons for every unverified rec are printed in the Job log. If the probe itself fails, the line is still written (without recs and facts) and the Job fails afterwards.
+
 ### Admin account
 `cis.yml` creates `phiros-cmd` (key-only SSH, `sudo` group) once at least one public key is listed in `cis_admin_ssh_pubkeys`. Public keys are not secret, so they are in Git, not 1Password. Listed today: the ED25519 key of `cypr0` (fingerprint `SHA256:iw1v8EdDCpznuAFmlTfjBIuzUiLi7U7PyImao7ni60E`). The account is created with a locked password; set it once by hand (see Common operations). SSH never uses that password, `sudo` does, which keeps 5.2.4 true for a human. Since `AllowUsers` of wave 3 was applied (2026-10-17) only `root`, `ansible` and this account may log in over SSH. The account is an additional way in, not a replacement for `root` and `ansible`, which the nightly run needs.
 
