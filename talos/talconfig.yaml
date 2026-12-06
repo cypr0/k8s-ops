@@ -226,6 +226,7 @@ patches:
 controlPlane:
   patches:
     - "@./patches/controller/cluster.yaml"
+    - "@./patches/controller/talos-api-access.yaml"
     - "@./patches/controller/etcd-encryption-reset.yaml"
     - "@./patches/controller/etcd-encryption.sops.yaml"
 
