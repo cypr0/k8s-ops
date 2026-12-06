@@ -35,7 +35,8 @@ spec:
         # 2026-11-22) a bump was patched in place and never re-ran anything.
         # 4: internal user hermes-soc (read-only, hermes-agent's wazuh-mcp).
         # 5: isms-access step (ISMS collector user on API and indexer).
-        setup-version: "5"
+        # 6: isms-access verifies the API's new CA-issued certificate.
+        setup-version: "6"
       labels:
         # Lets the manager's CiliumNetworkPolicy admit this Job on 55000
         # without opening the port to every Job in the namespace.
@@ -189,7 +190,8 @@ spec:
           volumeMounts:
             - name: scripts
               mountPath: /scripts
-            # ca.crt verifies the indexer; readable through fsGroup 1000.
+            # ca.crt verifies the indexer and the API; readable through
+            # fsGroup 1000.
             - name: admin-certs
               mountPath: /certs
               readOnly: true

@@ -129,6 +129,13 @@ Worth being explicit about, because it looks like duplication and is not:
   with client certificates whose Subject DN it matches against
   `plugins.security.nodes_dn` / `admin_dn`. A public CA cannot issue those.
   Nothing from this CA is ever presented to a browser or an agent.
+- The same CA also issues the **Wazuh API's server certificate**
+  (`wazuh-manager-api`, since 2026-12). The entrypoint copies it from
+  `/wazuh-config-mount/api/configuration/ssl/` into the PVC on every start;
+  Reloader restarts the manager when cert-manager renews it. The setup Job and
+  the ISMS collector verify the API against the CA (the collector pins the
+  public CA certificate). The dashboard, the IOC feed CronJob and `wazuh-mcp`
+  still connect without verification.
 - **Agents** do not verify the manager's certificate at all
   (`ssl_verify_host: no`); enrollment is authenticated by the shared password.
 
