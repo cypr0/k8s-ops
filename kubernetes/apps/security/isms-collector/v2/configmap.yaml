@@ -47,8 +47,12 @@ data:
               etc-cni-netd=/etc/cni/net.d var-lib-etcd=/var/lib/etcd; do
       "$${TC}" -n "$${NODES}" list -l -r "$${kv#*=}" >"$${RAW}/ls-$${kv%%=*}.txt" 2>"$${RAW}/ls-$${kv%%=*}.err" || true
     done
-    # Only counts: the files themselves may name addresses and stay in memory.
+    # Only counts: the files themselves may name addresses and stay in the pod.
     echo "talos: $${n} resources, 4 listings; $$(find "$${RAW}" -name '*.err' -size +0 | wc -l) with stderr"
+    # The most frequent stderr lines, addresses masked, so that a failure can be
+    # diagnosed from the log (the emptyDir is gone once the pod has finished).
+    find "$${RAW}" -name '*.err' -size +0 -exec cat {} + 2>/dev/null \
+      | sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/<ip>/g' | cut -c1-200 | sort | uniq -c | sort -rn | head -8
   collect.sh: |-
     #!/bin/bash
     # Stage 2: run the pinned collector. Holds the read-only source credentials and

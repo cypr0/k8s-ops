@@ -41,7 +41,7 @@ Harvests compliance evidence from the cluster into a Git repository on a daily s
 | Secret | 1Password item/field | Consumer |
 | --- | --- | --- |
 | `isms-collector-tooling` (v2) | `isms-collector`: `tooling_user`, `tooling_token` | stage `fetch` |
-| `isms-collector-sources` (v2) | `isms-collector`: `wazuh_api_password`, `wazuh_indexer_password`, `opnsense_key`, `opnsense_secret`; `hermes-opnsense`: `OPNSENSE_URL` | stage `collect` |
+| `isms-collector-sources` (v2) | `isms-collector`: `wazuh_api_password`, `wazuh_indexer_password`, `opnsense_key`, `opnsense_secret` | stage `collect` |
 | `isms-collector-evidence` (v2) | `isms-collector`: `evidence_ssh_key` | stage `push` |
 | `isms-collector-talos` (v2) | created by Talos for the `talos.dev` ServiceAccount | stage `talos` |
 | `isms-collector-git` | (SOPS-encrypted in-repo, not 1Password) | CronJob container env `GIT_TOKEN`, used in the Git remote URL for HTTP push to GitLab |
