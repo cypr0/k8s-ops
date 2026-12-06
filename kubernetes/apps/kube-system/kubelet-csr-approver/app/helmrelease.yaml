@@ -1,0 +1,46 @@
+---
+# Approves the kubelets' serving-certificate CSRs (signer
+# kubernetes.io/kubelet-serving, see talos/patches/global/machine-kubelet.yaml),
+# so that the kubelet API on :10250 presents a certificate from the cluster CA
+# instead of a self-signed one. Kubernetes never auto-approves these CSRs on
+# purpose: a node could otherwise obtain a certificate for another node's name
+# or IP. The checks below are what makes approval safe:
+#   - the requester must be the node named in the certificate (built in),
+#   - the DNS name must match providerRegex (and be the only one),
+#   - every IP SAN must lie in providerIpPrefixes: the node IPs one by one,
+#     not the whole server LAN, which also holds the LoadBalancer VIPs.
+# A new node needs its IP added here, or its CSR stays pending.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: kubelet-csr-approver
+spec:
+  chartRef:
+    kind: OCIRepository
+    name: kubelet-csr-approver
+  interval: 1h
+  values:
+    providerRegex: ^k8s-(cp|wrk)-[0-9]+$
+    providerIpPrefixes:
+      - 192.168.10.10/32
+      - 192.168.10.11/32
+      - 192.168.10.12/32
+      - 192.168.10.20/32
+      - 192.168.10.21/32
+      - 192.168.10.22/32
+      - 192.168.10.23/32
+    allowedDnsNames: 1
+    # Node names are not in DNS (CoreDNS forwards to the public resolvers), so
+    # the forward lookup cannot succeed; name and IP are pinned above instead.
+    bypassDnsResolution: true
+    replicas: 2
+    metrics:
+      enable: true
+      serviceMonitor:
+        enabled: true
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi

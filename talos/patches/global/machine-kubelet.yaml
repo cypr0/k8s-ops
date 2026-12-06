@@ -1,7 +1,15 @@
+---
 machine:
   kubelet:
     extraConfig:
       serializeImagePulls: false
+      # CIS 4.2.9: request the serving certificate from the cluster CA (CSR,
+      # signer kubernetes.io/kubelet-serving) instead of self-signing it. The
+      # CSRs are approved only by kubelet-csr-approver (kube-system), which must
+      # be running BEFORE this is applied: until a node's CSR is approved, logs,
+      # exec and metrics on that node fail (pods keep running). Apply one node
+      # at a time and check `kubectl get csr` in between.
+      serverTLSBootstrap: true
       # CIS 4.2.13: prevent PID-exhaustion DoS from a single pod
       podPidsLimit: 4096
       # CIS 4.2.12: restrict to the "Mozilla Modern" cipher set (CBC dropped)
