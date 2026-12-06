@@ -1,0 +1,137 @@
+---
+# Scripts and public trust material of the v2 collector CronJob.
+#
+# Note on the doubled $: Flux runs envsubst over this Kustomization (for the
+# OPNsense certificate below), so every shell $ is written as $$.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: isms-collector-v2
+data:
+  fetch.sh: |-
+    #!/bin/bash
+    # Stage 0: check out isms/tooling at exactly the commit pinned in the CronJob.
+    # The deploy token can only read; it never reaches the later stages.
+    set -euo pipefail
+    cd /tooling
+    git -c credential.helper='!f() { echo "username=$${TOOLING_USER}"; echo "password=$${TOOLING_TOKEN}"; }; f' \
+      clone -q --no-checkout http://gitlab.gitlab.svc.cluster.local/isms/tooling.git .
+    git -c advice.detachedHead=false checkout -q "$${ISMS_TOOLING_COMMIT}"
+    test "$$(git rev-parse HEAD)" = "$${ISMS_TOOLING_COMMIT}"
+    rm -rf .git
+    echo "tooling at $${ISMS_TOOLING_COMMIT}"
+  talos.sh: |-
+    #!/bin/bash
+    # Stage 1: read Talos resources and file listings with the os:reader
+    # talosconfig (talos.dev ServiceAccount isms-collector-talos). Runs only
+    # talosctl and this script; no tooling code sees the Talos credential.
+    # Output format: isms/tooling collector/sources/talos.py (module docstring).
+    set -uo pipefail
+    TC=/opt/talosctl/talosctl
+    RAW=/raw
+    NODES=$$(kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}{","}{end}')
+    NODES=$${NODES%,}
+    if [ -z "$${NODES}" ]; then echo "no node addresses" >&2; exit 1; fi
+    n=0
+    while read -r res; do
+      [ -n "$${res}" ] || continue
+      "$${TC}" -n "$${NODES}" get "$${res}" -o json >"$${RAW}/$${res}.json" 2>"$${RAW}/$${res}.err" || true
+      n=$$((n + 1))
+    done </tooling/collector/talos-resources.txt
+    # Keep in sync with LS_ROOTS in collector/sources/talos.py.
+    for kv in etc-kubernetes=/etc/kubernetes system-secrets-kubernetes=/system/secrets/kubernetes \
+              etc-cni-netd=/etc/cni/net.d var-lib-etcd=/var/lib/etcd; do
+      "$${TC}" -n "$${NODES}" list -l -r "$${kv#*=}" >"$${RAW}/ls-$${kv%%=*}.txt" 2>"$${RAW}/ls-$${kv%%=*}.err" || true
+    done
+    # Only counts: the files themselves may name addresses and stay in memory.
+    echo "talos: $${n} resources, 4 listings; $$(find "$${RAW}" -name '*.err' -size +0 | wc -l) with stderr"
+  collect.sh: |-
+    #!/bin/bash
+    # Stage 2: run the pinned collector. Holds the read-only source credentials and
+    # the ServiceAccount token, but neither the Talos credential nor the evidence
+    # write key. Writes the snapshot to /out/latest only.
+    set -euo pipefail
+    mkdir -p "$${TMPDIR}" /out/latest
+    cd /tooling
+    python3 collector/stages/desired_render.py "$${ISMS_DESIRED_RAW}" || echo "WARNING: desired-state render failed"
+    # http-probe: a 10-minute token of isms-probe, a ServiceAccount without any
+    # binding (CIS 1.2.6, 4.2.2). Memory-backed, deleted right after the run.
+    kubectl create token isms-probe -n security --duration=10m >"$${ISMS_PROBE_TOKEN_FILE}" \
+      || { echo "WARNING: no isms-probe token"; rm -f "$${ISMS_PROBE_TOKEN_FILE}"; }
+    rc=0
+    python3 collector/collect.py /out/latest --talos-raw /raw || rc=$$?
+    rm -f "$${ISMS_PROBE_TOKEN_FILE}"
+    exit "$${rc}"
+  push.sh: |-
+    #!/bin/sh
+    # Stage 3: commit the snapshot to isms/evidence over SSH with the deploy key.
+    # Runs no tooling code; git and ssh only.
+    set -eu
+    test -s /out/latest/meta.json
+    install -d -m 700 /tmp/ssh
+    # Normalised to end in a newline, which OpenSSH requires.
+    printf '%s\n' "$$(cat /keys/ssh-privatekey)" >/tmp/ssh/id
+    chmod 600 /tmp/ssh/id
+    export GIT_SSH_COMMAND="ssh -i /tmp/ssh/id -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/cfg/known_hosts"
+    git clone -q --depth 1 ssh://git@gitlab-ssh.gitlab.svc.cluster.local/isms/evidence.git /tmp/evidence
+    cd /tmp/evidence
+    rm -rf latest
+    mkdir latest
+    cp -R /out/latest/. latest/
+    git add -A latest
+    if git diff --cached --quiet; then
+      echo "No change in evidence, nothing to commit."
+      rm -f /tmp/ssh/id
+      exit 0
+    fi
+    git -c user.name="ISMS Collector" -c user.email="isms-collector@cisotop.de" commit -q \
+      -m "chore(evidence): snapshot $$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+      -m "isms-collector-v2, tooling $${ISMS_TOOLING_COMMIT}."
+    git push -q origin HEAD:main
+    rm -f /tmp/ssh/id
+    echo "Snapshot committed and pushed."
+  openssl: |-
+    #!/bin/sh
+    # openssl from the alpine/openssl image volume, with that image's own loader
+    # and libraries (alpine/k8s ships libssl but no openssl binary).
+    exec /opt/openssl/lib/ld-musl-x86_64.so.1 --library-path /opt/openssl/usr/lib:/opt/openssl/lib \
+      /opt/openssl/usr/bin/openssl "$$@"
+  # GitLab's SSH host key, pinned (same key as gitlab-ssh.${SECRET_DOMAIN}).
+  known_hosts: |-
+    gitlab-ssh.gitlab.svc.cluster.local ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKJrMlE4gE89jmgPybfqedQiMGANrgz74l/rNfH/6oEM
+  # CA of the Wazuh indexer and API certificates (wazuh-indexer-ca, public,
+  # valid until 2036-09-10). Pinned here because the collector runs in another
+  # namespace and must not read the CA's Secret.
+  wazuh-ca.pem: |-
+    -----BEGIN CERTIFICATE-----
+    MIIFBjCCAu6gAwIBAgIUSGdqx9YQkc+66Kn6vHeXUW8kzxEwDQYJKoZIhvcNAQEN
+    BQAwGzEZMBcGA1UEAxMQd2F6dWgtaW5kZXhlci1jYTAeFw0yNjA5MTMxNTM3MzZa
+    Fw0zNjA5MTAxNTM3MzZaMBsxGTAXBgNVBAMTEHdhenVoLWluZGV4ZXItY2EwggIi
+    MA0GCSqGSIb3DQEBAQUAA4ICDwAwggIKAoICAQDgp4y3Jkxpl/gvPW7RqBSMEyj/
+    5lNyW9ci//KGSJnu1nhtL1z04zC0llvgXJYSMRe1NMpvGA23EQ6Cnicv0V9pKBRh
+    nIZq18DIHgO9tyIoF7QUop2CEK/WgWykGwfhBq3FJ39fHCPqF/mXbXQEEhGCB26K
+    oGrOJDkh3Q9EsSY2jI5SGR6Jx224CoysJ1VEN8bdUm3VpVEP4Wftc1RYVMhmEwDx
+    egCYbtX+NnImm/XafF6s0XcR3pVPO6Kg2ZpW1feGdSCbLCIxkb5+72EGU6xwl1ka
+    5ePyvaKm3ZlgR/1XULlFjOCQCoBGWKmx8BpTvst8f3r1fvMklES2B4Hk6vqwXtN+
+    KzSG7Qz7GvnaQUsACmWC3nBA62EYpYL4/6Kax9qyDlZVej0MOXzwcZ1oSvVLaaus
+    A8ZDIwNlHiNXqqG3ZXa8hAWr/wDIRcPbrYOtGEcHqp/OGemEYGcITj/aeyietUXA
+    BTkpaeF6YKHGrGYyv1vmwWTUk2UfSGPg4IQ8mbfagm5CBHjOxRr7QWCwXyOcHAAJ
+    JJ/XaV76R+OwXsFYIL35yN22Up6DKr86698cCLU12KtoTy/QrlNXfK9SsNaBw5iS
+    72TI74hNpeMA8ADzRee80Cn+TYr6AR4DUCdzW3WrpfstGC04dBLZDgQUwjDgwIc1
+    pri3/JLAvDXTgYGOXQIDAQABo0IwQDAOBgNVHQ8BAf8EBAMCAqQwDwYDVR0TAQH/
+    BAUwAwEB/zAdBgNVHQ4EFgQU7VTIryzexaZXO3qNNdHMhHFVTk4wDQYJKoZIhvcN
+    AQENBQADggIBABThJLbD+Sdpm065Jl0rmlNvwwwGGZ8D/gTpZUUxWpg7oia+lgJg
+    +5AdLttrhKYAoABuy0yu/bM2Zpc2mCSm1P68D791NUH3CB/njFvRbD3RDkawJ1Ku
+    6NYWh6TuJEh0mHxkOJnCAi5tMar8JGvQhOCZGNsPGA94hLrfBsJAcuzlGnzk91ud
+    86pAlt+7Ti5YTzXf+7/yRs90DvcMzgmnNWnahQJvRXzFXmOcdyT+spzAEB52ImJJ
+    ceo98GifyQ9fWTcyGkgUo68utmeyghoeUrpP39799gJM3JQx1HzTj+wyJCe6FXvL
+    oMFSGceCd/czGLkRxXrbbfLk6XegMQsHGq1OSyT0yLbi71d7ANY2l24zuR7/FFCe
+    PvjKjuxR3a3VjgdHbN+vpPphEFXqUut45EEJNYtudmIjwlzOH0cs2M3wXN1bfZKT
+    h6pN+4evLzHOV72AODFLXOofJEJkJycx3uNBlbjfnZFWpKSdJP3SeQceEXgeiySS
+    kVkoAjAOJdcEHZdgCNVHStYowe8HVSfSIc+GyXbyU8VuVwwzw/LWTCW7ngtx0Z24
+    ZDM20bdczeIw0ChQ10ubHOLwF/EQB+cqlRku226fY2+147pTIfvHKz6eLAYlMpIz
+    8tFMVWShaTJO7Cj5U0uCQ18l+E7Z+0HDRUkDs2FG4DdO34e7cSxrfe51
+    -----END CERTIFICATE-----
+binaryData:
+  # The OPNsense GUI certificate (self-signed, pinned), as used by opnsense-mcp.
+  opnsense-ca.pem: "${SECRET_OPNSENSE_CERT_B64}"

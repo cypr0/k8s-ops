@@ -11,6 +11,23 @@ Harvests compliance evidence from the cluster into a Git repository on a daily s
 - **Depends on:** Kubernetes API (read-only, cluster-wide), Prometheus (monitoring namespace), GitLab (gitlab namespace, HTTP push over ClusterIP Service)
 - **Depended on by:** The ISMS compliance-as-code pipeline (indirectly — the pipeline reads the committed evidence, but does not call this job)
 
+## Collector v2 (since 2026-12, in parallel to v1)
+`isms-collector-v2` (`v2/`) writes one snapshot per day (04:30) into `isms/evidence` (`latest/`), using the collector code from `isms/tooling` at a commit pinned in `v2/cronjob.yaml` (`ISMS_TOOLING_COMMIT`). There is no image of its own; the pod runs in stages, and each holds only what it needs:
+
+| Stage | Container | Holds | Does |
+| --- | --- | --- | --- |
+| 0 | `fetch` (init) | read-only deploy token for `isms/tooling` | checks out the pinned commit and verifies the SHA |
+| 1 | `talos` (init) | talosconfig of the `talos.dev` ServiceAccount `isms-collector-talos` (`os:reader`) | `talosctl get`/`list` into an emptyDir; no tooling code |
+| 2 | `collect` (init) | ServiceAccount token, read-only Wazuh and OPNsense accounts | runs `desired_render.py` and `collect.py`; no Talos credential, no write key |
+| 3 | `push` | SSH deploy key with write access to `isms/evidence` only | commits `latest/` and pushes; runs no tooling code |
+
+- Binaries come from their upstream images as read-only ImageVolumes (`talosctl`, `talhelper`, `openssl`); every image is pinned by digest.
+- Talos access needs `talos/patches/controller/talos-api-access.yaml` (namespace `security`, role `os:reader`), applied to the control-plane nodes.
+- `isms-probe` is a ServiceAccount without any binding. The collector mints a 10-minute token of it for the http-probe checks (Role `isms-collector-probe-token`, `resourceNames: [isms-probe]`).
+- Trust is pinned in the ConfigMap `isms-collector-v2`: the public Wazuh CA, the OPNsense GUI certificate (from `cluster-secrets`) and GitLab's SSH host key.
+- Roles in `kube-system`, `network` and `default` live in `xns/` with their own Flux Kustomization `isms-collector-xns`, because `targetNamespace` would move them into `security`.
+- To bump the collector code, change `ISMS_TOOLING_COMMIT` (one anchor in `v2/cronjob.yaml`) to a commit on tooling `main`.
+
 ## Repo layout
 | File | Purpose |
 | --- | --- |
@@ -23,6 +40,10 @@ Harvests compliance evidence from the cluster into a Git repository on a daily s
 ## Secrets
 | Secret | 1Password item/field | Consumer |
 | --- | --- | --- |
+| `isms-collector-tooling` (v2) | `isms-collector`: `tooling_user`, `tooling_token` | stage `fetch` |
+| `isms-collector-sources` (v2) | `isms-collector`: `wazuh_api_password`, `wazuh_indexer_password`, `opnsense_key`, `opnsense_secret`; `hermes-opnsense`: `OPNSENSE_URL` | stage `collect` |
+| `isms-collector-evidence` (v2) | `isms-collector`: `evidence_ssh_key` | stage `push` |
+| `isms-collector-talos` (v2) | created by Talos for the `talos.dev` ServiceAccount | stage `talos` |
 | `isms-collector-git` | (SOPS-encrypted in-repo, not 1Password) | CronJob container env `GIT_TOKEN`, used in the Git remote URL for HTTP push to GitLab |
 
 ## Routing & access
@@ -50,7 +71,8 @@ None. The job clones the ISMS repo into an emptyDir (`/work`), writes the snapsh
 5. **HTTP push to GitLab's ClusterIP, not the public hostname:** The CronJob pushes to `http://isms-collector:${GIT_TOKEN}@gitlab.gitlab.svc.cluster.local/...` rather than `https://gitlab.cisotop.de/...`, because the public hostname resolves to `envoy-internal`, which the `security` namespace has no route to. Same path the CI runner uses for cloning. (Source: inline comment in `kubernetes/apps/security/isms-collector/app/cronjob.yaml`)
 
 ## Common operations
-- **Trigger an immediate run:** `kubectl create job --from=cronjob/isms-collector isms-collector-manual -n security`
+- **Trigger an immediate run:** `kubectl create job --from=cronjob/isms-collector isms-collector-manual -n security` (v2: `--from=cronjob/isms-collector-v2`)
+- **v2 logs per stage:** `kubectl logs -n security job/<job> -c fetch|talos|collect|push`
 - **Check last run status:** `kubectl get jobs -n security -l app.kubernetes.io/name=isms-collector --sort-by=.metadata.creationTimestamp`
 - **View logs from last run:** `kubectl logs -n security -l app.kubernetes.io/name=isms-collector --tail=-1`
 - **Rotate the Git token:** Update `kubernetes/apps/security/isms-collector/app/secret.sops.yaml` with `sops`, commit, push. The next CronJob run will pick up the new token. (No ExternalSecret here — the token is SOPS-encrypted in-repo.)

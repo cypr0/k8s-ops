@@ -1,0 +1,250 @@
+---
+# Collector v2: one evidence snapshot per day into isms/evidence (latest/).
+#
+# No image of its own. The pod runs in stages, each holding only what it needs:
+#   0 fetch    isms/tooling at the commit pinned below (read-only deploy token)
+#   1 talos    talosctl with the os:reader talosconfig; no tooling code
+#   2 collect  the pinned collector code with the read-only source accounts and
+#              the ServiceAccount token; no Talos credential, no write key
+#   3 push     git + ssh with the evidence deploy key; runs no tooling code
+# Stages 0-2 are init containers, so they run in order and a failure stops the
+# pod before anything is pushed. Every image is pinned by digest.
+#
+# Runs next to the v1 CronJob (../app/cronjob.yaml) until the assessment has
+# verified v2's snapshot.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: isms-collector-v2
+spec:
+  schedule: "30 4 * * *"
+  timeZone: Europe/Berlin
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels:
+            # Shared with v1, so the existing ingress rules on the other side
+            # (GitLab, Prometheus, Wazuh, Loki) admit this pod too.
+            app.kubernetes.io/name: isms-collector
+            app.kubernetes.io/component: collector-v2
+        spec:
+          restartPolicy: Never
+          serviceAccountName: isms-collector
+          # See ../app/cronjob.yaml: ndots:1 makes toFQDNs rules match.
+          dnsConfig:
+            options:
+              - name: ndots
+                value: "1"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: fetch
+              image: docker.io/alpine/k8s:1.37.3@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa
+              command:
+                - "/bin/bash"
+                - "/cfg/fetch.sh"
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: ISMS_TOOLING_COMMIT
+                  value: &tooling 601c9519c5dc2f5d5ef39f1c5a1113e42ab243a7
+                - name: TOOLING_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: isms-collector-tooling
+                      key: username
+                - name: TOOLING_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: isms-collector-tooling
+                      key: token
+              securityContext: &sc
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - "ALL"
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - {name: cfg, mountPath: /cfg, readOnly: true}
+                - {name: tooling, mountPath: /tooling}
+                - {name: tmp, mountPath: /tmp}
+            - name: talos
+              image: docker.io/alpine/k8s:1.37.3@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa
+              command:
+                - "/bin/bash"
+                - "/cfg/talos.sh"
+              env:
+                - name: HOME
+                  value: /tmp
+              securityContext: *sc
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - {name: cfg, mountPath: /cfg, readOnly: true}
+                - {name: tooling, mountPath: /tooling, readOnly: true}
+                - {name: raw, mountPath: /raw}
+                - {name: tmp, mountPath: /tmp}
+                - {name: talosctl, mountPath: /opt/talosctl, readOnly: true}
+                # Where talosctl looks for the in-cluster talosconfig.
+                - {name: talos-secrets, mountPath: /var/run/secrets/talos.dev, readOnly: true}
+            - name: collect
+              image: docker.io/alpine/k8s:1.37.3@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa
+              command:
+                - "/bin/bash"
+                - "/cfg/collect.sh"
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: TMPDIR
+                  value: /run/isms/tmp
+                - name: ISMS_TOOLING_COMMIT
+                  value: *tooling
+                # desired-state: render the public k8s-ops repository offline
+                # with throwaway secrets (collector/stages/desired_render.py).
+                - name: ISMS_DESIRED_REPO
+                  value: https://github.com/cypr0/k8s-ops.git
+                - name: ISMS_DESIRED_REF
+                  value: main
+                - name: ISMS_DESIRED_RAW
+                  value: /run/isms/desired
+                - name: ISMS_TALHELPER
+                  value: /opt/talhelper/bin/talhelper
+                - name: ISMS_YQ
+                  value: /usr/bin/yq
+                - name: ISMS_OPENSSL
+                  value: /cfg/openssl
+                # http-probe
+                - name: ISMS_PROBE_TOKEN_FILE
+                  value: /run/isms/probe-token
+                # talos: approved networks and resolvers, as labels
+                - name: ISMS_TALOS_NET_LABELS
+                  value: "vpn-admin=10.10.0.0/24;dns-cloudflare=1.1.1.1/32,1.0.0.1/32"
+                - name: ISMS_TALOS_RELEASES_URL
+                  value: https://api.github.com/repos/siderolabs/talos/releases
+                - name: PROMETHEUS_URL
+                  value: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
+                - name: LOKI_URL
+                  value: http://loki.monitoring.svc.cluster.local:3100
+                # Wazuh: read-only accounts from the wazuh-setup Job
+                # (kubernetes/apps/security/wazuh/config), verified against the
+                # pinned CA.
+                - name: WAZUH_API_URL
+                  value: https://wazuh.wazuh.svc:55000
+                - name: WAZUH_API_USER
+                  value: isms-collector
+                - name: WAZUH_API_CA
+                  value: /cfg/wazuh-ca.pem
+                - name: WAZUH_INDEXER_URL
+                  value: https://indexer.wazuh.svc:9200
+                - name: WAZUH_INDEXER_USER
+                  value: isms-collector
+                - name: WAZUH_INDEXER_CA
+                  value: /cfg/wazuh-ca.pem
+                - name: OPNSENSE_CA
+                  value: /cfg/opnsense-ca.pem
+              envFrom:
+                # WAZUH_API_PASSWORD, WAZUH_INDEXER_PASSWORD, OPNSENSE_URL,
+                # OPNSENSE_KEY, OPNSENSE_SECRET
+                - secretRef:
+                    name: isms-collector-sources
+              securityContext: *sc
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                limits:
+                  memory: 1Gi
+              volumeMounts:
+                - {name: cfg, mountPath: /cfg, readOnly: true}
+                - {name: tooling, mountPath: /tooling, readOnly: true}
+                - {name: raw, mountPath: /raw, readOnly: true}
+                - {name: out, mountPath: /out}
+                - {name: run-isms, mountPath: /run/isms}
+                - {name: tmp, mountPath: /tmp}
+                - {name: talhelper, mountPath: /opt/talhelper, readOnly: true}
+                - {name: openssl, mountPath: /opt/openssl, readOnly: true}
+          containers:
+            - name: push
+              image: docker.io/alpine/git:v2.56.1@sha256:e4b3f90659bd0bb4f68a3ebbefe976ec5d7b65e9299ec7f11448ecb876b719ec
+              command:
+                - "/bin/sh"
+                - "/cfg/push.sh"
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: ISMS_TOOLING_COMMIT
+                  value: *tooling
+              securityContext: *sc
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - {name: cfg, mountPath: /cfg, readOnly: true}
+                - {name: out, mountPath: /out, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+                - {name: evidence-key, mountPath: /keys, readOnly: true}
+          volumes:
+            - name: cfg
+              configMap:
+                name: isms-collector-v2
+                defaultMode: 0555
+            - name: tooling
+              emptyDir: {}
+            - name: raw
+              emptyDir: {}
+            - name: out
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
+            # Desired-state rendering (throwaway secrets) and the probe token
+            # never touch the node's disk.
+            - name: run-isms
+              emptyDir:
+                medium: Memory
+                sizeLimit: 64Mi
+            - name: talos-secrets
+              secret:
+                secretName: isms-collector-talos
+                defaultMode: 0440
+            - name: evidence-key
+              secret:
+                secretName: isms-collector-evidence
+                defaultMode: 0440
+            # Binaries from their upstream images (ImageVolume, GA in 1.37),
+            # mounted read-only instead of building an image.
+            - name: talosctl
+              image:
+                reference: ghcr.io/siderolabs/talosctl:v1.14.7@sha256:5567c99a07bec8415dd863c182e2854a93e81c97d7efc87ce06d7802e17a9d93
+                pullPolicy: IfNotPresent
+            - name: talhelper
+              image:
+                reference: ghcr.io/budimanjojo/talhelper:v3.1.17@sha256:ca00310090f71bf32b2dca1e3884dc05f64e9012f8c3d3bca86fa0ce2cd750a5
+                pullPolicy: IfNotPresent
+            - name: openssl
+              image:
+                reference: docker.io/alpine/openssl:3.5.10@sha256:397a274428e17bcddd5c4b3a9d8d7ae8c37fe478ccba90456c4e2354153f86b0
+                pullPolicy: IfNotPresent

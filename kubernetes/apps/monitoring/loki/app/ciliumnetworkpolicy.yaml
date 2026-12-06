@@ -48,6 +48,17 @@ spec:
         - ports:
             - port: "3100"
               protocol: TCP
+    # ISMS collector v2 (loki-query): one LogQL count per node and day, no
+    # log lines.
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": security
+            app.kubernetes.io/name: isms-collector
+            app.kubernetes.io/component: collector-v2
+      toPorts:
+        - ports:
+            - port: "3100"
+              protocol: TCP
     # Grafana log queries
     - fromEndpoints:
         - matchLabels:
