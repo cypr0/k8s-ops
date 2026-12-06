@@ -93,3 +93,191 @@ data:
       -d '{"index":{"auto_expand_replicas":"0-1"}}' >/dev/null || true
 
     echo "==> Done"
+  # No $ anywhere in this script, so the envsubst note above does not apply.
+  isms-access.py: |-
+    #!/usr/bin/env python3
+    """Read-only access of the ISMS collector to Wazuh, as code.
+
+    Runs as the isms-access container of the wazuh-setup Job, i.e. after the
+    securityconfig init container has pushed internal_users.yml and
+    roles_mapping.yml. It converges, on every run:
+
+      Wazuh server API (RBAC lives in the manager's database, not in a file)
+        policy isms_collector  agent:read + sca:read on agent:id:*, allow
+        role   isms_collector  exactly that policy
+        user   isms-collector  exactly that role; password from 1Password
+
+      Wazuh indexer (OpenSearch security REST API)
+        role        isms_collector  search on wazuh-alerts-* only, with DLS (the
+                                    agents/decoders the collector reads) and FLS
+                                    (the fields it reads)
+        rolesmapping isms_collector -> user isms-collector
+        internaluser isms-collector  password from 1Password (hashed by the indexer)
+
+    The securityadmin push replaces internalusers and rolesmapping with the files,
+    so the user and the mapping are (re)written here after it on every run; the
+    role type is not pushed and persists. Standard library only. Never prints a
+    password or a token.
+
+    Environment: WAZUH_ADMIN_USER/WAZUH_ADMIN_PASSWORD (wazuh-wui),
+    INDEXER_PASSWORD (indexer admin), ISMS_API_PASSWORD, ISMS_INDEXER_PASSWORD,
+    ISMS_AGENT_NAMES (comma-separated agent names the indexer role may see),
+    optional WAZUH_API (https://wazuh:55000), INDEXER (https://indexer:9200),
+    INDEXER_CA (/certs/ca.crt).
+    """
+    import base64
+    import json
+    import os
+    import ssl
+    import sys
+    import time
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    API = os.environ.get("WAZUH_API", "https://wazuh:55000")
+    IDX = os.environ.get("INDEXER", "https://indexer:9200")
+    USER = "isms-collector"
+    ROLE = "isms_collector"
+    POLICY = {"actions": ["agent:read", "sca:read"], "resources": ["agent:id:*"], "effect": "allow"}
+    # Exactly the fields the collector reads (its hosts contract, section 2).
+    FLS = ["timestamp", "agent.name", "decoder.name", "decoder.parent", "rule.id", "rule.groups", "full_log"]
+
+    # The manager API certificate is self-signed by Wazuh and its CA is not
+    # published; reachability is limited by CiliumNetworkPolicy instead (same as
+    # the dashboard and wazuh-mcp). The indexer is verified against its CA.
+    API_TLS = ssl._create_unverified_context()  # noqa: S323
+    IDX_TLS = ssl.create_default_context(cafile=os.environ.get("INDEXER_CA", "/certs/ca.crt"))
+
+    class HttpError(Exception):
+        def __init__(self, code, body):
+            super().__init__(f"HTTP {code}: {body[:300]}")
+            self.code = code
+
+    def call(base, ctx, method, path, auth, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request(base + path, data=data, method=method)
+        req.add_header("Authorization", auth)
+        if data is not None:
+            req.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(req, timeout=30, context=ctx) as r:
+                raw = r.read()
+        except urllib.error.HTTPError as e:
+            raise HttpError(e.code, e.read().decode(errors="replace")) from None
+        return json.loads(raw) if raw else {}
+
+    def basic(user, password):
+        return "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
+
+    def wait(base, ctx, path, auth, what, any_answer=False):
+        for _ in range(120):
+            try:
+                call(base, ctx, "GET", path, auth)
+                return
+            except HttpError:
+                if any_answer:
+                    return
+                time.sleep(5)
+            except OSError:
+                time.sleep(5)
+        sys.exit(f"{what} did not answer within 10 minutes")
+
+    # ---- Wazuh server API -------------------------------------------------------
+
+    def api_token(user, password):
+        r = call(API, API_TLS, "POST", "/security/user/authenticate", basic(user, password))
+        return "Bearer " + r["data"]["token"]
+
+    def api(method, path, tok, body=None):
+        r = call(API, API_TLS, method, path, tok, body)
+        data = r.get("data") or {}
+        if r.get("error") or data.get("total_failed_items"):
+            raise RuntimeError(f"{method} {path.split('?')[0]}: {json.dumps(data.get('failed_items', r))[:300]}")
+        return data
+
+    def find(path, key, value, tok):
+        q = urllib.parse.quote(value)
+        items = api("GET", f"{path}?search={q}&limit=500", tok).get("affected_items", [])
+        hits = [i for i in items if i.get(key) == value]
+        return hits[0] if hits else None
+
+    def converge_api():
+        wait(API, API_TLS, "/", "Basic", "Wazuh API", any_answer=True)  # 401 is an answer
+        tok = api_token(os.environ["WAZUH_ADMIN_USER"], os.environ["WAZUH_ADMIN_PASSWORD"])
+        # In black mode everything not explicitly denied is allowed, and an
+        # allow-only policy would grant nothing extra but restrict nothing either.
+        mode = api("GET", "/security/config", tok).get("rbac_mode")
+        if mode != "white":
+            sys.exit(f"Wazuh API rbac_mode is {mode!r}, not 'white': refusing to rely on an allow-list role")
+
+        pol = find("/security/policies", "name", ROLE, tok)
+        if pol is None:
+            pol = api("POST", "/security/policies", tok, {"name": ROLE, "policy": POLICY})["affected_items"][0]
+            print(f"api: policy {ROLE} created")
+        elif pol.get("policy") != POLICY:
+            api("PUT", f"/security/policies/{pol['id']}", tok, {"policy": POLICY})
+            print(f"api: policy {ROLE} updated")
+
+        role = find("/security/roles", "name", ROLE, tok)
+        if role is None:
+            role = api("POST", "/security/roles", tok, {"name": ROLE})["affected_items"][0]
+            print(f"api: role {ROLE} created")
+        linked = set(role.get("policies", []))
+        if pol["id"] not in linked:
+            api("POST", f"/security/roles/{role['id']}/policies?policy_ids={pol['id']}", tok)
+            print(f"api: policy linked to role {ROLE}")
+        extra = sorted(linked - {pol["id"]})
+        if extra:
+            api("DELETE", f"/security/roles/{role['id']}/policies?policy_ids={','.join(map(str, extra))}", tok)
+            print(f"api: {len(extra)} other policies removed from role {ROLE}")
+
+        pw = os.environ["ISMS_API_PASSWORD"]
+        user = find("/security/users", "username", USER, tok)
+        if user is None:
+            user = api("POST", "/security/users", tok, {"username": USER, "password": pw})["affected_items"][0]
+            print(f"api: user {USER} created")
+        else:
+            try:
+                api_token(USER, pw)
+            except HttpError:
+                api("PUT", f"/security/users/{user['id']}", tok, {"password": pw})
+                print(f"api: password of {USER} set from 1Password")
+        roles = set(user.get("roles", []))
+        if role["id"] not in roles:
+            api("POST", f"/security/users/{user['id']}/roles?role_ids={role['id']}", tok)
+            print(f"api: role {ROLE} assigned to {USER}")
+        extra = sorted(roles - {role["id"]})
+        if extra:
+            api("DELETE", f"/security/users/{user['id']}/roles?role_ids={','.join(map(str, extra))}", tok)
+            print(f"api: {len(extra)} other roles removed from {USER}")
+        print(f"api: {USER} -> {ROLE} (agent:read, sca:read) ok")
+
+    # ---- Wazuh indexer ----------------------------------------------------------
+
+    def converge_indexer():
+        auth = basic("admin", os.environ["INDEXER_PASSWORD"])
+        wait(IDX, IDX_TLS, "/_cluster/health", auth, "indexer")
+        agents = [a.strip() for a in os.environ["ISMS_AGENT_NAMES"].split(",") if a.strip()]
+        if not agents:
+            sys.exit("ISMS_AGENT_NAMES is empty")
+        dls = {"bool": {"minimum_should_match": 1, "should": [
+            {"terms": {"agent.name": agents}},
+            {"term": {"decoder.name": "coredns"}}]}}
+        sec = "/_plugins/_security/api"
+        call(IDX, IDX_TLS, "PUT", f"{sec}/roles/{ROLE}", auth, {
+            "description": "ISMS collector: newest ISMS alerts and receipt counters, read only",
+            "cluster_permissions": [],
+            "index_permissions": [{"index_patterns": ["wazuh-alerts-*"], "allowed_actions": ["search"],
+                                   "dls": json.dumps(dls, separators=(",", ":")), "fls": FLS,
+                                   "masked_fields": []}],
+            "tenant_permissions": []})
+        call(IDX, IDX_TLS, "PUT", f"{sec}/internalusers/{USER}", auth, {
+            "password": os.environ["ISMS_INDEXER_PASSWORD"], "backend_roles": [],
+            "description": "ISMS collector (isms/tooling), read only; written by the wazuh-setup Job"})
+        call(IDX, IDX_TLS, "PUT", f"{sec}/rolesmapping/{ROLE}", auth, {"users": [USER]})
+        print(f"indexer: {USER} -> {ROLE} (search on wazuh-alerts-*, DLS {len(agents)} agents + coredns, FLS {len(FLS)} fields) ok")
+
+    if __name__ == "__main__":
+        converge_indexer()
+        converge_api()

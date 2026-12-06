@@ -1,12 +1,21 @@
 ---
-# Runs after the indexer is up. Two steps:
+# Runs after the indexer is up. Three steps:
 #   1. push the security configuration (init container)
-#   2. create the retention policy (main container)
+#   2. create the retention policy (container setup)
+#   3. converge the ISMS collector's read-only access to the Wazuh API and the
+#      indexer (container isms-access, runs next to step 2)
 #
 # Step 1 is a no-op on a brand new cluster -- the indexer seeds itself from the
 # same files on first boot via plugins.security.allow_default_init_securityindex.
 # It exists for every subsequent change, which the .opendistro_security index
 # would otherwise ignore.
+#
+# Step 3 goes through the REST APIs and not through the securityconfig files:
+# Wazuh API RBAC lives in the manager's database, and an indexer user created
+# over REST gets its password hashed by the indexer, so 1Password only holds
+# two plaintext passwords and no bcrypt hash. Because step 1 replaces
+# internalusers and rolesmapping with the files, step 3 has to run after it on
+# every run; it is idempotent and prints only what it changed.
 #
 # The Kustomization sets force: true so that editing this Job actually replaces
 # it; a Job's pod template is immutable and a plain apply would be rejected.
@@ -25,7 +34,12 @@ spec:
         # replace the Job. On the Job's own metadata (where it was until
         # 2026-11-22) a bump was patched in place and never re-ran anything.
         # 4: internal user hermes-soc (read-only, hermes-agent's wazuh-mcp).
-        setup-version: "4"
+        # 5: isms-access step (ISMS collector user on API and indexer).
+        setup-version: "5"
+      labels:
+        # Lets the manager's CiliumNetworkPolicy admit this Job on 55000
+        # without opening the port to every Job in the namespace.
+        app: wazuh-setup
     spec:
       restartPolicy: OnFailure
       securityContext:
@@ -112,6 +126,70 @@ spec:
           volumeMounts:
             - name: scripts
               mountPath: /scripts
+            - name: admin-certs
+              mountPath: /certs
+              readOnly: true
+        - name: isms-access
+          # Standard library only, so no pip and no egress beyond the cluster.
+          image: python:3.15-alpine
+          command:
+            - "python3"
+            - "-I"
+            - "/scripts/isms-access.py"
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: PYTHONUNBUFFERED
+              value: "1"
+            - name: WAZUH_ADMIN_USER
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-api-cred
+                  key: username
+            - name: WAZUH_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-api-cred
+                  key: password
+            - name: INDEXER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: indexer-cred
+                  key: password
+            - name: ISMS_API_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-isms-collector
+                  key: api-password
+            - name: ISMS_INDEXER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-isms-collector
+                  key: indexer-password
+            # The agents whose ISMS summaries the collector reads; the indexer
+            # role's document-level security admits only these (and the
+            # CoreDNS receipt counters).
+            - name: ISMS_AGENT_NAMES
+              value: "proxmox.${SECRET_DOMAIN},secsrv.${SECRET_DOMAIN}"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - "ALL"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+            # ca.crt verifies the indexer; readable through fsGroup 1000.
             - name: admin-certs
               mountPath: /certs
               readOnly: true
