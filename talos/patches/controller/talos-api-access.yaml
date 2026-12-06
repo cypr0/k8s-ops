@@ -1,0 +1,24 @@
+---
+# Talos API access from Kubernetes, read-only, for the ISMS collector
+# (kubernetes/apps/security/isms-collector). A pod in an allowed namespace
+# gets a talosconfig through a talos.dev/v1alpha1 ServiceAccount and can then
+# call the Talos API with exactly the roles listed here.
+#
+# os:reader only: it reads resources and file metadata (talosctl get, list),
+# never file contents, secrets or keys, and cannot change, reboot or upgrade a
+# node. Only the namespace `security` may request it, and only for this role.
+# Control-plane only (Talos refuses it on workers).
+#
+# Newer Talos docs describe a separate KubeTalosAPIAccessConfig document
+# instead. talhelper 3.1.17 cannot render that kind yet and the nodes run
+# 1.14.1, so this stays in the machine.features form, which talosctl 1.14.7
+# validates without a deprecation warning. Revisit with the 1.14.7 upgrade
+# (POA&M) and a talhelper that knows the new kind.
+machine:
+  features:
+    kubernetesTalosAPIAccess:
+      enabled: true
+      allowedRoles:
+        - os:reader
+      allowedKubernetesNamespaces:
+        - security
