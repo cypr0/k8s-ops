@@ -50,6 +50,7 @@ check here before assuming a gap means "not interesting."
 | isms-exporter | security | [isms-exporter.md](isms-exporter.md) |
 | k8s-gateway | network | [k8s-gateway.md](k8s-gateway.md) |
 | kube-prometheus-stack | monitoring | [kube-prometheus-stack.md](kube-prometheus-stack.md) |
+| kubelet-csr-approver | kube-system | [kubelet-csr-approver.md](kubelet-csr-approver.md) |
 | Kyverno | kyverno | [kyverno.md](kyverno.md) |
 | Loki | monitoring | [loki.md](loki.md) |
 | Mailu | mail | [mailu.md](mailu.md) |
