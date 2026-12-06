@@ -26,7 +26,7 @@ spec:
               # Held on 8.x: Gotenberg 9 rejects the `pdfa` form field that
               # Paperless 3.5.1 (gotenberg-client 1.0.0) still sends, so every
               # Office document failed with 400 Bad Request. See .renovaterc.json5.
-              tag: 8.38.1
+              tag: 8.40.0
             command:
               - gotenberg
               - "--chromium-disable-javascript=true"
