@@ -831,28 +831,79 @@ data:
           no_log: true
           notify: Restart wazuh-agent
 
-        # Auto-enrollment would register the short hostname, so register
-        # explicitly instead -- but only when the name on record actually
-        # differs, otherwise every nightly run would re-key and restart the
-        # agent. client.keys holds a single line: "<id> <name> <ip> <key>".
-        # This also self-heals: if the manager ever loses the key and the agent
-        # re-enrolls itself as "proxmox", the next run puts the name back.
+        # The agent enrolls itself whenever its key stops working, and without
+        # this block it does so under the SHORT hostname. That undid the
+        # agent-auth below every night (2026-12-02..06): agent-auth re-keyed to
+        # the FQDN, the still-running agent lost its key, re-enrolled itself as
+        # "proxmox" six minutes later and overwrote client.keys -- so the FQDN
+        # entry stayed "never connected" and the manager's agent.conf for
+        # proxmox.${SECRET_DOMAIN} never reached the host. With the name pinned
+        # here, any self-enrollment uses the FQDN as well.
+        # Our block is the only <enrollment> allowed: a second one (from an
+        # installer run with WAZUH_* variables) would leave it unclear which
+        # agent_name wins, so fail instead of guessing.
+        - name: Read the agent configuration
+          ansible.builtin.slurp:
+            src: /var/ossec/etc/ossec.conf
+          register: wazuh_ossec_conf
+
+        - name: Refuse a second enrollment block
+          ansible.builtin.assert:
+            that: >-
+              (wazuh_ossec_conf.content | b64decode
+               | regex_replace('(?s)<!-- BEGIN k8s-ops enrollment -->.*?<!-- END k8s-ops enrollment -->', '')
+               | regex_findall('<enrollment>') | length) == 0
+            fail_msg: >-
+              /var/ossec/etc/ossec.conf already has an <enrollment> block of its
+              own; remove it (or merge its settings into the managed one) first.
+            quiet: true
+
+        - name: Pin the name the agent enrolls under
+          ansible.builtin.blockinfile:
+            path: /var/ossec/etc/ossec.conf
+            marker: "    <!-- {mark} k8s-ops enrollment -->"
+            insertbefore: '</client>'
+            block: |2
+                  <enrollment>
+                    <enabled>yes</enabled>
+                    <agent_name>{{ wazuh_agent_name }}</agent_name>
+                  </enrollment>
+          notify: Restart wazuh-agent
+
+        # Register explicitly as well, but only when the name on record
+        # actually differs, otherwise every nightly run would re-key and restart
+        # the agent. client.keys holds a single line: "<id> <name> <ip> <key>".
+        # The agent is stopped first: a running agent that loses its key
+        # re-enrolls on its own and overwrites what agent-auth just wrote. It
+        # is started again right away (not via the handler at the end of the
+        # play) so that it comes up with the new key and the pinned name.
         - name: Read the name the agent is registered under
           ansible.builtin.slurp:
             src: /var/ossec/etc/client.keys
           register: wazuh_client_keys
           failed_when: false
 
-        - name: Register the agent under its fully-qualified name
-          ansible.builtin.command:
-            cmd: >-
-              /var/ossec/bin/agent-auth
-              -m {{ wazuh_manager }}
-              -A {{ wazuh_agent_name }}
+        - name: Re-register the agent under its fully-qualified name
           when: >-
             ((wazuh_client_keys.content | default('') | b64decode).split() + ['', ''])[1]
             != wazuh_agent_name
-          notify: Restart wazuh-agent
+          block:
+            - name: Stop the agent before re-keying it
+              ansible.builtin.service:
+                name: wazuh-agent
+                state: stopped
+
+            - name: Register the agent under its fully-qualified name
+              ansible.builtin.command:
+                cmd: >-
+                  /var/ossec/bin/agent-auth
+                  -m {{ wazuh_manager }}
+                  -A {{ wazuh_agent_name }}
+
+            - name: Start the agent with its new key
+              ansible.builtin.service:
+                name: wazuh-agent
+                state: started
 
         - name: Enable and start the Wazuh agent
           ansible.builtin.service:

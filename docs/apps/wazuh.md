@@ -564,7 +564,7 @@ explicitly at enrollment instead:
 
 | Host | Mechanism |
 | --- | --- |
-| Proxmox | `agent-auth -A proxmox.cisotop.de`, driven by the Ansible playbook |
+| Proxmox | `<enrollment><agent_name>` in the agent's `ossec.conf` plus `agent-auth -A proxmox.cisotop.de` (agent stopped meanwhile), both driven by the Ansible playbook |
 | macOS | `WAZUH_AGENT_NAME` in `/tmp/wazuh_envs` before `installer` |
 | OPNsense | nothing to do — already enrolls as its FQDN |
 
@@ -572,6 +572,13 @@ Do **not** rename the Proxmox node to fix this. A PVE node rename rewrites
 `/etc/pve/nodes/<name>` and every guest, storage and replication entry beneath
 it — far too much blast radius for a display name. Editing `/etc/hosts` would
 not help either: the agent reads the kernel hostname, not the resolver's FQDN.
+
+`agent-auth` alone is not enough: an agent re-enrolls by itself whenever its
+key stops working, and then uses the short hostname again. Until 2026-12-06
+that happened every night on Proxmox: `agent-auth` re-keyed the running agent
+to the FQDN, the agent re-enrolled as `proxmox` six minutes later, and the FQDN
+entry stayed `never connected` (IDs 001–025 alternate between the two names).
+Pinning `agent_name` in the agent's own `<enrollment>` block closes that loop.
 
 Renaming produces a **new** agent ID; the old entry lingers as `disconnected`
 and has to be removed by hand:
