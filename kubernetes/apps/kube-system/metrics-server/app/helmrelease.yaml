@@ -10,7 +10,9 @@ spec:
   interval: 1h
   values:
     args:
-      - --kubelet-insecure-tls
+      # No --kubelet-insecure-tls: since serverTLSBootstrap the kubelets serve
+      # certificates from the cluster CA (approved by kubelet-csr-approver) with
+      # the node IP as SAN, so the in-cluster CA verifies them.
       - --kubelet-preferred-address-types=InternalIP,ExternalIP,Hostname
       - --kubelet-use-node-status-port
       - --metric-resolution=10s
@@ -35,4 +37,5 @@ spec:
       allowPrivilegeEscalation: false
       readOnlyRootFilesystem: true
       capabilities:
-        drop: ["ALL"]
+        drop:
+          - "ALL"
