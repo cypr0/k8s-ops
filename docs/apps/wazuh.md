@@ -68,7 +68,7 @@ shared search backend is proposed again.
 | `kubernetes/apps/security/wazuh/app/service-manager.yaml` | Headless `wazuh-cluster`, API `wazuh`, and `wazuh-syslog` (in-cluster remote syslog for Falcosidekick) |
 | `kubernetes/apps/security/wazuh/app/httproute.yaml` | Dashboard on `envoy-internal` |
 | `kubernetes/apps/security/wazuh/app/ciliumnetworkpolicy.yaml` | Five policies (manager, indexer, dashboard, setup jobs, IOC feeds) |
-| `kubernetes/apps/security/wazuh/config/job-setup.yaml` | Pushes security config, creates the retention policy |
+| `kubernetes/apps/security/wazuh/config/job-setup.yaml` | Pushes security config, creates the retention policy, converges the ISMS collector's read-only accounts (`isms-access.py` in `configmap-setup.yaml`) |
 | `kubernetes/apps/security/authentik/app/blueprints/09-wazuh-oidc.yaml` | Authentik provider, application, groups |
 
 ## Secrets
@@ -86,6 +86,7 @@ All from the single 1Password item **`wazuh`**, via `ClusterSecretStore/onepassw
 | `wazuh-pushover` | `ALERTMANAGER_PUSHOVER_API_TOKEN`, `PUSHOVER_USER_KEY` (item `pushover`) | manager init container `render-config`, substituted into `ossec.conf` |
 | `wazuh-virustotal` | `VIRUSTOTAL_API_KEY` | manager init container `render-config`, substituted into `ossec.conf` |
 | `wazuh-dashboard-oidc` | `WAZUH_OIDC_CLIENT_ID`, `WAZUH_OIDC_CLIENT_SECRET`, `WAZUH_COOKIE_SECRET` | dashboard, via `envFrom` |
+| `wazuh-isms-collector` (item `isms-collector`) | `wazuh_api_password`, `wazuh_indexer_password` | setup Job, container `isms-access`; plaintext only, the indexer hashes a REST-created user itself |
 | `authentik-wazuh-oidc` (security ns) | `WAZUH_OIDC_CLIENT_ID`, `WAZUH_OIDC_CLIENT_SECRET` | Authentik, so blueprint `!Env` lookups resolve |
 
 **The two `*_HASH` fields are not optional.** Unlike the operator-managed
@@ -111,7 +112,10 @@ and store the hash next to the plaintext in the same 1Password item.
   members have to be added by hand in Authentik.
 - **Agents:** `192.168.10.111`, its own Cilium VIP, ports 1514 (events) and 1515
   (enrollment). LAN and VPN only — no port forward on OPNsense.
-- **Wazuh API (55000):** cluster-internal only; the dashboard is the only client.
+- **Wazuh API (55000):** cluster-internal only. Clients: the dashboard, the IOC
+  feed CronJob, hermes-agent's `wazuh-mcp` (`hermes-soc`), the setup Job and the
+  ISMS collector (`isms-collector`, role `isms_collector`: `agent:read` and
+  `sca:read` only).
 
 ### Certificates — two separate layers
 
@@ -459,6 +463,16 @@ stable detection message to key a rule on.
   `config/job-setup.yaml` exists. Bump its `setup-version` annotation to re-run
   it; the `wazuh-config` Kustomization sets `force: true` because a Job's pod
   template is immutable.
+- **The ISMS collector's accounts are created over REST, not in the
+  securityconfig files.** Wazuh API RBAC lives in the manager's database, and an
+  indexer user created through `/_plugins/_security/api` is hashed by the
+  indexer, so no bcrypt hash is needed. The catch: every `securityadmin` push
+  replaces `internalusers` and `rolesmapping` with the files, which deletes
+  `isms-collector` and its mapping. The `isms-access` container therefore runs
+  in the same Job, after the push, and rewrites both on every run. Anything
+  that pushes the security config by hand must re-run the Job afterwards.
+  The script refuses to run if the API's `rbac_mode` is not `white`: in `black`
+  mode an allow-list role would restrict nothing.
 - **`"admin"` must stay in `all_access.backend_roles`.** Replacing it with only
   OIDC groups locks the internal admin account out of the REST API entirely —
   the same mistake once made on the logging cluster.
@@ -564,7 +578,8 @@ kubectl exec -n wazuh wazuh-manager-master-0 -- \
 - **Rotate a credential:** update the 1Password item, then
   `kubectl annotate externalsecret <name> -n wazuh force-sync=$(date +%s)`.
   Changing an indexer password also means regenerating its bcrypt hash and
-  re-running the setup Job.
+  re-running the setup Job. The `isms-collector` passwords need no hash, only
+  the Job re-run.
 - **Pause reconciliation:** `flux suspend kustomization wazuh -n security`.
 - **Check ingestion:**
   ```sh

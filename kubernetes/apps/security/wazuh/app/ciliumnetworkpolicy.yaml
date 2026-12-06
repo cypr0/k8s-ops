@@ -43,6 +43,15 @@ spec:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": hermes-agent
             app.kubernetes.io/name: wazuh-mcp
+        # ../config/job-setup.yaml, step isms-access (Wazuh API RBAC).
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": wazuh
+            app: wazuh-setup
+        # ISMS collector (user isms-collector, role isms_collector: agent:read,
+        # sca:read).
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": security
+            app.kubernetes.io/name: isms-collector
       toPorts:
         - ports:
             - port: "55000"
@@ -125,6 +134,11 @@ spec:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": hermes-agent
             app.kubernetes.io/name: wazuh-mcp
+        # ISMS collector (internal user isms-collector: search on
+        # wazuh-alerts-* with DLS/FLS, see ../config/job-setup.yaml).
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": security
+            app.kubernetes.io/name: isms-collector
       toPorts:
         - ports:
             - port: "9200"
@@ -268,10 +282,11 @@ spec:
             - port: "10443"
               protocol: TCP
 ---
-# One-shot setup Job in ../config/: pushes the security configuration and
-# creates the retention policy. No egress to the internet -- both Job
-# containers ship with everything they need (alpine/curl, and the indexer
-# image's bundled JDK).
+# One-shot setup Job in ../config/: pushes the security configuration,
+# creates the retention policy and the ISMS collector's accounts. No egress to
+# the internet -- every Job container ships with everything it needs
+# (alpine/curl, python's standard library, and the indexer image's bundled
+# JDK).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -300,6 +315,16 @@ spec:
       toPorts:
         - ports:
             - port: "9200"
+              protocol: TCP
+    # Wazuh API for the isms-access step. The manager admits only the setup
+    # Job's pods (label app: wazuh-setup) on its side.
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": wazuh
+            app: wazuh-manager
+      toPorts:
+        - ports:
+            - port: "55000"
               protocol: TCP
 ---
 # Daily IOC feed refresh (cronjob-ioc-feeds.yaml): downloads from abuse.ch and
