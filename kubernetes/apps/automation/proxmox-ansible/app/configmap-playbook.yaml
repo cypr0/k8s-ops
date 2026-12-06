@@ -911,6 +911,11 @@ data:
             enabled: yes
             state: started
 
+        # ISMS SCA policy isms_cis_debian13_pve (checks Wazuh's own CIS policy
+        # leaves out), scored by this agent. See isms_sca.yml.
+        - name: ISMS SCA policy for the Wazuh agent
+          ansible.builtin.include_tasks: isms_sca.yml
+
         # ── auditd ──────────────────────────────────────────────────────────
         # Command-level visibility for the Wazuh agent: who ran what as whom.
         # The agent reads /var/log/audit/audit.log through the central
@@ -5345,3 +5350,2435 @@ data:
 
     if __name__ == "__main__":
         sys.exit(main())
+  isms_sca.yml: |-
+    # ISMS SCA policy isms_cis_debian13_pve for the Wazuh agent on this host.
+    # Included from hardening.yml right after the agent is installed and enrolled.
+    #
+    # Wazuh's own cis_debian13 policy leaves ~100 recommendations of CIS Debian 13
+    # v1.1.0 unimplemented. Those, plus own ISMS checks, are scored by this local
+    # policy. Its rules all call one read-only script, /usr/local/lib/isms/pve-sca,
+    # so that the logic stays in plain bash rather than in SCA rule syntax, and so
+    # that a broken check fails instead of coming out "not applicable".
+    #
+    # Placement matters: a policy below /var/ossec/etc/shared/ counts as remote,
+    # and Wazuh refuses command rules in remote policies unless
+    # sca.remote_commands=1, which this host must not have. Hence etc/isms/.
+    # The agent's own <sca> block keeps its interval (at most 12h; the ISMS treats
+    # an older scan as missing) and scan_on_start, so a restart rescans at once.
+    - name: ISMS SCA | script directory
+      ansible.builtin.file:
+        path: /usr/local/lib/isms
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: ISMS SCA | install the check script
+      ansible.builtin.copy:
+        src: /scripts/isms_pve_sca.sh
+        dest: /usr/local/lib/isms/pve-sca
+        owner: root
+        group: root
+        mode: "0750"
+      diff: false
+      notify: Restart wazuh-agent
+
+    - name: ISMS SCA | policy directory
+      ansible.builtin.file:
+        path: /var/ossec/etc/isms
+        state: directory
+        owner: root
+        group: wazuh
+        mode: "0750"
+
+    - name: ISMS SCA | install the policy
+      ansible.builtin.copy:
+        src: /scripts/isms_cis_debian13_pve.yml
+        dest: /var/ossec/etc/isms/isms_cis_debian13_pve.yml
+        owner: root
+        group: wazuh
+        mode: "0640"
+      diff: false
+      notify: Restart wazuh-agent
+
+    - name: ISMS SCA | read the agent configuration
+      ansible.builtin.slurp:
+        src: /var/ossec/etc/ossec.conf
+      register: isms_sca_ossec_conf
+
+    # Exactly one <sca> block, enabled, scanning at least every 12 hours and on
+    # start. Anything else is left for a human: guessing would risk a stale scan.
+    - name: ISMS SCA | check the agent's SCA settings
+      vars:
+        sca_blocks: >-
+          {{ isms_sca_ossec_conf.content | b64decode
+             | regex_findall('(?s)<sca>(.*?)</sca>') }}
+        sca_interval: >-
+          {{ (sca_blocks | first | default('')
+              | regex_search('<interval>\s*(\d+)([smhdw]?)\s*</interval>', '\1', '\2'))
+             | default(['', ''], true) }}
+        sca_interval_s: >-
+          {{ (sca_interval[0] | int)
+             * {'': 1, 's': 1, 'm': 60, 'h': 3600, 'd': 86400, 'w': 604800}[sca_interval[1]] }}
+      ansible.builtin.assert:
+        that:
+          - sca_blocks | length == 1
+          - sca_blocks[0] is search('<enabled>\s*yes\s*</enabled>')
+          - sca_blocks[0] is search('<scan_on_start>\s*yes\s*</scan_on_start>')
+          - (sca_interval_s | int) > 0
+          - (sca_interval_s | int) <= 43200
+          - sca_blocks[0] | regex_replace('(?s)<!-- BEGIN k8s-ops isms sca -->.*?<!-- END k8s-ops isms sca -->', '')
+            is not search('<policies>')
+        fail_msg: >-
+          /var/ossec/etc/ossec.conf needs exactly one <sca> block with
+          <enabled>yes</enabled>, <scan_on_start>yes</scan_on_start>, an
+          <interval> of at most 12h and no <policies> of its own (found {{ sca_blocks | length }} block(s),
+          interval {{ sca_interval | join('') }}).
+        quiet: true
+
+    - name: ISMS SCA | register the policy with the agent
+      ansible.builtin.blockinfile:
+        path: /var/ossec/etc/ossec.conf
+        marker: "    <!-- {mark} k8s-ops isms sca -->"
+        insertafter: '^\s*<sca>\s*$$'
+        block: |2
+              <policies>
+                <policy enabled="yes">/var/ossec/etc/isms/isms_cis_debian13_pve.yml</policy>
+              </policies>
+      notify: Restart wazuh-agent
+
+    # Straight from /scripts with the script module, so that a dry run shows the
+    # same verdicts the agent will report after the next scan. Read only.
+    - name: ISMS SCA | evaluate every check (read only)
+      ansible.builtin.script:
+        cmd: /scripts/isms_pve_sca.sh --all
+        executable: /bin/bash
+      register: isms_sca_report
+      changed_when: false
+      check_mode: false
+
+    - name: ISMS SCA | result
+      ansible.builtin.debug:
+        msg:
+          - "{{ isms_sca_report.stdout_lines | select('search', ' PASS') | list | length }} passed,
+             {{ isms_sca_report.stdout_lines | select('search', ' FAIL') | list | length }} failed"
+          - "{{ isms_sca_report.stdout_lines | select('search', ' FAIL') | list }}"
+  isms_pve_sca.sh: |-
+    #!/bin/bash
+    # ISMS checks for the Proxmox VE host, scored by the Wazuh SCA policy
+    # isms_cis_debian13_pve (/var/ossec/etc/isms/). Installed by proxmox-ansible
+    # (isms_sca.yml); the source lives in k8s-ops, do not edit it on the host.
+    #
+    # They cover the CIS Debian Linux 13 v1.1.0 recommendations that Wazuh's
+    # upstream policy cis_debian13 leaves out, plus own ISMS checks. Each policy
+    # rule runs `pve-sca <key>` and passes only on a line starting with PASS, so a
+    # broken check fails instead of turning "not applicable".
+    #
+    #   pve-sca <key>   run one check, print one line: PASS[: detail] | FAIL: reason
+    #   pve-sca --all   run every check, one line per key (used by the playbook report)
+    #
+    # Read only: no check changes the host.
+
+    export LC_ALL=C
+    export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+    # ---------------------------------------------------------------- helpers
+    # Every chk_* function ends by calling exactly one of pass/fail. Output is a
+    # single line; the SCA rule only matches ^PASS, so anything else is "failed"
+    # (never "not applicable", which the ISMS evaluates as error).
+
+    pass() { echo "PASS$${1:+: $$*}"; }
+    fail() { echo "FAIL: $$*"; }
+
+    # Kernel module must not be loadable: either absent from every installed
+    # kernel, or (loaded = no) AND "install <mod> /bin/false|/bin/true" AND
+    # "blacklist <mod>" in the effective modprobe configuration.
+    # usage: mod_not_available <name>
+    mod_not_available() {
+      local name="$$1" u="$${1//-/_}" files cfg why=()
+      files=$$(find /lib/modules/*/kernel /usr/lib/modules/*/kernel \
+                \( -name "$${name}.ko*" -o -name "$${u}.ko*" \) -print -quit 2>/dev/null)
+      if [ -z "$$files" ]; then
+        pass "$$name not present in any installed kernel"; return
+      fi
+      if lsmod 2>/dev/null | awk '{print $$1}' | grep -qx "$$u"; then
+        why+=("loaded")
+      fi
+      cfg=$$(modprobe --showconfig 2>/dev/null)
+      grep -Eq "^install[[:space:]]+$${u}[[:space:]]+(/usr)?/bin/(false|true)[[:space:]]*$$" <<<"$$cfg" \
+        || why+=("no install /bin/false")
+      grep -Eq "^blacklist[[:space:]]+$${u}[[:space:]]*$$" <<<"$$cfg" \
+        || why+=("not blacklisted")
+      if [ $${#why[@]} -eq 0 ]; then pass "$$name disabled"; else fail "$$name: $${why[*]}"; fi
+    }
+
+    # Effective persisted value of a sysctl key, following systemd-sysctl: all
+    # *.conf from the sysctl.d directories, a file name in an earlier directory
+    # masks the same name in a later one, files are read in name order and the
+    # last assignment wins. /etc/sysctl.conf is read last (Debian compatibility).
+    # Prints nothing if the key is not persisted anywhere.
+    sysctl_persisted() {
+      local key="$$1" d f base keyre
+      declare -A seen=()
+      local list=()
+      for d in /etc/sysctl.d /run/sysctl.d /usr/local/lib/sysctl.d /usr/lib/sysctl.d /lib/sysctl.d; do
+        for f in "$$d"/*.conf; do
+          [ -e "$$f" ] || continue
+          base=$${f##*/}
+          [ -n "$${seen[$$base]:-}" ] && continue
+          seen[$$base]=1
+          list+=("$$base	$$f")
+        done
+      done
+      keyre=$$(sed 's/[.]/[.\/]/g' <<<"$$key")
+      {
+        printf '%s\n' "$${list[@]}" | sort | cut -f2
+        [ -f /etc/sysctl.conf ] && echo /etc/sysctl.conf
+      } | while read -r f; do
+        [ -n "$$f" ] && sed -nE "s/^[[:space:]]*-?$${keyre}[[:space:]]*=[[:space:]]*([^#]*[^#[:space:]])[[:space:]]*(#.*)?$$/\1/p" "$$f" 2>/dev/null
+      done | tail -n1
+    }
+
+    # Running AND persisted value must be one of the allowed values.
+    # usage: sysctl_is <key> <allowed> [<allowed>...]
+    sysctl_is() {
+      local key="$$1"; shift
+      local run per ok_run=no ok_per=no v
+      run=$$(sysctl -n "$$key" 2>/dev/null | tr -s '[:space:]' ' ' | sed 's/ $$//')
+      per=$$(sysctl_persisted "$$key" | tr -s '[:space:]' ' ' | sed 's/ $$//')
+      for v in "$$@"; do
+        [ "$$run" = "$$v" ] && ok_run=yes
+        [ "$$per" = "$$v" ] && ok_per=yes
+      done
+      if [ "$$ok_run" = yes ] && [ "$$ok_per" = yes ]; then
+        pass "$$key=$$run"
+      else
+        fail "$$key running='$${run:-unset}' persisted='$${per:-unset}' (want $$*)"
+      fi
+    }
+
+    # True if IPv6 is disabled kernel-wide (CIS treats the IPv6 sysctls as met then).
+    ipv6_disabled() {
+      [ ! -d /proc/sys/net/ipv6 ] && return 0
+      grep -Eq '(^|[[:space:]])ipv6\.disable=1' /proc/cmdline && return 0
+      [ "$$(sysctl -n net.ipv6.conf.all.disable_ipv6 2>/dev/null)" = 1 ] \
+        && [ "$$(sysctl -n net.ipv6.conf.default.disable_ipv6 2>/dev/null)" = 1 ] && return 0
+      return 1
+    }
+
+    # A systemd unit is "not in use": not enabled and not active (absent counts).
+    # usage: unit_not_in_use <unit> [<unit>...]
+    unit_not_in_use() {
+      local u bad=()
+      for u in "$$@"; do
+        systemctl is-enabled "$$u" 2>/dev/null | grep -qx enabled && bad+=("$$u enabled")
+        systemctl is-active "$$u" 2>/dev/null | grep -qx active && bad+=("$$u active")
+      done
+      if [ $${#bad[@]} -eq 0 ]; then pass "$$*"; else fail "$${bad[*]}"; fi
+    }
+
+    # Mode no more permissive than <maxmode> (octal) and owner/group as given.
+    # Missing path -> fail unless <missing> is "ok". Prints a reason on stdout and
+    # returns 1 if violated, returns 0 silently otherwise (for use inside checks).
+    # usage: perm_ok <path> <maxmode> <owner|-> <group|-> [missing-ok]
+    perm_ok() {
+      local p="$$1" max="$$2" own="$$3" grp="$$4" miss="$${5:-}" st mode u g
+      if [ ! -e "$$p" ]; then
+        [ "$$miss" = ok ] && return 0
+        echo "$$p missing"; return 1
+      fi
+      st=$$(stat -Lc '%a %U %G' "$$p") || { echo "$$p stat failed"; return 1; }
+      read -r mode u g <<<"$$st"
+      if (( (8#$$mode) & ~(8#$$max) & 8#7777 )); then echo "$$p mode $$mode > $$max"; return 1; fi
+      [ "$$own" != - ] && [ "$$u" != "$$own" ] && { echo "$$p owner $$u != $$own"; return 1; }
+      if [ "$$grp" != - ]; then
+        local ok=no gg
+        for gg in $${grp//|/ }; do [ "$$g" = "$$gg" ] && ok=yes; done
+        [ "$$ok" = yes ] || { echo "$$p group $$g != $$grp"; return 1; }
+      fi
+      return 0
+    }
+
+    # Value of one keyword from `sshd -T` (lower-case keyword, whole rest of line).
+    sshd_val() { sshd -T 2>/dev/null | awk -v k="$$1" 'tolower($$1)==k {sub(/^[^ ]+ /,""); print; exit}'; }
+
+    # shellcheck shell=bash
+    # Group 1 checks (CIS Debian 13 v1.1.0 numbering). Sourced after lib.sh.
+    # Every chk_* prints exactly one PASS/FAIL line via pass/fail. Read-only.
+
+    # ---------------------------------------------------------------- g1 helpers
+
+    # Run a command with a time limit when coreutils timeout is available.
+    g1_to() {
+      local s="$$1"; shift
+      if command -v timeout >/dev/null 2>&1; then timeout "$$s" "$$@"; else "$$@"; fi
+    }
+
+    # Package state from dpkg. Returns 0 = installed (any state other than
+    # not-installed / config-files), 1 = not installed, 2 = dpkg-query missing.
+    g1_pkg_installed() {
+      local s
+      command -v dpkg-query >/dev/null 2>&1 || return 2
+      s=$$(dpkg-query -W -f='$${db:Status-Status}' "$$1" 2>/dev/null)
+      case "$$s" in
+        ""|not-installed|config-files) return 1 ;;
+        *) return 0 ;;
+      esac
+    }
+
+    # Value a ufw IPT_SYSCTL file assigns to a key (empty if ufw does not set it).
+    g1_ufw_sysctl() {
+      local f keyre
+      [ -f /etc/default/ufw ] || return 0
+      f=$$(awk -F= '/^[[:space:]]*IPT_SYSCTL=/ {v=$$2} END {print v}' /etc/default/ufw 2>/dev/null | tr -d "\"'")
+      { [ -n "$$f" ] && [ -f "$$f" ]; } || return 0
+      keyre=$$(sed 's/[.]/[.\/]/g' <<<"$$1")
+      sed -nE "s/^[[:space:]]*$${keyre}[[:space:]]*=[[:space:]]*([^#[:space:]]+).*/\1/p" "$$f" 2>/dev/null | tail -n1
+    }
+
+    # Like sysctl_is, but a value set through ufw's sysctl file takes priority
+    # over the systemd-sysctl files (that is the order the benchmark evaluates).
+    g1_sysctl_is() {
+      local key="$$1"; shift
+      local u run v okr=no oku=no
+      u=$$(g1_ufw_sysctl "$$key")
+      if [ -z "$$u" ]; then sysctl_is "$$key" "$$@"; return; fi
+      run=$$(sysctl -n "$$key" 2>/dev/null | tr -s '[:space:]' ' ' | sed 's/ $$//')
+      for v in "$$@"; do
+        [ "$$run" = "$$v" ] && okr=yes
+        [ "$$u" = "$$v" ] && oku=yes
+      done
+      if [ "$$okr" = yes ] && [ "$$oku" = yes ]; then
+        pass "$$key=$$run (ufw sysctl file)"
+      else
+        fail "$$key running='$${run:-unset}' ufw='$$u' (want $$*)"
+      fi
+    }
+
+    # Effective value of an APT option from `apt-config dump` (key match is
+    # case-insensitive like APT itself). Prints nothing if unset.
+    g1_apt_val() {
+      g1_to 10 apt-config dump 2>/dev/null | awk -v k="$$1" '
+        tolower($$1) == tolower(k) {
+          v = $$0; sub(/^[^[:space:]]+[[:space:]]+/, "", v)
+          sub(/;[[:space:]]*$$/, "", v); gsub(/^"|"$$/, "", v); val = v
+        }
+        END { print val }'
+    }
+
+    # Shared logic for the APT boolean options. usage: g1_apt_bool <key> <0|1>
+    g1_apt_bool() {
+      local key="$$1" want="$$2" v lv
+      command -v apt-config >/dev/null 2>&1 || { fail "apt-config not available"; return; }
+      v=$$(g1_apt_val "$$key")
+      [ -z "$$v" ] && { fail "$$key not set explicitly"; return; }
+      lv=$$(tr '[:upper:]' '[:lower:]' <<<"$$v")
+      if [ "$$want" = 0 ]; then
+        case "$$lv" in 0|false|no|off|without|disable) pass "$$key=$$v"; return ;; esac
+      else
+        case "$$lv" in 1|true|yes|on|with|enable) pass "$$key=$$v"; return ;; esac
+      fi
+      fail "$$key=$$v"
+    }
+
+    # Concatenated systemd-coredump configuration, each file preceded by a
+    # "# <path>" header line (systemd-analyze cat-config style).
+    g1_coredump_cat() {
+      local out d f base main=""
+      if command -v systemd-analyze >/dev/null 2>&1; then
+        out=$$(g1_to 10 systemd-analyze cat-config systemd/coredump.conf 2>/dev/null)
+        [ -n "$$out" ] && { printf '%s\n' "$$out"; return; }
+      fi
+      # Fallback: emulate the lookup order ourselves.
+      for f in /etc/systemd/coredump.conf /run/systemd/coredump.conf \
+               /usr/local/lib/systemd/coredump.conf /usr/lib/systemd/coredump.conf; do
+        [ -f "$$f" ] && { main="$$f"; break; }
+      done
+      [ -n "$$main" ] && { echo "# $$main"; cat "$$main" 2>/dev/null; }
+      declare -A seen=()
+      local list=()
+      for d in /etc/systemd/coredump.conf.d /run/systemd/coredump.conf.d \
+               /usr/local/lib/systemd/coredump.conf.d /usr/lib/systemd/coredump.conf.d; do
+        for f in "$$d"/*.conf; do
+          [ -e "$$f" ] || continue
+          base=$${f##*/}
+          [ -n "$${seen[$$base]:-}" ] && continue
+          seen[$$base]=1
+          list+=("$$base	$$f")
+        done
+      done
+      [ $${#list[@]} -gt 0 ] && printf '%s\n' "$${list[@]}" | sort | cut -f2 | while read -r f; do
+        echo "# $$f"; cat "$$f" 2>/dev/null
+      done
+    }
+
+    # Last active assignment of <option> inside [Coredump] across all files.
+    g1_coredump_val() {
+      g1_coredump_cat | awk -v k="$$1" '
+        /^# \// { insec = 0; next }
+        /^[[:space:]]*[#;]/ { next }
+        /^[[:space:]]*\[/ { s = $$0; gsub(/[[:space:]]/, "", s); insec = (s == "[Coredump]"); next }
+        insec {
+          line = $$0; sub(/^[[:space:]]+/, "", line); n = index(line, "=")
+          if (n) {
+            key = substr(line, 1, n - 1); sub(/[[:space:]]+$$/, "", key)
+            if (key == k) { v = substr(line, n + 1); gsub(/^[[:space:]]+|[[:space:]]+$$/, "", v); val = v }
+          }
+        }
+        END { print val }'
+    }
+
+    # usage: g1_coredump_is <option> <wanted value>
+    g1_coredump_is() {
+      local opt="$$1" want="$$2" v rc
+      g1_pkg_installed systemd-coredump; rc=$$?
+      [ "$$rc" = 1 ] && { pass "systemd-coredump not installed"; return; }
+      v=$$(g1_coredump_val "$$opt")
+      if [ "$$v" = "$$want" ]; then pass "$$opt=$$v"
+      elif [ -z "$$v" ]; then fail "$$opt not set (built-in default applies)"
+      else fail "$$opt=$$v"; fi
+    }
+
+    # Plain-http sources: one-line format (.list). Prints offending files.
+    g1_http_list_files() {
+      local f
+      for f in "$$@"; do
+        [ -f "$$f" ] || continue
+        grep -Eiq '^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?http://' "$$f" 2>/dev/null && echo "$$f"
+      done
+    }
+
+    # Plain-http sources: deb822 format (.sources), any URI on a URIs: line.
+    g1_http_deb822_files() {
+      local f
+      for f in "$$@"; do
+        [ -f "$$f" ] || continue
+        grep -Eiq '^[[:space:]]*URIs:.*([[:space:]]|:)http://' "$$f" 2>/dev/null && echo "$$f"
+      done
+    }
+
+    # A unit is not in use: covers enabled-runtime too, then the shared helper.
+    g1_unit_off() {
+      local u="$$1" e
+      e=$$(systemctl is-enabled "$$u" 2>/dev/null)
+      case "$$e" in
+        enabled-runtime) fail "$$u enabled-runtime"; return ;;
+      esac
+      unit_not_in_use "$$u"
+    }
+
+    # ---------------------------------------------------------------- 1.1.1.x
+    # Filesystem / driver modules that must not be loadable.
+    chk_1_1_1_1()  { mod_not_available cramfs; }
+    chk_1_1_1_2()  { mod_not_available freevxfs; }
+    chk_1_1_1_3()  { mod_not_available hfs; }
+    chk_1_1_1_4()  { mod_not_available hfsplus; }
+    chk_1_1_1_5()  { mod_not_available jffs2; }
+    chk_1_1_1_8()  { mod_not_available udf; }
+    chk_1_1_1_9()  { mod_not_available firewire-core; }
+    chk_1_1_1_10() { mod_not_available usb-storage; }
+
+    # ---------------------------------------------------------------- 1.2.1.x APT
+    # 1.2.1.10: a missing sources.list has no http entries and passes.
+    chk_1_2_1_10() {
+      local f=/etc/apt/sources.list
+      [ -e "$$f" ] || { pass "$$f absent"; return; }
+      if [ -n "$$(g1_http_list_files "$$f")" ]; then
+        fail "plain http repository in $$f"
+      else
+        pass "no plain http entries in $$f"
+      fi
+    }
+
+    # 1.2.1.11: both one-line .list and deb822 .sources files.
+    chk_1_2_1_11() {
+      local d=/etc/apt/sources.list.d bad
+      bad=$$( { g1_http_list_files "$$d"/*.list; g1_http_deb822_files "$$d"/*.sources; } | sort -u | tr '\n' ' ' | sed 's/ $$//')
+      if [ -n "$$bad" ]; then fail "plain http repository in: $$bad"; else pass "no plain http entries in $$d"; fi
+    }
+
+    chk_1_2_1_12() { g1_apt_bool Acquire::AllowInsecureRepositories 0; }
+    chk_1_2_1_13() { g1_apt_bool Acquire::AllowWeakRepositories 0; }
+    chk_1_2_1_14() { g1_apt_bool Acquire::AllowDowngradeToInsecureRepositories 0; }
+    # 1.2.1.15: must be set explicitly; the compiled-in default does not count.
+    chk_1_2_1_15() { g1_apt_bool Acquire::Check-Date 1; }
+
+    # ---------------------------------------------------------------- 1.3.1.4
+    # Sysctl only exists on kernels carrying the corresponding AppArmor patch;
+    # if the running kernel lacks it the check fails (cannot be verified).
+    chk_1_3_1_4() { g1_sysctl_is kernel.apparmor_restrict_unprivileged_unconfined 1; }
+
+    # ---------------------------------------------------------------- 1.5.x
+    chk_1_5_1() { g1_sysctl_is fs.protected_hardlinks 1; }
+    chk_1_5_2() { g1_sysctl_is fs.protected_symlinks 1; }
+    chk_1_5_3() { g1_sysctl_is kernel.yama.ptrace_scope 1 2 3; }
+    chk_1_5_4() { g1_sysctl_is fs.suid_dumpable 0; }
+    chk_1_5_5() { g1_sysctl_is kernel.dmesg_restrict 1; }
+
+    chk_1_5_6() {
+      local rc
+      g1_pkg_installed prelink; rc=$$?
+      case "$$rc" in
+        1) pass "prelink not installed" ;;
+        0) fail "prelink installed" ;;
+        *) fail "dpkg-query not available" ;;
+      esac
+    }
+
+    # 1.5.7: apport must not be switched on in its defaults file (only relevant
+    # when installed) and its service must not be running.
+    chk_1_5_7() {
+      local why=() rc
+      g1_pkg_installed apport; rc=$$?
+      if [ "$$rc" != 1 ] && grep -Eiq '^[[:space:]]*enabled[[:space:]]*=[[:space:]]*[^0[:space:]]' /etc/default/apport 2>/dev/null; then
+        why+=("apport enabled in /etc/default/apport")
+      fi
+      systemctl is-active apport.service 2>/dev/null | grep -q '^active' && why+=("apport.service active")
+      if [ $${#why[@]} -eq 0 ]; then pass "apport not enabled/active"; else fail "$${why[*]}"; fi
+    }
+
+    chk_1_5_8() { g1_sysctl_is kernel.kptr_restrict 1 2; }
+    chk_1_5_9() { g1_sysctl_is kernel.randomize_va_space 2; }
+
+    # 1.5.10: at least one "* hard core" entry (or "* - core", which sets both
+    # limits) and every such entry must be 0.
+    chk_1_5_10() {
+      local files=() f vals bad
+      [ -f /etc/security/limits.conf ] && files+=(/etc/security/limits.conf)
+      for f in /etc/security/limits.d/*; do [ -f "$$f" ] && files+=("$$f"); done
+      [ $${#files[@]} -eq 0 ] && { fail "no limits configuration found"; return; }
+      vals=$$(awk 'tolower($$1) == "*" && (tolower($$2) == "hard" || $$2 == "-") && tolower($$3) == "core" { print FILENAME ":" $$4 }' "$${files[@]}" 2>/dev/null)
+      [ -z "$$vals" ] && { fail "no hard core limit for *"; return; }
+      bad=$$(awk -F: '$$NF !~ /^0+$$/' <<<"$$vals" | head -n3 | tr '\n' ' ' | sed 's/ $$//')
+      if [ -n "$$bad" ]; then fail "core hard limit not 0: $$bad"; else pass "core hard limit 0"; fi
+    }
+
+    chk_1_5_11() { g1_coredump_is ProcessSizeMax 0; }
+    chk_1_5_12() { g1_coredump_is Storage none; }
+
+    # ---------------------------------------------------------------- 1.6.x
+    # 1.6.4: motd files explicitly named via motd= in the PAM stacks of the
+    # login-type services must not contain getty escapes or the OS ID.
+    chk_1_6_4() {
+      local id svc file line p hits=()
+      id=$$(awk -F= '$$1 == "ID" { gsub(/["'\'']/, "", $$2); print $$2 }' /etc/os-release 2>/dev/null)
+      for svc in sshd login su gdm-password; do
+        if [ -f "/etc/pam.d/$$svc" ]; then file="/etc/pam.d/$$svc"
+        elif [ -f "/usr/lib/pam.d/$$svc" ]; then file="/usr/lib/pam.d/$$svc"
+        else continue; fi
+        while IFS= read -r line; do
+          while IFS= read -r p; do
+            [ -n "$$p" ] && [ -r "$$p" ] || continue
+            if grep -Eiq '\\[vrms]' "$$p" 2>/dev/null \
+               || { [ -n "$$id" ] && grep -Fiqw -- "$$id" "$$p" 2>/dev/null; }; then
+              hits+=("$$p ($$svc)")
+            fi
+          done < <(grep -oE "(^|[[:space:]])motd=(\"[^\"]+\"|'[^']+'|[^[:space:]]+)" <<<"$$line" \
+                     | sed -E "s/^[[:space:]]*motd=//; s/^[\"']//; s/[\"']\$$//" | tr ':' '\n')
+        done < <(grep -Ei '^[[:space:]]*session[[:space:]]+(required|optional)[[:space:]]+pam_motd\.so([[:space:]].*)?[[:space:]]motd=' "$$file" 2>/dev/null)
+      done
+      if [ $${#hits[@]} -eq 0 ]; then
+        pass "no OS information in PAM motd files"
+      else
+        fail "OS information in: $$(printf '%s ' "$${hits[@]}" | sed 's/ $$//')"
+      fi
+    }
+
+    # 1.6.9: every motd= path in /etc/pam.d must be <= 0644 and root:root.
+    # Paths that do not exist are skipped.
+    chk_1_6_9() {
+      local p r bad=() n=0
+      while IFS= read -r p; do
+        [ -n "$$p" ] || continue
+        n=$$((n + 1))
+        r=$$(perm_ok "$$p" 644 root root ok) || bad+=("$$r")
+      done < <(grep -hoE 'motd=[^[:space:]]+' /etc/pam.d/* 2>/dev/null \
+                 | sed -E "s/^motd=//; s/^[\"']//; s/[\"']\$$//" | tr ':' '\n' | sort -u)
+      if [ $${#bad[@]} -gt 0 ]; then fail "$${bad[*]}"
+      elif [ "$$n" -eq 0 ]; then pass "no motd= paths in /etc/pam.d"
+      else pass "$$n motd file(s) ok"; fi
+    }
+
+    chk_1_6_11() { g1_unit_off update-notifier-motd.service; }
+    chk_1_6_12() { g1_unit_off update-notifier-motd.timer; }
+
+    # ---------------------------------------------------------------- 2.x services, cron, at
+
+    # 2.1.16: no telnet server package; if one is needed, its inetd unit stays off.
+    chk_2_1_16() {
+      if dpkg-query -W -f='$${Package} $${Status}\n' telnetd telnetd-ssl 2>/dev/null | grep -q ' installed$$'; then
+        if [ "$$(unit_not_in_use inetutils-inetd.service)" = "PASS: inetutils-inetd.service" ]; then
+          pass "telnetd installed as a dependency, inetd unit off"
+        else
+          fail "telnet server installed and inetutils-inetd in use"
+        fi
+      else
+        pass "no telnet server package"
+      fi
+    }
+
+    # 2.1.22: the MTA listens on loopback only (SMTP ports and its own bind setting).
+    chk_2_1_22() {
+      local port bad=() ifs="" sock
+      sock=$$(ss -Hlntu 2>/dev/null | awk '{print $$5}')
+      for port in 25 465 587; do
+        if grep -E ":$${port}$$" <<<"$$sock" | grep -Evq "^(127\.[0-9.]+|\[?::1\]?|\[::ffff:127\.[0-9.]+\]):$${port}$$"; then
+          bad+=("port $$port on a non-loopback address")
+        fi
+      done
+      if command -v postconf >/dev/null 2>&1; then
+        ifs=$$(postconf -h inet_interfaces 2>/dev/null)
+      elif command -v exim >/dev/null 2>&1; then
+        ifs=$$(exim -bP local_interfaces 2>/dev/null)
+      fi
+      if [ -n "$$ifs" ]; then
+        if grep -qiw all <<<"$$ifs"; then
+          bad+=("MTA bound to all interfaces")
+        elif ! grep -Eqi '(^|[ ,=])(loopback-only|localhost|127\.0\.0\.1|::1|\[::1\])([ ,]|$$)' <<<"$$ifs"; then
+          bad+=("MTA bound to '$$ifs'")
+        fi
+      fi
+      if [ $${#bad[@]} -eq 0 ]; then pass "MTA local only$${ifs:+ ($$ifs)}"; else fail "$${bad[*]}"; fi
+    }
+
+    # True if a package is installed.
+    g2_installed() { dpkg-query -W -f='$${Status}\n' "$$1" 2>/dev/null | grep -q ' installed$$'; }
+
+    # 2.4.1.7: /etc/cron.yearly root:root, no group/other access (absent is fine).
+    chk_2_4_1_7() {
+      local why
+      if ! g2_installed cron && ! g2_installed cronie && ! g2_installed systemd-cron; then
+        pass "cron not installed"; return
+      fi
+      why=$$(perm_ok /etc/cron.yearly 700 root root ok) && pass "/etc/cron.yearly ok" || fail "$$why"
+    }
+
+    # 2.4.1.9: cron.allow exists 0640 root:root|crontab; cron.deny absent or the same.
+    chk_2_4_1_9() {
+      local why=""
+      if ! g2_installed cron && ! g2_installed cronie && ! g2_installed systemd-cron; then
+        pass "cron not installed"; return
+      fi
+      why=$$(perm_ok /etc/cron.allow 640 root 'root|crontab') || { fail "$$why"; return; }
+      why=$$(perm_ok /etc/cron.deny 640 root 'root|crontab' ok) || { fail "$$why"; return; }
+      pass "cron.allow present and restricted"
+    }
+
+    # 2.4.2.1: at.allow exists 0640 root:daemon|root; at.deny absent or the same.
+    chk_2_4_2_1() {
+      local why=""
+      if ! g2_installed at; then pass "at not installed"; return; fi
+      why=$$(perm_ok /etc/at.allow 640 root 'daemon|root') || { fail "$$why"; return; }
+      why=$$(perm_ok /etc/at.deny 640 root 'daemon|root' ok) || { fail "$$why"; return; }
+      pass "at.allow present and restricted"
+    }
+
+    # ---------------------------------------------------------------- 3.x network
+
+    # 3.1.2: no wireless NIC, or its driver module is disabled, unloaded and blacklisted.
+    chk_3_1_2() {
+      local d mods="" m bad=() cfg
+      for d in /sys/class/net/*/wireless; do
+        [ -d "$$d" ] || continue
+        m=$$(basename "$$(readlink -f "$${d%/wireless}/device/driver/module" 2>/dev/null)" 2>/dev/null)
+        [ -n "$$m" ] && mods="$$mods $$m"
+      done
+      if [ -z "$$mods" ]; then pass "no wireless interfaces"; return; fi
+      cfg=$$(modprobe --showconfig 2>/dev/null)
+      for m in $$(tr ' ' '\n' <<<"$$mods" | sort -u); do
+        modprobe -n -v "$$m" 2>/dev/null | grep -Eq '^[[:space:]]*install (/usr)?/bin/(true|false)' || bad+=("$$m loadable")
+        lsmod 2>/dev/null | awk '{print $$1}' | grep -qx "$$m" && bad+=("$$m loaded")
+        grep -Eq "^[[:space:]]*blacklist[[:space:]]+$$m([[:space:]]|$$)" <<<"$$cfg" || bad+=("$$m not blacklisted")
+      done
+      if [ $${#bad[@]} -eq 0 ]; then pass "wireless drivers disabled"; else fail "$${bad[*]}"; fi
+    }
+
+    # 3.2.x: uncommon network protocol modules cannot be loaded.
+    chk_3_2_1() { mod_not_available atm; }
+    chk_3_2_2() { mod_not_available can; }
+    chk_3_2_3() { mod_not_available dccp; }
+    chk_3_2_4() { mod_not_available rds; }
+    chk_3_2_5() { mod_not_available sctp; }
+    chk_3_2_6() { mod_not_available tipc; }
+
+    # 3.3.1.x: IPv4 kernel network parameters (running and persisted).
+    chk_3_3_1_4()  { sysctl_is net.ipv4.conf.all.send_redirects 0; }
+    chk_3_3_1_5()  { sysctl_is net.ipv4.conf.default.send_redirects 0; }
+    chk_3_3_1_6()  { sysctl_is net.ipv4.icmp_ignore_bogus_error_responses 1; }
+    chk_3_3_1_7()  { sysctl_is net.ipv4.icmp_echo_ignore_broadcasts 1; }
+    chk_3_3_1_8()  { sysctl_is net.ipv4.conf.all.accept_redirects 0; }
+    chk_3_3_1_9()  { sysctl_is net.ipv4.conf.default.accept_redirects 0; }
+    chk_3_3_1_10() { sysctl_is net.ipv4.conf.all.secure_redirects 0; }
+    chk_3_3_1_11() { sysctl_is net.ipv4.conf.default.secure_redirects 0; }
+    chk_3_3_1_12() { sysctl_is net.ipv4.conf.all.rp_filter 1; }
+    chk_3_3_1_13() { sysctl_is net.ipv4.conf.default.rp_filter 1; }
+    chk_3_3_1_14() { sysctl_is net.ipv4.conf.all.accept_source_route 0; }
+    chk_3_3_1_15() { sysctl_is net.ipv4.conf.default.accept_source_route 0; }
+    chk_3_3_1_16() { sysctl_is net.ipv4.conf.all.log_martians 1; }
+    chk_3_3_1_17() { sysctl_is net.ipv4.conf.default.log_martians 1; }
+    chk_3_3_1_18() { sysctl_is net.ipv4.tcp_syncookies 1; }
+    chk_3_3_1_19() { sysctl_is net.ipv4.conf.all.route_localnet 0; }
+
+    # 3.3.2.x: IPv6 kernel network parameters; met if IPv6 is disabled.
+    g2_ipv6_is() { if ipv6_disabled; then pass "IPv6 disabled"; else sysctl_is "$$@"; fi; }
+    chk_3_3_2_3() { g2_ipv6_is net.ipv6.conf.all.accept_redirects 0; }
+    chk_3_3_2_4() { g2_ipv6_is net.ipv6.conf.default.accept_redirects 0; }
+    chk_3_3_2_5() { g2_ipv6_is net.ipv6.conf.all.accept_source_route 0; }
+    chk_3_3_2_6() { g2_ipv6_is net.ipv6.conf.default.accept_source_route 0; }
+    chk_3_3_2_7() { g2_ipv6_is net.ipv6.conf.all.accept_ra 0; }
+    chk_3_3_2_8() { g2_ipv6_is net.ipv6.conf.default.accept_ra 0; }
+
+    # ---------------------------------------------------------------- 4.x firewall
+
+    # 4.1.5: ufw's default policy for routed traffic is deny. Proxmox cannot run ufw
+    # (documented deviation, compensated by the PVE firewall and forwarding checks),
+    # so this is expected to fail.
+    chk_4_1_5() {
+      if ! command -v ufw >/dev/null 2>&1; then fail "ufw not installed"; return; fi
+      if ufw status verbose 2>/dev/null | awk '/^Default:/' | grep -Eq '(deny|reject) \(routed\)'; then
+        pass "ufw routed default deny"
+      elif grep -Eq '^DEFAULT_FORWARD_POLICY="?(DROP|REJECT)"?' /etc/default/ufw 2>/dev/null \
+           && [ "$$(sysctl -n net.ipv4.ip_forward 2>/dev/null)" = 0 ]; then
+        pass "forwarding off, ufw forward policy drop"
+      else
+        fail "ufw routed default is not deny"
+      fi
+    }
+
+    # shellcheck shell=bash
+    # Group 3 checks for the ISMS Proxmox VE 9 / Debian 13 SCA policy.
+    # Sourced after lib.sh; every chk_* ends with exactly one pass/fail call.
+    # All checks are read-only. Filesystem walks are time-boxed (G3_BUDGET s).
+
+    G3_BUDGET=$${G3_BUDGET:-22}
+
+    # The agent's environment may lack the sbin directories (auditctl, runuser,
+    # logrotate, rsyslogd live there).
+    case ":$$PATH:" in *:/usr/sbin:*) ;; *) PATH="$$PATH:/usr/sbin:/sbin" ;; esac
+
+    # ------------------------------------------------------------ g3 helpers
+
+    # Print up to 5 items comma-separated, then "+N more".
+    g3_list() {
+      local n=$$# i out=""
+      for ((i = 1; i <= n && i <= 5; i++)); do out+="$${out:+, }$${!i}"; done
+      (( n > 5 )) && out+=" +$$((n - 5)) more"
+      printf '%s' "$$out"
+    }
+
+    # Valid login shells: absolute entries of /etc/shells whose basename is not
+    # "nologin". Loaded into the global associative array G3_SHELLS.
+    g3_load_shells() {
+      declare -gA G3_SHELLS=()
+      local s
+      [ -r /etc/shells ] || return 0
+      while IFS= read -r s; do
+        s="$${s%"$${s##*[![:space:]]}"}"
+        [[ $$s == /* ]] || continue
+        [ "$${s##*/}" = nologin ] && continue
+        G3_SHELLS[$$s]=1
+      done < /etc/shells
+    }
+
+    # True if $$1 is a valid login shell (requires g3_load_shells).
+    g3_shell_valid() { [ -n "$$1" ] && [ -n "$${G3_SHELLS[$$1]:-}" ]; }
+
+    g3_uid_min() {
+      local v
+      v=$$(awk '/^[[:space:]]*UID_MIN[[:space:]]/{print $$2}' /etc/login.defs 2>/dev/null | tail -n1)
+      [[ $$v =~ ^[0-9]+$$ ]] && echo "$$v" || echo 1000
+    }
+
+    # Lines "user<TAB>home" for every local interactive user (valid shell).
+    g3_interactive_users() {
+      local u home sh
+      g3_load_shells
+      while IFS=: read -r u _ _ _ _ home sh; do
+        [ -n "$$u" ] && g3_shell_valid "$$sh" && printf '%s\t%s\n' "$$u" "$$home"
+      done < /etc/passwd
+    }
+
+    # True if the path lives on a network/remote filesystem.
+    g3_on_netfs() {
+      local t
+      t=$$(findmnt -no FSTYPE --target "$$1" 2>/dev/null)
+      case "$$t" in
+        nfs|nfs4|cifs|smbfs|smb3|fuse.sshfs|afs|ncpfs|glusterfs|ceph|9p|virtiofs) return 0 ;;
+      esac
+      return 1
+    }
+
+    # Guest data / virtual areas that must never be walked. Fills G3_GUEST with
+    # -path compatible patterns. Includes PVE storage paths from storage.cfg
+    # (read with a short timeout, /etc/pve is FUSE) and LXC subvol mounts.
+    g3_guest_paths() {
+      G3_GUEST=(/etc/pve /rpool/data /rpool/k8s-rwx /var/lib/vz '/var/lib/lxc/*/rootfs' /mnt/pve /var/lib/lxcfs)
+      local k v t src
+      if [ -r /etc/pve/storage.cfg ]; then
+        while read -r k v _; do
+          [ -n "$$v" ] || continue
+          case "$$k" in
+            path|mountpoint)
+              v=$${v%/}
+              # never let a storage entry hide a core system directory
+              case "$$v" in ""|/etc|/usr|/var|/boot|/root|/home|/opt|/srv|/var/lib|/var/log|/usr/local) ;;
+                /*) G3_GUEST+=("$$v") ;;
+              esac ;;
+            pool)
+              while IFS= read -r t; do
+                t=$$(printf '%b' "$$t")
+                [ -n "$$t" ] && [ "$$t" != / ] && G3_GUEST+=("$$t")
+              done < <(findmnt -rn -S "$$v" -o TARGET 2>/dev/null) ;;
+          esac
+        done < <(timeout 3 cat /etc/pve/storage.cfg 2>/dev/null)
+      fi
+      while read -r t src; do
+        case "$$src" in
+          */subvol-*|*/basevol-*) t=$$(printf '%b' "$$t"); [ "$$t" != / ] && G3_GUEST+=("$$t") ;;
+        esac
+      done < <(findmnt -rn -k -o TARGET,SOURCE 2>/dev/null)
+    }
+
+    # True if $$1 is a guest path or below one.
+    g3_is_guest() {
+      local t=$$1 p
+      for p in "$${G3_GUEST[@]}"; do
+        # shellcheck disable=SC2053
+        [[ $$t == $$p || $$t == $$p/* ]] && return 0
+      done
+      return 1
+    }
+
+    # Build G3_PR: "-path a -o -path b ..." from the arguments (for -prune).
+    g3_prune_expr() {
+      G3_PR=()
+      local p
+      for p in "$$@"; do
+        [ $${#G3_PR[@]} -gt 0 ] && G3_PR+=(-o)
+        G3_PR+=(-path "$$p")
+      done
+      [ $${#G3_PR[@]} -gt 0 ] || G3_PR=(-false)
+    }
+
+    # Run find with whatever is left of the deadline (in $$SECONDS units).
+    # usage: g3_find <deadline> <find args...>; returns 124 if out of time.
+    g3_find() {
+      local dl=$$1 left
+      shift
+      left=$$(( dl - SECONDS ))
+      (( left < 1 )) && return 124
+      timeout -k 2 "$$left" find "$$@" 2>/dev/null
+    }
+
+    g3_is_timeout() { [ "$$1" -eq 124 ] || [ "$$1" -eq 137 ]; }
+
+    # sshd -T, with a connection spec when Match blocks exist.
+    g3_sshd_T() {
+      local cmd args=(-T)
+      cmd=$$(command -v sshd 2>/dev/null || echo /usr/sbin/sshd)
+      [ -x "$$cmd" ] || return 1
+      grep -qiE '^[[:space:]]*Match[[:space:]]+(User|Group|Host|LocalAddress|LocalPort|Address)' \
+        /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null \
+        && args+=(-C "user=root,host=localhost,addr=127.0.0.1")
+      timeout 10 "$$cmd" "$${args[@]}" 2>/dev/null
+    }
+
+    g3_have_sshd() { command -v sshd >/dev/null 2>&1 || [ -x /usr/sbin/sshd ]; }
+
+    # Host key permission check shared by 5.1.3 / 5.1.4.
+    # usage: g3_hostkeys <suffix> <maxmode>
+    g3_hostkeys() {
+      local suf=$$1 max=$$2 out f r n=0 bad=()
+      g3_have_sshd || { pass "openssh-server not installed"; return; }
+      out=$$(g3_sshd_T)
+      [ -n "$$out" ] || { fail "sshd -T produced no output"; return; }
+      while read -r f; do
+        f="$$f$$suf"
+        [ -e "$$f" ] || continue
+        n=$$((n + 1))
+        r=$$(perm_ok "$$f" "$$max" root root) || bad+=("$$r")
+      done < <(awk '$$1=="hostkey"{print $$2}' <<<"$$out")
+      if [ $${#bad[@]} -gt 0 ]; then fail "$$(g3_list "$${bad[@]}")"
+      elif [ "$$n" -eq 0 ] && [ -z "$$suf" ]; then fail "no host key files found"
+      else pass "$$n host key file(s) ok"; fi
+    }
+
+    # umask value at least as restrictive as 027 (octal or symbolic form).
+    g3_umask_ok() {
+      local v=$$1 c who op perms
+      if [[ $$v =~ ^[0-7]{1,4}$$ ]]; then
+        (( (8#$$v & 8#027) == 8#027 )); return
+      fi
+      local cl=()
+      IFS=, read -ra cl <<<"$$v"
+      for c in "$${cl[@]}"; do
+        [[ $$c =~ ^([ugoa]*)([=+-])([rwx]*)$$ ]] || return 1
+        who=$${BASH_REMATCH[1]:-a}; op=$${BASH_REMATCH[2]}; perms=$${BASH_REMATCH[3]}
+        [ "$$op" = - ] && continue
+        [[ $$who == *[ao]* && -n $$perms ]] && return 1
+        [[ $$who == *[ag]* && $$perms == *w* ]] && return 1
+      done
+      return 0
+    }
+
+    # Print the umask arguments set on "umask ..." lines (not commented) of a file.
+    g3_umask_values() {
+      awk 'tolower($$1)=="umask" { for (i = 2; i <= NF; i++) { if ($$i ~ /^#/) break
+             if ($$i !~ /^-/) { v = $$i; sub(/;.*$$/, "", v); print v; break } } }' "$$1" 2>/dev/null
+    }
+
+    # Loaded audit rules (empty if auditctl is missing or fails).
+    g3_audit_loaded() { timeout 10 auditctl -l 2>/dev/null; }
+    g3_audit_disk() { cat /etc/audit/rules.d/*.rules 2>/dev/null; }
+
+    # True if the rule text watches <path> for write+attribute change, either as
+    # "-w <path> -p ..wa.." or "-a always,exit ... -F path=<path> -F perm=..wa..".
+    g3_audit_watches() {
+      awk -v p="$$2" '
+        /^[[:space:]]*#/ { next }
+        { path = ""; perm = ""; ok = 0
+          for (i = 1; i <= NF; i++) {
+            if ($$i == "-w") { ok = 1; path = $$(i + 1) }
+            else if ($$i == "-p") perm = $$(i + 1)
+            else if ($$i == "-a" && ($$(i + 1) == "always,exit" || $$(i + 1) == "exit,always")) ok = 1
+            else if ($$i == "-F" && $$(i + 1) ~ /^path=/) path = substr($$(i + 1), 6)
+            else if ($$i == "-F" && $$(i + 1) ~ /^perm=/) perm = substr($$(i + 1), 6)
+          }
+          if (ok && path == p && perm ~ /w/ && perm ~ /a/) found = 1 }
+        END { exit !found }' <<<"$$1"
+    }
+
+    # All paths referenced by watch/path rules in the rule text, one per line.
+    g3_audit_paths() {
+      awk '/^[[:space:]]*#/ { next }
+        { for (i = 1; i <= NF; i++) {
+            if ($$i == "-w") print $$(i + 1)
+            else if ($$i == "-F" && $$(i + 1) ~ /^path=/) print substr($$(i + 1), 6) } }' <<<"$$1"
+    }
+
+    # rsyslog configuration as logical lines (comments stripped, multi-line
+    # action()/module() blocks joined).
+    g3_rsyslog_lines() {
+      local f files=()
+      for f in /etc/rsyslog.conf /etc/rsyslog.d/*.conf; do [ -f "$$f" ] && files+=("$$f"); done
+      [ $${#files[@]} -gt 0 ] || return 0
+      awk '{ sub(/[[:space:]]*#.*$$/, "") }
+           { buf = (buf == "" ? $$0 : buf " " $$0)
+             o = gsub(/\(/, "(", buf); c = gsub(/\)/, ")", buf)
+             if (o > c) next
+             if (buf ~ /[^[:space:]]/) print buf
+             buf = "" }
+           END { if (buf ~ /[^[:space:]]/) print buf }' "$${files[@]}" 2>/dev/null
+    }
+
+    g3_rsyslog_installed() {
+      command -v rsyslogd >/dev/null 2>&1 || [ -x /usr/sbin/rsyslogd ] || [ -f /etc/rsyslog.conf ]
+    }
+
+    # "selector<TAB>file" for every local file target in the rsyslog config.
+    # Selector is "-" for RainerScript actions without a classic selector.
+    g3_rsyslog_targets() {
+      g3_rsyslog_lines | awk '
+        { sel = "-"
+          if ($$1 ~ /^[A-Za-z0-9*,;.=!]+$$/ && $$1 ~ /\./) sel = $$1
+          if (sel != "-" && $$2 ~ /^-?\//) { f = $$2; sub(/^-/, "", f); print sel "\t" f; next }
+          line = $$0
+          while (match(line, /action\([^)]*\)/)) {
+            a = substr(line, RSTART, RLENGTH); line = substr(line, RSTART + RLENGTH)
+            if (tolower(a) ~ /type="?omfile"?/ && match(a, /[[:space:](]file="[^"]+"/)) {
+              f = substr(a, RSTART, RLENGTH); sub(/^.*file="/, "", f); sub(/"$$/, "", f)
+              print sel "\t" f
+            }
+          } }'
+    }
+
+    # Effective journald [Journal] value (last assignment wins).
+    g3_journald_get() {
+      local cfg=$$1 key=$$2
+      awk -v k="$$key" '
+        /^[[:space:]]*[#;]/ { next }
+        /^[[:space:]]*\[/ { sec = $$0; gsub(/[[:space:]]/, "", sec); next }
+        sec == "[Journal]" && index($$0, "=") {
+          n = substr($$0, 1, index($$0, "=") - 1); v = substr($$0, index($$0, "=") + 1)
+          gsub(/^[[:space:]]+|[[:space:]]+$$/, "", n); gsub(/^[[:space:]]+|[[:space:]]+$$/, "", v)
+          if (n == k) { val = v; set = 1 } }
+        END { if (set) print val }' <<<"$$cfg"
+    }
+
+    g3_journald_conf() {
+      local out=""
+      if command -v systemd-analyze >/dev/null 2>&1; then
+        out=$$(timeout 10 systemd-analyze cat-config systemd/journald.conf 2>/dev/null)
+      fi
+      [ -n "$$out" ] || out=$$(cat /usr/lib/systemd/journald.conf /etc/systemd/journald.conf \
+                               /usr/lib/systemd/journald.conf.d/*.conf /etc/systemd/journald.conf.d/*.conf 2>/dev/null)
+      printf '%s\n' "$$out"
+    }
+
+    # AIDE group definitions from the config tree (name = expression).
+    g3_aide_load_groups() {
+      declare -gA G3_AIDE_GRP=()
+      local f line
+      for f in /etc/aide/aide.conf /etc/aide/aide.conf.d/*; do
+        [ -f "$$f" ] || continue
+        while IFS= read -r line; do
+          [[ $$line =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*([^[:space:]#]+) ]] \
+            && G3_AIDE_GRP[$${BASH_REMATCH[1]}]=$${BASH_REMATCH[2]}
+        done < "$$f"
+      done
+      # built-in group: every compiled-in hash (sha512 is always compiled in)
+      [ -n "$${G3_AIDE_GRP[H]:-}" ] || G3_AIDE_GRP[H]=sha256+sha512
+    }
+
+    # Expand an AIDE attribute expression (a+b-c, groups resolved) to attributes.
+    g3_aide_expand() {
+      local e=$$1 d=$${2:-0} tok sign name a sub
+      declare -A acc=()
+      e="+$${e#+}"; e=$${e//+/ +}; e=$${e//-/ -}
+      set -f
+      for tok in $$e; do
+        sign=$${tok:0:1}; name=$${tok:1}
+        [ -n "$$name" ] || continue
+        if [ -n "$${G3_AIDE_GRP[$$name]:-}" ] && (( d < 8 )); then
+          sub=$$(g3_aide_expand "$${G3_AIDE_GRP[$$name]}" $$((d + 1)))
+        else
+          sub=$$name
+        fi
+        for a in $$sub; do
+          if [ "$$sign" = + ]; then acc[$$a]=1; else unset "acc[$$a]"; fi
+        done
+      done
+      set +f
+      [ $${#acc[@]} -gt 0 ] && printf '%s\n' "$${!acc[@]}"
+    }
+
+    # ---------------------------------------------------------------- 5.1.x
+
+    # 5.1.3 private host keys: 0600 or stricter, root:root.
+    chk_5_1_3() { g3_hostkeys "" 0600; }
+
+    # 5.1.4 public host keys: 0644 or stricter, root:root.
+    chk_5_1_4() { g3_hostkeys ".pub" 0644; }
+
+    # 5.1.14 post-quantum hybrid KEX offered by sshd.
+    chk_5_1_14() {
+      local cmd ver maj min kex miss=() a
+      g3_have_sshd || { pass "openssh-server not installed"; return; }
+      cmd=$$(command -v sshd 2>/dev/null || echo /usr/sbin/sshd)
+      ver=$$(timeout 5 "$$cmd" -V 2>&1 | grep -oiE 'openssh_[0-9]+\.[0-9]+' | head -n1 | cut -d_ -f2)
+      [ -n "$$ver" ] || ver=$$(ssh -V 2>&1 | grep -oiE 'openssh_[0-9]+\.[0-9]+' | head -n1 | cut -d_ -f2)
+      kex=$$(g3_sshd_T | awk '$$1=="kexalgorithms"{print $$2; exit}')
+      [ -n "$$kex" ] || { fail "kexalgorithms not readable from sshd -T"; return; }
+      [ -n "$$ver" ] || { fail "OpenSSH version unknown"; return; }
+      maj=$${ver%%.*}; min=$${ver#*.}
+      local want=(sntrup761x25519-sha512)
+      if (( maj > 9 || (maj == 9 && min >= 9) )); then want+=(mlkem768x25519-sha256); fi
+      for a in "$${want[@]}"; do
+        [[ ",$$kex," == *",$$a,"* || ",$$kex," == *",$$a@openssh.com,"* ]] || miss+=("$$a")
+      done
+      if [ $${#miss[@]} -eq 0 ]; then pass "OpenSSH $$ver offers $${want[*]}"
+      else fail "OpenSSH $$ver kexalgorithms lack $${miss[*]}"; fi
+    }
+
+    # ---------------------------------------------------------------- 5.4.x
+
+    # 5.4.1.6 no password-change date in the future (shadow field 3, in days).
+    chk_5_4_1_6() {
+      local u pw last today bad=()
+      [ -r /etc/shadow ] || { fail "/etc/shadow not readable"; return; }
+      today=$$(( $$(date +%s) / 86400 ))
+      while IFS=: read -r u pw last _; do
+        [[ $$pw =~ ^\$$.+\$$ ]] || continue
+        [[ $$last =~ ^[0-9]+$$ ]] || continue
+        (( last > today )) && bad+=("$$u")
+      done < /etc/shadow
+      if [ $${#bad[@]} -eq 0 ]; then pass "no future password change dates"
+      else fail "future change date: $$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # 5.4.2.5 root's login PATH: no empty/./relative entries, only root-owned
+    # directories without group/other write.
+    chk_5_4_2_5() {
+      local p el st mode own bad=() a
+      # A login shell without PAM: runuser/su would open a root session (auth log
+      # line, audit event) on every scan. /etc/profile sets root's PATH on Debian.
+      p=$$(cd / && timeout 10 env -i HOME=/root USER=root LOGNAME=root SHELL=/bin/bash TERM=dumb \
+            /bin/bash -l -c 'printf "%s\n" "$$PATH"' </dev/null 2>/dev/null | tail -n1)
+      [ -n "$$p" ] || { fail "cannot determine root login PATH"; return; }
+      [[ $$p == *::* ]] && bad+=("empty entry (::)")
+      [[ $$p == :* ]] && bad+=("leading ':'")
+      [[ $$p =~ :[[:space:]]*$$ ]] && bad+=("trailing ':'")
+      [[ $$p =~ (^[[:space:]]*|:)\.(:|[[:space:]]*$$) ]] && bad+=("contains '.'")
+      IFS=: read -ra a <<<"$$p"
+      for el in "$${a[@]}"; do
+        [ "$$el" = . ] && continue
+        if [ -z "$$el" ]; then continue
+        elif [[ $$el != /* ]]; then bad+=("$$el relative"); continue
+        elif [ ! -d "$$el" ]; then bad+=("$$el not a directory"); continue
+        fi
+        st=$$(stat -Lc '%a %U' "$$el" 2>/dev/null) || { bad+=("$$el stat failed"); continue; }
+        read -r mode own <<<"$$st"
+        [ "$$own" != root ] && bad+=("$$el owner $$own")
+        (( (8#$$mode) & 8#022 )) && bad+=("$$el mode $$mode")
+      done
+      if [ $${#bad[@]} -eq 0 ]; then pass "root PATH ok"
+      else fail "root PATH: $$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # 5.4.2.6 umask in root's .profile/.bashrc must not be weaker than 027.
+    chk_5_4_2_6() {
+      local f v bad=()
+      for f in /root/.profile /root/.bashrc; do
+        [ -f "$$f" ] || continue
+        while IFS= read -r v; do
+          [ -n "$$v" ] || continue
+          g3_umask_ok "$$v" || bad+=("$$f umask $$v")
+        done < <(g3_umask_values "$$f")
+      done
+      if [ $${#bad[@]} -eq 0 ]; then pass "no weak umask for root"
+      else fail "$$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # 5.4.2.7 system accounts (uid < UID_MIN or 65534) have no login shell,
+    # except root/halt/sync/shutdown/nfsnobody.
+    chk_5_4_2_7() {
+      local u uid sh min bad=()
+      [ -r /etc/passwd ] || { fail "/etc/passwd not readable"; return; }
+      min=$$(g3_uid_min)
+      g3_load_shells
+      while IFS=: read -r u _ uid _ _ _ sh; do
+        case "$$u" in root|halt|sync|shutdown|nfsnobody) continue ;; esac
+        [[ $$uid =~ ^[0-9]+$$ ]] || continue
+        if (( uid < min || uid == 65534 )) && g3_shell_valid "$$sh"; then bad+=("$$u($$sh)"); fi
+      done < /etc/passwd
+      if [ $${#bad[@]} -eq 0 ]; then pass "no system account with login shell"
+      else fail "login shell on: $$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # 5.4.2.8 non-root accounts without a valid shell are locked.
+    chk_5_4_2_8() {
+      local u sh st bad=()
+      declare -A sp=()
+      [ -r /etc/passwd ] || { fail "/etc/passwd not readable"; return; }
+      g3_load_shells
+      if ! command -v passwd >/dev/null 2>&1; then
+        while IFS=: read -r u st _; do [ -n "$$u" ] && sp[$$u]=$$st; done 2>/dev/null < /etc/shadow
+      fi
+      while IFS=: read -r u _ _ _ _ _ sh; do
+        [ -z "$$u" ] || [ "$$u" = root ] && continue
+        g3_shell_valid "$$sh" && continue
+        if command -v passwd >/dev/null 2>&1; then
+          st=$$(passwd -S "$$u" 2>/dev/null | awk '{print $$2}')
+          [ -n "$$st" ] || continue
+          [[ $$st == L* ]] || bad+=("$$u")
+        else
+          [ -n "$${sp[$$u]+x}" ] || continue
+          [[ $${sp[$$u]} == [\!*]* ]] || bad+=("$$u")
+        fi
+      done < /etc/passwd
+      if [ $${#bad[@]} -eq 0 ]; then pass "all no-shell accounts locked"
+      else fail "not locked: $$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # 5.4.3.2 TMOUT: every system-wide shell file that uses TMOUT sets it to
+    # 1..900, readonly and exported; at least one such file must exist.
+    chk_5_4_3_2() {
+      local f v files=() bad=() good=()
+      for f in /etc/*bashrc /etc/profile /etc/profile.d/*.sh; do
+        [ -f "$$f" ] || continue
+        grep -qE '^[^#]*\bTMOUT\b' "$$f" 2>/dev/null && files+=("$$f")
+      done
+      [ $${#files[@]} -gt 0 ] || { fail "TMOUT not configured"; return; }
+      for f in "$${files[@]}"; do
+        local vals
+        vals=$$(grep -oE '^[^#]*\bTMOUT=[0-9]+\b' "$$f" | sed -E 's/.*TMOUT=([0-9]+)$$/\1/')
+        if [ -z "$$vals" ]; then bad+=("$$f no value"); else
+          while read -r v; do
+            if (( v < 1 || v > 900 )); then bad+=("$$f TMOUT=$$v"); else good+=("$$f TMOUT=$$v"); fi
+          done <<<"$$vals"
+        fi
+        grep -qE '^[[:space:]]*(typeset[[:space:]]+-xr[[:space:]]+TMOUT=[0-9]+|[^#]*\breadonly[[:space:]]+TMOUT\b)' "$$f" \
+          || bad+=("$$f not readonly")
+        grep -qE '^[[:space:]]*(typeset[[:space:]]+-xr[[:space:]]+TMOUT=[0-9]+|[^#]*\bexport\b([^#]+\b)?TMOUT\b)' "$$f" \
+          || bad+=("$$f not exported")
+      done
+      if [ $${#bad[@]} -eq 0 ]; then pass "$$(g3_list "$${good[@]}")"
+      else fail "$$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # 5.4.3.3 system-wide umask 027 or stricter: no weaker umask in /etc/profile,
+    # /etc/profile.d/*.sh or login.defs UMASK, and at least one compliant setting.
+    chk_5_4_3_3() {
+      local f v bad=() ok=0
+      for f in /etc/profile /etc/profile.d/*.sh; do
+        [ -f "$$f" ] || continue
+        while IFS= read -r v; do
+          [ -n "$$v" ] || continue
+          if g3_umask_ok "$$v"; then ok=1; else bad+=("$$f umask $$v"); fi
+        done < <(g3_umask_values "$$f")
+      done
+      if [ -f /etc/login.defs ]; then
+        while read -r v; do
+          [ -n "$$v" ] || continue
+          if g3_umask_ok "$$v"; then ok=1; else bad+=("login.defs UMASK $$v"); fi
+        done < <(awk 'toupper($$1)=="UMASK"{print $$2}' /etc/login.defs)
+      fi
+      if [ $${#bad[@]} -gt 0 ]; then fail "$$(g3_list "$${bad[@]}")"
+      elif [ "$$ok" -eq 0 ]; then fail "no system-wide umask set"
+      else pass "system-wide umask 027 or stricter"; fi
+    }
+
+    # ---------------------------------------------------------------- 6.1.x
+
+    # 6.1.1.1.4 (Manual) journal files: tmpfiles.d modes for *.journal entries and
+    # the actual journal files must be 0640 or stricter.
+    chk_6_1_1_1_4() {
+      local cfg typ path perm f bad=() n=0
+      cfg=/usr/lib/tmpfiles.d/systemd.conf
+      [ -f /etc/tmpfiles.d/systemd.conf ] && cfg=/etc/tmpfiles.d/systemd.conf
+      if [ -f "$$cfg" ]; then
+        while read -r typ path perm _; do
+          [[ $$typ == \#* || -z $$typ ]] && continue
+          [[ $$path == */journal/* && ( $$path == *.journal || $$typ == [fF]* ) ]] || continue
+          [[ $$perm =~ ^[0-7]{3,4}$$ ]] || continue
+          (( (8#$$perm) & 8#137 )) && bad+=("$$cfg: $$path $$perm")
+        done < "$$cfg"
+      fi
+      while IFS= read -r -d '' f; do
+        n=$$((n + 1))
+        perm=$$(stat -c '%a' "$$f" 2>/dev/null) || continue
+        (( (8#$$perm) & 8#137 )) && bad+=("$$f $$perm")
+      done < <(timeout 15 find /var/log/journal /run/log/journal -xdev -type f \
+                 \( -name '*.journal' -o -name '*.journal~' \) -print0 2>/dev/null)
+      if [ $${#bad[@]} -eq 0 ]; then pass "$$n journal file(s) 0640 or stricter"
+      else fail "$$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # 6.1.1.1.5 (Manual) journald rotation limits explicitly set: a persistent
+    # size limit, a volatile size limit and a non-zero MaxFileSec.
+    chk_6_1_1_1_5() {
+      local cfg k v miss=() got=()
+      cfg=$$(g3_journald_conf)
+      local sys rt
+      for k in SystemMaxUse SystemKeepFree; do
+        v=$$(g3_journald_get "$$cfg" "$$k"); [ -n "$$v" ] && { sys=1; got+=("$$k=$$v"); }
+      done
+      for k in RuntimeMaxUse RuntimeKeepFree; do
+        v=$$(g3_journald_get "$$cfg" "$$k"); [ -n "$$v" ] && { rt=1; got+=("$$k=$$v"); }
+      done
+      v=$$(g3_journald_get "$$cfg" MaxFileSec)
+      if [ -z "$$v" ] || [[ $$v =~ ^0+[a-z]*$$ ]]; then miss+=("MaxFileSec"); else got+=("MaxFileSec=$$v"); fi
+      [ -n "$${sys:-}" ] || miss+=("SystemMaxUse/SystemKeepFree")
+      [ -n "$${rt:-}" ] || miss+=("RuntimeMaxUse/RuntimeKeepFree")
+      if [ $${#miss[@]} -eq 0 ]; then pass "$${got[*]}"
+      else fail "not set: $${miss[*]}"; fi
+    }
+
+    # 6.1.2.4 (Manual) rsyslog writes local logs: service active, an auth/authpriv
+    # rule and a catch-all rule to files that exist and were written in 7 days.
+    chk_6_1_2_4() {
+      local sel f part fac pri auth="" all="" bad=()
+      g3_rsyslog_installed || { fail "rsyslog not installed"; return; }
+      systemctl is-active rsyslog >/dev/null 2>&1 || bad+=("rsyslog not active")
+      while IFS=$$'\t' read -r sel f; do
+        [ "$$sel" = - ] && continue
+        local parts=()
+        IFS=';' read -ra parts <<<"$$sel"
+        for part in "$${parts[@]}"; do
+          fac=$${part%%.*}; pri=$${part#*.}
+          [ "$$pri" = none ] && continue
+          [[ ",$$fac," == *,auth,* || ",$$fac," == *,authpriv,* ]] && [ -z "$$auth" ] && auth=$$f
+          [ "$$fac" = '*' ] && [ -z "$$all" ] && all=$$f
+        done
+      done < <(g3_rsyslog_targets)
+      for f in auth all; do
+        if [ -z "$${!f}" ]; then bad+=("no $$f rule to a file")
+        elif [ ! -f "$${!f}" ]; then bad+=("$${!f} missing")
+        elif [ -z "$$(find "$${!f}" -maxdepth 0 -mtime -7 2>/dev/null)" ]; then bad+=("$${!f} stale")
+        fi
+      done
+      if [ $${#bad[@]} -eq 0 ]; then pass "auth -> $$auth, catch-all -> $$all"
+      else fail "$$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # 6.1.2.5 (Manual) rsyslog forwards everything to a remote host
+    # (*.* @/@@host or an action() with target=).
+    chk_6_1_2_5() {
+      local lines
+      g3_rsyslog_installed || { fail "rsyslog not installed"; return; }
+      lines=$$(g3_rsyslog_lines)
+      if grep -qE '^[[:space:]]*\*\.\*[[:space:]]+@{1,2}[^[:space:]]+' <<<"$$lines"; then
+        pass "*.* forwarded to remote host"
+      elif grep -qiE 'action\([^)]*\btarget="?[^")[:space:]]+' <<<"$$lines"; then
+        pass "action() with remote target configured"
+      else
+        fail "no remote log forwarding in rsyslog"
+      fi
+    }
+
+    # 6.1.2.6 rsyslog does not accept remote messages (imtcp/imudp).
+    chk_6_1_2_6() {
+      local f hits=() files=()
+      for f in /etc/rsyslog.conf /etc/rsyslog.d/*.conf; do [ -f "$$f" ] && files+=("$$f"); done
+      [ $${#files[@]} -gt 0 ] || { pass "no rsyslog configuration"; return; }
+      mapfile -t hits < <(grep -liE \
+        -e '^[[:space:]]*module\([[:space:]]*load="?im(tcp|udp)\b' \
+        -e '^[[:space:]]*input\([[:space:]]*type="?im(tcp|udp)\b' \
+        -e '^[[:space:]]*\$$ModLoad[[:space:]]+im(tcp|udp)\b' \
+        -e '^[[:space:]]*\$$(InputTCPServerRun|UDPServerRun|InputUDPServerRun)\b' \
+        "$${files[@]}" 2>/dev/null)
+      if [ $${#hits[@]} -eq 0 ]; then pass "no network inputs in rsyslog"
+      else fail "network input in: $$(g3_list "$${hits[@]}")"; fi
+    }
+
+    # 6.1.2.7 (Manual) logrotate: installed and scheduled, global frequency and
+    # rotate count in logrotate.conf, every rsyslog file covered by a rule.
+    chk_6_1_2_7() {
+      local bad=() pats=() f t p cov
+      command -v logrotate >/dev/null 2>&1 || [ -x /usr/sbin/logrotate ] || { fail "logrotate not installed"; return; }
+      if ! systemctl is-enabled logrotate.timer 2>/dev/null | grep -qx enabled && [ ! -x /etc/cron.daily/logrotate ]; then
+        bad+=("logrotate not scheduled")
+      fi
+      if [ -f /etc/logrotate.conf ]; then
+        awk '/{/{d++} /}/{d--} d==0 && $$1 ~ /^(daily|weekly|monthly|yearly)$$/ {ok=1} END{exit !ok}' /etc/logrotate.conf \
+          || bad+=("no global frequency")
+        awk '/{/{d++} /}/{d--} d==0 && $$1=="rotate" && $$2 ~ /^[0-9]+$$/ {ok=1} END{exit !ok}' /etc/logrotate.conf \
+          || bad+=("no global rotate count")
+      else
+        bad+=("/etc/logrotate.conf missing")
+      fi
+      mapfile -t pats < <(cat /etc/logrotate.conf /etc/logrotate.d/* 2>/dev/null \
+        | sed 's/#.*$$//' | tr -s '[:space:]{' '\n' | tr -d '"'"'" | grep '^/')
+      while IFS=$$'\t' read -r _ t; do
+        [ -n "$$t" ] || continue
+        [[ $$t == /dev/* ]] && continue
+        cov=0
+        for p in "$${pats[@]}"; do
+          # shellcheck disable=SC2053
+          [[ $$t == $$p ]] && { cov=1; break; }
+        done
+        [ "$$cov" -eq 1 ] || bad+=("$$t not rotated")
+      done < <(g3_rsyslog_targets | sort -u -t$$'\t' -k2,2)
+      if [ $${#bad[@]} -eq 0 ]; then pass "logrotate scheduled and covers rsyslog files"
+      else fail "$$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # 6.1.3.1 /var/log file modes and ownership per file class.
+    chk_6_1_3_1() {
+      local dl=$$((SECONDS + G3_BUDGET)) res rc mode user group path base dir mask au ag bad=()
+      declare -A shell_ok=() rawsh=()
+      [ -d /var/log ] || { pass "/var/log absent"; return; }
+      local s; while IFS= read -r s; do s="$${s%"$${s##*[![:space:]]}"}"; [[ $$s == /* ]] && rawsh[$$s]=1; done 2>/dev/null < /etc/shells
+      local u sh; while IFS=: read -r u _ _ _ _ _ sh; do [ -n "$$u" ] && { shell_ok[$$u]=0; [ -n "$$sh" ] && shell_ok[$$u]=$${rawsh[$$sh]:-0}; }; done < /etc/passwd
+      res=$$(g3_find "$$dl" -L /var/log -type f \( -perm /0137 -o ! -user root -o ! -group root \) \
+              -printf '%m\t%u\t%g\t%p\0' | tr '\n\0' '?\n'; exit "$${PIPESTATUS[0]}")
+      rc=$$?
+      g3_is_timeout "$$rc" && { fail "timeout"; return; }
+      while IFS=$$'\t' read -r mode user group path; do
+        [ -n "$$path" ] || continue
+        base=$${path##*/}; dir=$${path%/*}
+        if [[ $$dir =~ /apt[[:space:]]*$$ ]]; then mask=0133 au='root' ag='root|adm'
+        else
+          case "$$base" in
+            lastlog|lastlog.*|wtmp|wtmp.*|wtmp-*|btmp|btmp.*|btmp-*|README) mask=0113 au='root' ag='root|utmp' ;;
+            cloud-init.log*|localmessages*|waagent.log*) mask=0133 au='root|syslog' ag='root|adm' ;;
+            secure|secure*.*|secure.*|secure-*|auth.log|syslog|messages) mask=0137 au='root|syslog' ag='root|adm' ;;
+            SSSD|sssd) mask=0117 au='root|SSSD' ag='root|SSSD' ;;
+            gdm|gdm3) mask=0117 au='root' ag='root|gdm|gdm3' ;;
+            *.journal|*.journal~) mask=0137 au='root' ag='root|systemd-journal' ;;
+            *) mask=0137 au='root|syslog' ag='root|adm'
+               # files of root or of accounts without a listed shell may keep
+               # their own owner/group (service logs)
+               if [ "$$user" = root ] || [ "$${shell_ok[$$user]:-1}" != 1 ]; then
+                 au+="|$$user"; ag+="|$$group"
+               fi ;;
+          esac
+        fi
+        local why=""
+        (( (8#$$mode) & (8#$$mask) )) && why+=" mode $$mode"
+        [[ $$user =~ ^($$au)$$ ]] || why+=" owner $$user"
+        [[ $$group =~ ^($$ag)$$ ]] || why+=" group $$group"
+        [ -n "$$why" ] && bad+=("$$path$$why")
+      done <<<"$$res"
+      if [ $${#bad[@]} -eq 0 ]; then pass "/var/log files ok"
+      else fail "$${#bad[@]} file(s): $$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # ---------------------------------------------------------------- 6.2.x
+
+    # 6.2.3.6 /etc/issue and /etc/issue.net watched (wa) on disk and loaded.
+    chk_6_2_3_6() {
+      local disk run p bad=()
+      command -v auditctl >/dev/null 2>&1 || { fail "auditctl not available"; return; }
+      disk=$$(g3_audit_disk); run=$$(g3_audit_loaded)
+      for p in /etc/issue /etc/issue.net; do
+        g3_audit_watches "$$disk" "$$p" || bad+=("$$p not in rules.d")
+        g3_audit_watches "$$run" "$$p" || bad+=("$$p not loaded")
+      done
+      if [ $${#bad[@]} -eq 0 ]; then pass "issue files watched"
+      else fail "$$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # 6.2.3.10 every setuid/setgid binary on local exec/suid-capable filesystems
+    # has an audit rule on disk and in the loaded rules. ZFS is listed as nodev
+    # by the kernel but is the local root here, so it is included explicitly.
+    chk_6_2_3_10() {
+      local dl=$$((SECONDS + G3_BUDGET)) t fs opts m res rc f mounts=() nodir=() noload=()
+      declare -A nodev=() dpaths=() rpaths=()
+      command -v auditctl >/dev/null 2>&1 || { fail "auditctl not available"; return; }
+      local run; run=$$(g3_audit_loaded)
+      [ -n "$$run" ] && [ "$$run" != "No rules" ] || { fail "no audit rules loaded"; return; }
+      while read -r f; do [ -n "$$f" ] && dpaths[$$f]=1; done < <(g3_audit_paths "$$(g3_audit_disk)")
+      while read -r f; do [ -n "$$f" ] && rpaths[$$f]=1; done < <(g3_audit_paths "$$run")
+      while read -r fs; do [ -n "$$fs" ] && nodev[$$fs]=1; done < <(awk '$$1=="nodev"{print $$2}' /proc/filesystems 2>/dev/null)
+      g3_guest_paths
+      while read -r t fs opts; do
+        t=$$(printf '%b' "$$t")
+        [[ ",$$opts," == *,noexec,* || ",$$opts," == *,nosuid,* ]] && continue
+        [ -n "$$fs" ] && [ -n "$${nodev[$$fs]:-}" ] && [ "$$fs" != zfs ] && continue
+        g3_is_guest "$$t" && continue
+        mounts+=("$$t")
+      done < <(findmnt -rn -k -o TARGET,FSTYPE,OPTIONS 2>/dev/null)
+      [ $${#mounts[@]} -gt 0 ] || mounts=(/)
+      g3_prune_expr "$${G3_GUEST[@]}"
+      for m in "$${mounts[@]}"; do
+        res=$$(g3_find "$$dl" "$$m" -xdev \( "$${G3_PR[@]}" \) -prune -o -type f -perm /6000 -print0 \
+                | tr '\n\0' '?\n'; exit "$${PIPESTATUS[0]}")
+        rc=$$?
+        g3_is_timeout "$$rc" && { fail "timeout"; return; }
+        while IFS= read -r f; do
+          [ -n "$$f" ] || continue
+          [ -n "$${dpaths[$$f]:-}" ] || nodir+=("$$f")
+          [ -n "$${rpaths[$$f]:-}" ] || noload+=("$$f")
+        done <<<"$$res"
+      done
+      if [ $${#nodir[@]} -eq 0 ] && [ $${#noload[@]} -eq 0 ]; then
+        pass "all privileged binaries audited ($${mounts[*]})"
+      else
+        local r=""
+        [ $${#nodir[@]} -gt 0 ] && r+="not in rules.d: $$(g3_list "$${nodir[@]}"); "
+        [ $${#noload[@]} -gt 0 ] && r+="not loaded: $$(g3_list "$${noload[@]}")"
+        fail "$${r%; }"
+      fi
+    }
+
+    # 6.2.3.34 last "-c" style line across rules.d is exactly "-c".
+    chk_6_2_3_34() {
+      local last
+      last=$$(grep -hE '^[[:space:]]*-c\b' /etc/audit/rules.d/*.rules 2>/dev/null | tail -n1 \
+               | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$$//')
+      if [ "$$last" = "-c" ]; then pass "-c set in rules.d"
+      else fail "-c not set in rules.d$${last:+ (last: $$last)}"; fi
+    }
+
+    # ---------------------------------------------------------------- 6.3.x
+
+    # 6.3.3 AIDE rule for each audit tool includes p,i,n,u,g,s,b,acl,xattrs,sha512.
+    # Uses aide's own path check (winning rule incl. includes); falls back to the
+    # last matching line in /etc/aide config files if aide -p gives nothing.
+    chk_6_3_3() {
+      local aide conf dir tool path out expr a items=(p i n u g s b acl xattrs sha512) bad=() ok=()
+      aide=$$(command -v aide 2>/dev/null || echo /usr/bin/aide)
+      [ -x "$$aide" ] || { fail "aide not installed"; return; }
+      conf=/etc/aide/aide.conf
+      [ -f "$$conf" ] || conf=$$(find -L /etc -maxdepth 3 -type f -name aide.conf 2>/dev/null | head -n1)
+      [ -n "$$conf" ] && [ -f "$$conf" ] || { fail "aide.conf not found"; return; }
+      g3_aide_load_groups
+      declare -A have=()
+      dir=$$(readlink -f /sbin 2>/dev/null || echo /sbin)
+      for tool in auditctl auditd ausearch aureport augenrules; do
+        path="$$dir/$$tool"
+        [ -f "$$path" ] || continue
+        out=$$(timeout 5 "$$aide" --config "$$conf" -p "f:$$path" 2>/dev/null)
+        if [ -z "$$out" ]; then
+          out=$$(cat /etc/aide/aide.conf /etc/aide/aide.conf.d/* 2>/dev/null | awk -v a="/sbin/$$tool" -v b="/usr/sbin/$$tool" \
+                  '/^[[:space:]]*#/{next} {f=$$1; sub(/^=/,"",f); sub(/\$$$$/,"",f); if (f==a || f==b) l=$$2} END{print l}')
+        fi
+        have=()
+        for expr in $$(tr -s "[:space:]'\"():,;[]" '\n' <<<"$$out" | grep -E '^[A-Za-z0-9_+>-]+$$'); do
+          for a in $$(g3_aide_expand "$$expr"); do have[$$a]=1; done
+        done
+        local miss=()
+        for a in "$${items[@]}"; do [ -n "$${have[$$a]:-}" ] || miss+=("$$a"); done
+        if [ $${#miss[@]} -eq 0 ]; then ok+=("$$tool"); else bad+=("$$tool lacks $${miss[*]}"); fi
+      done
+      if [ $${#bad[@]} -eq 0 ]; then pass "AIDE covers $${ok[*]:-no audit tools present}"
+      else fail "$$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # ---------------------------------------------------------------- 7.1.x
+
+    # Mounts the CIS 7.1.11/7.1.12 walks would visit (df-style list), minus
+    # virtual/network types, /run, /tmp, /var/tmp and guest data areas.
+    g3_cis_mounts() {
+      local fs t
+      while read -r fs t; do
+        t=$$(printf '%b' "$$t")
+        [[ $$fs =~ ^(nfs|proc|cifs|smb|vfat|iso9660|efivarfs|selinuxfs|ncpfs|fuse|ceph|glusterfs|9p|virtiofs|afs|davfs) ]] && continue
+        [[ $$t =~ ^(/run|/tmp|/var/tmp)(/|$$) ]] && continue
+        g3_is_guest "$$t" && continue
+        printf '%s\n' "$$t"
+      done < <(findmnt -Dkerno fstype,target 2>/dev/null)
+    }
+
+    # Shared walker for 7.1.11 / 7.1.12. usage: g3_cis_walk <mode ww|own>
+    g3_cis_walk() {
+      local mode=$$1 dl=$$((SECONDS + G3_BUDGET)) m res rc l mounts=() a=() b=() expr
+      g3_guest_paths
+      mapfile -t mounts < <(g3_cis_mounts)
+      [ $${#mounts[@]} -gt 0 ] || mounts=(/)
+      g3_prune_expr '*/containers/storage/*' '*/containerd/*' '*/kubelet/*' '/sys/*' '/snap/*' '/boot/efi/*' "$${G3_GUEST[@]}"
+      if [ "$$mode" = ww ]; then
+        expr=( \( -type f -perm -0002 -printf 'A %p\0' \) , \( -type d -perm -0002 ! -perm -1000 -printf 'B %p\0' \) )
+      else
+        expr=( \( -type f -o -type d \) \( -nouser -printf 'A %p\0' , -nogroup -printf 'B %p\0' \) )
+      fi
+      for m in "$${mounts[@]}"; do
+        res=$$(g3_find "$$dl" "$$m" -xdev \( "$${G3_PR[@]}" \) -prune -o \( "$${expr[@]}" \) \
+                | tr '\n\0' '?\n'; exit "$${PIPESTATUS[0]}")
+        rc=$$?
+        g3_is_timeout "$$rc" && { fail "timeout"; return; }
+        while IFS= read -r l; do
+          case "$$l" in "A "*) a+=("$${l:2}") ;; "B "*) b+=("$${l:2}") ;; esac
+        done <<<"$$res"
+      done
+      local r=""
+      if [ "$$mode" = ww ]; then
+        [ $${#a[@]} -gt 0 ] && r+="$${#a[@]} world-writable file(s): $$(g3_list "$${a[@]}"); "
+        [ $${#b[@]} -gt 0 ] && r+="$${#b[@]} world-writable dir(s) w/o sticky: $$(g3_list "$${b[@]}"); "
+      else
+        [ $${#a[@]} -gt 0 ] && r+="$${#a[@]} unowned: $$(g3_list "$${a[@]}"); "
+        [ $${#b[@]} -gt 0 ] && r+="$${#b[@]} ungrouped: $$(g3_list "$${b[@]}"); "
+      fi
+      if [ -z "$$r" ]; then pass "$${#mounts[@]} local filesystem(s) clean"
+      else fail "$${r%; }"; fi
+    }
+
+    # 7.1.11 world-writable files / directories without sticky bit.
+    chk_7_1_11() { g3_cis_walk ww; }
+
+    # 7.1.12 files or directories without a known owner or group.
+    chk_7_1_12() { g3_cis_walk own; }
+
+    # ---------------------------------------------------------------- 7.2.x
+
+    # 7.2.3 every primary GID in /etc/passwd exists in /etc/group.
+    chk_7_2_3() {
+      local u gid bad=()
+      declare -A gids=()
+      [ -r /etc/passwd ] && [ -r /etc/group ] || { fail "passwd/group not readable"; return; }
+      while IFS=: read -r _ _ gid _; do [ -n "$$gid" ] && gids[$$gid]=1; done < /etc/group
+      while IFS=: read -r u _ _ gid _; do
+        [ -n "$$u" ] || continue
+        if [ -z "$$gid" ] || [ -z "$${gids[$$gid]:-}" ]; then bad+=("$$u($$gid)"); fi
+      done < /etc/passwd
+      if [ $${#bad[@]} -eq 0 ]; then pass "all primary groups exist"
+      else fail "missing group for: $$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # 7.2.4 group "shadow" has no members and is nobody's primary group.
+    chk_7_2_4() {
+      local line gid mem bad=()
+      line=$$(awk -F: '$$1=="shadow"' /etc/group 2>/dev/null | head -n1)
+      [ -n "$$line" ] || { pass "no shadow group"; return; }
+      gid=$$(cut -d: -f3 <<<"$$line"); mem=$$(cut -d: -f4 <<<"$$line" | tr -d '[:space:]')
+      [ -n "$$mem" ] && bad+=("members: $$mem")
+      [ -n "$$gid" ] && mapfile -t -O "$${#bad[@]}" bad < <(awk -F: -v g="$$gid" '$$4==g{print "primary: " $$1}' /etc/passwd)
+      if [ $${#bad[@]} -eq 0 ]; then pass "shadow group empty"
+      else fail "$$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # Duplicate values in a field of a colon file. usage: g3_dups <file> <field>
+    g3_dups() { cut -d: -f"$$2" "$$1" 2>/dev/null | sort | uniq -d; }
+
+    # 7.2.5 no duplicate UIDs.
+    chk_7_2_5() {
+      local d=() x
+      [ -r /etc/passwd ] || { fail "/etc/passwd not readable"; return; }
+      while read -r x; do d+=("$$x:$$(awk -F: -v n="$$x" '$$3==n{printf "%s ", $$1}' /etc/passwd | sed 's/ $$//')"); done < <(g3_dups /etc/passwd 3)
+      if [ $${#d[@]} -eq 0 ]; then pass "no duplicate UIDs"; else fail "duplicate UID $$(g3_list "$${d[@]}")"; fi
+    }
+
+    # 7.2.6 no duplicate GIDs.
+    chk_7_2_6() {
+      local d=() x
+      [ -r /etc/group ] || { fail "/etc/group not readable"; return; }
+      while read -r x; do d+=("$$x:$$(awk -F: -v n="$$x" '$$3==n{printf "%s ", $$1}' /etc/group | sed 's/ $$//')"); done < <(g3_dups /etc/group 3)
+      if [ $${#d[@]} -eq 0 ]; then pass "no duplicate GIDs"; else fail "duplicate GID $$(g3_list "$${d[@]}")"; fi
+    }
+
+    # 7.2.7 no duplicate user names.
+    chk_7_2_7() {
+      local d=()
+      [ -r /etc/passwd ] || { fail "/etc/passwd not readable"; return; }
+      mapfile -t d < <(g3_dups /etc/passwd 1)
+      if [ $${#d[@]} -eq 0 ]; then pass "no duplicate user names"; else fail "duplicate user $$(g3_list "$${d[@]}")"; fi
+    }
+
+    # 7.2.8 no duplicate group names.
+    chk_7_2_8() {
+      local d=()
+      [ -r /etc/group ] || { fail "/etc/group not readable"; return; }
+      mapfile -t d < <(g3_dups /etc/group 1)
+      if [ $${#d[@]} -eq 0 ]; then pass "no duplicate group names"; else fail "duplicate group $$(g3_list "$${d[@]}")"; fi
+    }
+
+    # 7.2.9 interactive users: home exists, owned by the user, 0750 or stricter.
+    chk_7_2_9() {
+      local u h st own mode bad=() n=0
+      while IFS=$$'\t' read -r u h; do
+        [ -n "$$u" ] || continue
+        n=$$((n + 1))
+        if [ ! -d "$$h" ]; then bad+=("$$u: $$h missing"); continue; fi
+        st=$$(stat -Lc '%U %a' "$$h" 2>/dev/null) || { bad+=("$$u: stat failed"); continue; }
+        read -r own mode <<<"$$st"
+        [ "$$own" != "$$u" ] && bad+=("$$u: $$h owner $$own")
+        (( (8#$$mode) & 8#027 )) && bad+=("$$u: $$h mode $$mode")
+      done < <(g3_interactive_users)
+      if [ $${#bad[@]} -eq 0 ]; then pass "$$n interactive home dir(s) ok"
+      else fail "$$(g3_list "$${bad[@]}")"; fi
+    }
+
+    # Walk dot entries (type f or d) of every interactive user's home.
+    # Calls the callback with: user group-alternatives path mode owner group.
+    # usage: g3_dot_walk <f|d> <callback>; sets G3_DOT_TIMEOUT=1 on timeout.
+    g3_dot_walk() {
+      local typ=$$1 cb=$$2 dl=$$((SECONDS + G3_BUDGET)) u h grp res rc mode own gown path
+      G3_DOT_TIMEOUT=0
+      while IFS=$$'\t' read -r u h; do
+        [ -n "$$u" ] && [ -d "$$h" ] || continue
+        if [ "$$h" = / ]; then G3_DOT_BAD+=("$$u: home is /"); continue; fi
+        g3_on_netfs "$$h" && continue
+        grp=$$(id -gn "$$u" 2>/dev/null)
+        res=$$(g3_find "$$dl" "$$h" -xdev -type "$$typ" -name '.*' -printf '%m\t%u\t%g\t%p\0' \
+                | tr '\n\0' '?\n'; exit "$${PIPESTATUS[0]}")
+        rc=$$?
+        g3_is_timeout "$$rc" && { G3_DOT_TIMEOUT=1; return; }
+        while IFS=$$'\t' read -r mode own gown path; do
+          [ -n "$$path" ] && "$$cb" "$$u" "$$grp" "$$path" "$$mode" "$$own" "$$gown"
+        done <<<"$$res"
+      done < <(g3_interactive_users)
+    }
+
+    # Mode/owner/group test used by the dot-file callbacks. Appends to G3_DOT_BAD.
+    g3_dot_access() {
+      local u=$$1 g=$$2 p=$$3 mode=$$4 own=$$5 gown=$$6 mask=$$7 why=""
+      (( (8#$$mode) & (8#$$mask) )) && why+=" mode $$mode"
+      [ "$$own" = "$$u" ] || why+=" owner $$own"
+      [ "$$gown" = "$$g" ] || why+=" group $$gown"
+      [ -n "$$why" ] && G3_DOT_BAD+=("$$p$$why")
+      [ -z "$$why" ]
+    }
+
+    g3_dotfile_cb() {
+      case "$${3##*/}" in
+        .forward|.rhosts) G3_DOT_BAD+=("$$3 exists") ;;
+        .netrc|.bash_history) g3_dot_access "$$@" 0177 ;;
+        *) g3_dot_access "$$@" 0133 ;;
+      esac
+    }
+
+    g3_dotdir_cb() {
+      case "$${3##*/}" in
+        .ssh) g3_dot_access "$$@" 0077 ;;
+        *) g3_dot_access "$$@" 0027 ;;
+      esac
+    }
+
+    # 7.2.10 dot files: no .forward/.rhosts, .netrc/.bash_history 0600, others
+    # 0644 or stricter, owned by the user and the user's primary group.
+    chk_7_2_10() {
+      G3_DOT_BAD=()
+      g3_dot_walk f g3_dotfile_cb
+      [ "$$G3_DOT_TIMEOUT" = 1 ] && { fail "timeout"; return; }
+      if [ $${#G3_DOT_BAD[@]} -eq 0 ]; then pass "dot files ok"
+      else fail "$$(g3_list "$${G3_DOT_BAD[@]}")"; fi
+    }
+
+    # 7.2.11 dot directories: .ssh 0700, others 0750 or stricter, owned by the
+    # user and the user's primary group.
+    chk_7_2_11() {
+      G3_DOT_BAD=()
+      g3_dot_walk d g3_dotdir_cb
+      [ "$$G3_DOT_TIMEOUT" = 1 ] && { fail "timeout"; return; }
+      if [ $${#G3_DOT_BAD[@]} -eq 0 ]; then pass "dot directories ok"
+      else fail "$$(g3_list "$${G3_DOT_BAD[@]}")"; fi
+    }
+
+    # ---------------------------------------------------------------- ISMS
+
+    # Mounted EFI system partitions (vfat at /boot/efi, /efi, /boot, or with the
+    # ESP partition type GUID).
+    g3_esp_mounts() {
+      local t fs src pt
+      while read -r t fs src; do
+        [ "$$fs" = vfat ] || continue
+        t=$$(printf '%b' "$$t")
+        case "$$t" in /boot/efi|/efi|/boot) printf '%s\n' "$$t"; continue ;; esac
+        pt=$$(timeout 5 lsblk -dno PARTTYPE "$$src" 2>/dev/null | head -n1)
+        [ "$${pt,,}" = c12a7328-f81f-11d2-ba4b-00a0c93ec93b ] && printf '%s\n' "$$t"
+      done < <(findmnt -rn -k -o TARGET,FSTYPE,SOURCE 2>/dev/null)
+    }
+
+    # hostfs-permissions: on the host root filesystem and any mounted ESP, no
+    # world-writable regular file, no world-writable directory without sticky
+    # bit, no file of any type with an unknown owner or group. Guest data areas
+    # are separate datasets (skipped by -xdev) and are pruned in addition.
+    chk_hostfs_permissions() {
+      local dl=$$((SECONDS + G3_BUDGET)) m res rc l esps=() ww=() wd=() own=() note src
+      g3_guest_paths
+      g3_prune_expr "$${G3_GUEST[@]}"
+      mapfile -t esps < <(g3_esp_mounts)
+      for m in / "$${esps[@]}"; do
+        res=$$(g3_find "$$dl" "$$m" -xdev \( "$${G3_PR[@]}" \) -prune -o \( \
+                \( -type f -perm -0002 -printf 'W %p\0' \) , \
+                \( -type d -perm -0002 ! -perm -1000 -printf 'D %p\0' \) , \
+                \( \( -nouser -o -nogroup \) -printf 'O %p\0' \) \) \
+                | tr '\n\0' '?\n'; exit "$${PIPESTATUS[0]}")
+        rc=$$?
+        g3_is_timeout "$$rc" && { fail "timeout"; return; }
+        while IFS= read -r l; do
+          case "$$l" in
+            "W "*) ww+=("$${l:2}") ;; "D "*) wd+=("$${l:2}") ;; "O "*) own+=("$${l:2}") ;;
+          esac
+        done <<<"$$res"
+      done
+      if [ $${#esps[@]} -gt 0 ]; then note="ESP $${esps[*]} checked"
+      else
+        local k=""
+        [ -r /etc/kernel/proxmox-boot-uuids ] && k=$$(grep -cE '^[[:space:]]*[0-9A-Fa-f-]+' /etc/kernel/proxmox-boot-uuids)
+        note="ESPs not mounted, skipped$${k:+ ($$k configured)}"
+      fi
+      local r=""
+      [ $${#ww[@]} -gt 0 ] && r+="$${#ww[@]} world-writable file(s): $$(g3_list "$${ww[@]}"); "
+      [ $${#wd[@]} -gt 0 ] && r+="$${#wd[@]} world-writable dir(s) w/o sticky: $$(g3_list "$${wd[@]}"); "
+      [ $${#own[@]} -gt 0 ] && r+="$${#own[@]} without valid owner/group: $$(g3_list "$${own[@]}"); "
+      src=$$(findmnt -no SOURCE / 2>/dev/null)
+      if [ -z "$$r" ]; then pass "root fs $${src:-/} clean; $$note"
+      else fail "$${r%; }"; fi
+    }
+
+    # ---------------------------------------------------------------- dispatcher
+    KEYS=(1.1.1.1 1.1.1.2 1.1.1.3 1.1.1.4 1.1.1.5 1.1.1.8 1.1.1.9 1.1.1.10 1.2.1.10 1.2.1.11 1.2.1.12 1.2.1.13 1.2.1.14 1.2.1.15 1.3.1.4 1.5.1 1.5.3 1.5.4 1.5.5 1.5.6 1.5.7 1.5.8 1.5.9 1.5.10 1.5.11 1.5.12 1.6.4 1.6.9 1.6.11 1.6.12 2.1.16 2.1.22 2.4.1.7 2.4.1.9 2.4.2.1 3.1.2 3.2.1 3.2.2 3.2.3 3.2.4 3.2.5 3.2.6 3.3.1.4 3.3.1.5 3.3.1.6 3.3.1.7 3.3.1.8 3.3.1.9 3.3.1.10 3.3.1.11 3.3.1.12 3.3.1.13 3.3.1.14 3.3.1.15 3.3.1.16 3.3.1.17 3.3.1.18 3.3.1.19 3.3.2.3 3.3.2.4 3.3.2.5 3.3.2.6 3.3.2.7 3.3.2.8 4.1.5 5.1.3 5.1.4 5.4.1.6 5.4.2.5 5.4.2.6 5.4.2.7 5.4.2.8 5.4.3.2 5.4.3.3 6.1.2.6 6.1.3.1 6.2.3.6 6.2.3.10 6.2.3.34 6.3.3 7.1.11 7.1.12 7.2.3 7.2.4 7.2.5 7.2.6 7.2.7 7.2.8 7.2.9 7.2.10 7.2.11 1.5.2 5.1.14 6.1.1.1.4 6.1.1.1.5 6.1.2.4 6.1.2.5 6.1.2.7 hostfs-permissions)
+
+    run_one() {
+      local fn="chk_$${1//[.-]/_}" out
+      if ! declare -F "$$fn" >/dev/null; then echo "FAIL: unknown check $$1"; return; fi
+      out=$$("$$fn" 2>/dev/null | head -n1)
+      case "$$out" in
+        PASS*|FAIL*) echo "$$out" ;;
+        *) echo "FAIL: check $$1 gave no verdict" ;;
+      esac
+    }
+
+    case "$${1:-}" in
+      --all) for k in "$${KEYS[@]}"; do printf '%s %s\n' "$$k" "$$(run_one "$$k")"; done ;;
+      ""|-h|--help) echo "usage: pve-sca <key> | --all" >&2; exit 2 ;;
+      *) run_one "$$1" ;;
+    esac
+  isms_cis_debian13_pve.yml: |-
+    # ISMS policy for the Proxmox VE host: the CIS Debian Linux 13 v1.1.0
+    # recommendations that Wazuh's cis_debian13 policy does not implement, plus
+    # own ISMS checks. Every check calls /usr/local/lib/isms/pve-sca (installed
+    # by the same playbook). The ISMS evaluator maps results by `isms_check`.
+    # Check ids 900000-900999 are reserved for this policy.
+    policy:
+      id: "isms_cis_debian13_pve"
+      file: "isms_cis_debian13_pve.yml"
+      name: "ISMS checks for the Proxmox VE host"
+      description: "CIS Debian Linux 13 v1.1.0 recommendations not covered by cis_debian13, and own ISMS checks, for the Proxmox VE host."
+
+    checks:
+      - id: 900000
+        title: "cramfs kernel module cannot be loaded"
+        compliance:
+          - isms_check: ["1.1.1.1"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.1.1.1 -> r:^PASS'
+      - id: 900001
+        title: "freevxfs kernel module cannot be loaded"
+        compliance:
+          - isms_check: ["1.1.1.2"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.1.1.2 -> r:^PASS'
+      - id: 900002
+        title: "hfs kernel module cannot be loaded"
+        compliance:
+          - isms_check: ["1.1.1.3"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.1.1.3 -> r:^PASS'
+      - id: 900003
+        title: "hfsplus kernel module cannot be loaded"
+        compliance:
+          - isms_check: ["1.1.1.4"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.1.1.4 -> r:^PASS'
+      - id: 900004
+        title: "jffs2 kernel module cannot be loaded"
+        compliance:
+          - isms_check: ["1.1.1.5"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.1.1.5 -> r:^PASS'
+      - id: 900005
+        title: "udf kernel module cannot be loaded"
+        compliance:
+          - isms_check: ["1.1.1.8"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.1.1.8 -> r:^PASS'
+      - id: 900006
+        title: "firewire-core kernel module cannot be loaded"
+        compliance:
+          - isms_check: ["1.1.1.9"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.1.1.9 -> r:^PASS'
+      - id: 900007
+        title: "usb-storage kernel module cannot be loaded"
+        compliance:
+          - isms_check: ["1.1.1.10"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.1.1.10 -> r:^PASS'
+      - id: 900008
+        title: "No plain-HTTP APT sources in /etc/apt/sources.list"
+        compliance:
+          - isms_check: ["1.2.1.10"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.2.1.10 -> r:^PASS'
+      - id: 900009
+        title: "No plain-HTTP APT sources in /etc/apt/sources.list.d (.list and .sources)"
+        compliance:
+          - isms_check: ["1.2.1.11"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.2.1.11 -> r:^PASS'
+      - id: 900010
+        title: "APT rejects unsigned repositories (AllowInsecureRepositories=0)"
+        compliance:
+          - isms_check: ["1.2.1.12"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.2.1.12 -> r:^PASS'
+      - id: 900011
+        title: "APT rejects weakly signed repositories (AllowWeakRepositories=0)"
+        compliance:
+          - isms_check: ["1.2.1.13"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.2.1.13 -> r:^PASS'
+      - id: 900012
+        title: "APT blocks repo downgrade to unsigned (AllowDowngradeToInsecureRepositories=0)"
+        compliance:
+          - isms_check: ["1.2.1.14"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.2.1.14 -> r:^PASS'
+      - id: 900013
+        title: "APT explicitly validates Release file dates (Acquire::Check-Date=true)"
+        compliance:
+          - isms_check: ["1.2.1.15"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.2.1.15 -> r:^PASS'
+      - id: 900014
+        title: "AppArmor restricts unprivileged unconfined processes (sysctl set to 1)"
+        compliance:
+          - isms_check: ["1.3.1.4"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.3.1.4 -> r:^PASS'
+      - id: 900015
+        title: "Hardlink protection on (fs.protected_hardlinks=1, running and persisted)"
+        compliance:
+          - isms_check: ["1.5.1"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.5.1 -> r:^PASS'
+      - id: 900016
+        title: "ptrace restricted by Yama (kernel.yama.ptrace_scope 1, 2 or 3)"
+        compliance:
+          - isms_check: ["1.5.3"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.5.3 -> r:^PASS'
+      - id: 900017
+        title: "No core dumps from setuid programs (fs.suid_dumpable=0)"
+        compliance:
+          - isms_check: ["1.5.4"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.5.4 -> r:^PASS'
+      - id: 900018
+        title: "Kernel ring buffer restricted to privileged users (kernel.dmesg_restrict=1)"
+        compliance:
+          - isms_check: ["1.5.5"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.5.5 -> r:^PASS'
+      - id: 900019
+        title: "prelink package absent"
+        compliance:
+          - isms_check: ["1.5.6"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.5.6 -> r:^PASS'
+      - id: 900020
+        title: "Apport crash reporting not enabled and not running"
+        compliance:
+          - isms_check: ["1.5.7"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.5.7 -> r:^PASS'
+      - id: 900021
+        title: "Kernel pointers hidden from unprivileged users (kernel.kptr_restrict 1 or 2)"
+        compliance:
+          - isms_check: ["1.5.8"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.5.8 -> r:^PASS'
+      - id: 900022
+        title: "Full address space layout randomisation (kernel.randomize_va_space=2)"
+        compliance:
+          - isms_check: ["1.5.9"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.5.9 -> r:^PASS'
+      - id: 900023
+        title: "Hard core-dump size limit of 0 for all users in PAM limits files"
+        compliance:
+          - isms_check: ["1.5.10"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.5.10 -> r:^PASS'
+      - id: 900024
+        title: "systemd-coredump absent or ProcessSizeMax=0"
+        compliance:
+          - isms_check: ["1.5.11"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.5.11 -> r:^PASS'
+      - id: 900025
+        title: "systemd-coredump absent or Storage=none"
+        compliance:
+          - isms_check: ["1.5.12"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.5.12 -> r:^PASS'
+      - id: 900026
+        title: "motd files named in login PAM stacks reveal no OS name or version"
+        compliance:
+          - isms_check: ["1.6.4"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.6.4 -> r:^PASS'
+      - id: 900027
+        title: "motd files referenced in PAM are mode 0644 or stricter and root:root"
+        compliance:
+          - isms_check: ["1.6.9"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.6.9 -> r:^PASS'
+      - id: 900028
+        title: "update-notifier-motd.service neither enabled nor active"
+        compliance:
+          - isms_check: ["1.6.11"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.6.11 -> r:^PASS'
+      - id: 900029
+        title: "update-notifier-motd.timer neither enabled nor active"
+        compliance:
+          - isms_check: ["1.6.12"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.6.12 -> r:^PASS'
+      - id: 900030
+        title: "No telnet server installed or its inetd service is off"
+        compliance:
+          - isms_check: ["2.1.16"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 2.1.16 -> r:^PASS'
+      - id: 900031
+        title: "Mail transfer agent accepts connections on loopback only"
+        compliance:
+          - isms_check: ["2.1.22"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 2.1.22 -> r:^PASS'
+      - id: 900032
+        title: "/etc/cron.yearly owned by root with no group or other access"
+        compliance:
+          - isms_check: ["2.4.1.7"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 2.4.1.7 -> r:^PASS'
+      - id: 900033
+        title: "cron.allow present and cron.allow/cron.deny restricted to root"
+        compliance:
+          - isms_check: ["2.4.1.9"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 2.4.1.9 -> r:^PASS'
+      - id: 900034
+        title: "at.allow present and at.allow/at.deny restricted to root"
+        compliance:
+          - isms_check: ["2.4.2.1"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 2.4.2.1 -> r:^PASS'
+      - id: 900035
+        title: "No usable wireless network interfaces"
+        compliance:
+          - isms_check: ["3.1.2"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.1.2 -> r:^PASS'
+      - id: 900036
+        title: "atm kernel module cannot be loaded"
+        compliance:
+          - isms_check: ["3.2.1"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.2.1 -> r:^PASS'
+      - id: 900037
+        title: "can kernel module cannot be loaded"
+        compliance:
+          - isms_check: ["3.2.2"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.2.2 -> r:^PASS'
+      - id: 900038
+        title: "dccp kernel module cannot be loaded"
+        compliance:
+          - isms_check: ["3.2.3"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.2.3 -> r:^PASS'
+      - id: 900039
+        title: "rds kernel module cannot be loaded"
+        compliance:
+          - isms_check: ["3.2.4"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.2.4 -> r:^PASS'
+      - id: 900040
+        title: "sctp kernel module cannot be loaded"
+        compliance:
+          - isms_check: ["3.2.5"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.2.5 -> r:^PASS'
+      - id: 900041
+        title: "tipc kernel module cannot be loaded"
+        compliance:
+          - isms_check: ["3.2.6"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.2.6 -> r:^PASS'
+      - id: 900042
+        title: "IPv4: sending ICMP redirects disabled (all)"
+        compliance:
+          - isms_check: ["3.3.1.4"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.4 -> r:^PASS'
+      - id: 900043
+        title: "IPv4: sending ICMP redirects disabled (default)"
+        compliance:
+          - isms_check: ["3.3.1.5"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.5 -> r:^PASS'
+      - id: 900044
+        title: "IPv4: bogus ICMP error responses ignored"
+        compliance:
+          - isms_check: ["3.3.1.6"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.6 -> r:^PASS'
+      - id: 900045
+        title: "IPv4: broadcast ICMP echo requests ignored"
+        compliance:
+          - isms_check: ["3.3.1.7"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.7 -> r:^PASS'
+      - id: 900046
+        title: "IPv4: ICMP redirects not accepted (all)"
+        compliance:
+          - isms_check: ["3.3.1.8"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.8 -> r:^PASS'
+      - id: 900047
+        title: "IPv4: ICMP redirects not accepted (default)"
+        compliance:
+          - isms_check: ["3.3.1.9"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.9 -> r:^PASS'
+      - id: 900048
+        title: "IPv4: secure ICMP redirects not accepted (all)"
+        compliance:
+          - isms_check: ["3.3.1.10"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.10 -> r:^PASS'
+      - id: 900049
+        title: "IPv4: secure ICMP redirects not accepted (default)"
+        compliance:
+          - isms_check: ["3.3.1.11"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.11 -> r:^PASS'
+      - id: 900050
+        title: "IPv4: strict reverse path filtering (all)"
+        compliance:
+          - isms_check: ["3.3.1.12"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.12 -> r:^PASS'
+      - id: 900051
+        title: "IPv4: strict reverse path filtering (default)"
+        compliance:
+          - isms_check: ["3.3.1.13"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.13 -> r:^PASS'
+      - id: 900052
+        title: "IPv4: source-routed packets not accepted (all)"
+        compliance:
+          - isms_check: ["3.3.1.14"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.14 -> r:^PASS'
+      - id: 900053
+        title: "IPv4: source-routed packets not accepted (default)"
+        compliance:
+          - isms_check: ["3.3.1.15"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.15 -> r:^PASS'
+      - id: 900054
+        title: "IPv4: martian packets logged (all)"
+        compliance:
+          - isms_check: ["3.3.1.16"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.16 -> r:^PASS'
+      - id: 900055
+        title: "IPv4: martian packets logged (default)"
+        compliance:
+          - isms_check: ["3.3.1.17"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.17 -> r:^PASS'
+      - id: 900056
+        title: "IPv4: TCP SYN cookies enabled"
+        compliance:
+          - isms_check: ["3.3.1.18"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.18 -> r:^PASS'
+      - id: 900057
+        title: "IPv4: routing to loopback addresses disabled (all)"
+        compliance:
+          - isms_check: ["3.3.1.19"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.1.19 -> r:^PASS'
+      - id: 900058
+        title: "IPv6: ICMP redirects not accepted (all)"
+        compliance:
+          - isms_check: ["3.3.2.3"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.2.3 -> r:^PASS'
+      - id: 900059
+        title: "IPv6: ICMP redirects not accepted (default)"
+        compliance:
+          - isms_check: ["3.3.2.4"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.2.4 -> r:^PASS'
+      - id: 900060
+        title: "IPv6: source-routed packets not accepted (all)"
+        compliance:
+          - isms_check: ["3.3.2.5"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.2.5 -> r:^PASS'
+      - id: 900061
+        title: "IPv6: source-routed packets not accepted (default)"
+        compliance:
+          - isms_check: ["3.3.2.6"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.2.6 -> r:^PASS'
+      - id: 900062
+        title: "IPv6: router advertisements not accepted (all)"
+        compliance:
+          - isms_check: ["3.3.2.7"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.2.7 -> r:^PASS'
+      - id: 900063
+        title: "IPv6: router advertisements not accepted (default)"
+        compliance:
+          - isms_check: ["3.3.2.8"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 3.3.2.8 -> r:^PASS'
+      - id: 900064
+        title: "ufw default policy for routed traffic is deny"
+        compliance:
+          - isms_check: ["4.1.5"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 4.1.5 -> r:^PASS'
+      - id: 900065
+        title: "SSH private host keys owned by root:root with mode 0600 or stricter"
+        compliance:
+          - isms_check: ["5.1.3"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.1.3 -> r:^PASS'
+      - id: 900066
+        title: "SSH public host keys owned by root:root with mode 0644 or stricter"
+        compliance:
+          - isms_check: ["5.1.4"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.1.4 -> r:^PASS'
+      - id: 900067
+        title: "No account has a password change date in the future"
+        compliance:
+          - isms_check: ["5.4.1.6"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.4.1.6 -> r:^PASS'
+      - id: 900068
+        title: "Root login PATH has no empty, relative or writable entries"
+        compliance:
+          - isms_check: ["5.4.2.5"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.4.2.5 -> r:^PASS'
+      - id: 900069
+        title: "Root shell startup files set no umask weaker than 027"
+        compliance:
+          - isms_check: ["5.4.2.6"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.4.2.6 -> r:^PASS'
+      - id: 900070
+        title: "System accounts have no interactive login shell"
+        compliance:
+          - isms_check: ["5.4.2.7"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.4.2.7 -> r:^PASS'
+      - id: 900071
+        title: "Accounts without an interactive shell are locked"
+        compliance:
+          - isms_check: ["5.4.2.8"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.4.2.8 -> r:^PASS'
+      - id: 900072
+        title: "Shell idle timeout TMOUT is at most 900 s, readonly and exported"
+        compliance:
+          - isms_check: ["5.4.3.2"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.4.3.2 -> r:^PASS'
+      - id: 900073
+        title: "System-wide default umask is 027 or stricter"
+        compliance:
+          - isms_check: ["5.4.3.3"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.4.3.3 -> r:^PASS'
+      - id: 900074
+        title: "rsyslog does not accept log messages from the network"
+        compliance:
+          - isms_check: ["6.1.2.6"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.1.2.6 -> r:^PASS'
+      - id: 900075
+        title: "Files under /var/log have restrictive modes and expected owners"
+        compliance:
+          - isms_check: ["6.1.3.1"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.1.3.1 -> r:^PASS'
+      - id: 900076
+        title: "Audit rules watch /etc/issue and /etc/issue.net for changes"
+        compliance:
+          - isms_check: ["6.2.3.6"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.6 -> r:^PASS'
+      - id: 900077
+        title: "Audit rules cover every setuid/setgid binary on local filesystems"
+        compliance:
+          - isms_check: ["6.2.3.10"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.10 -> r:^PASS'
+      - id: 900078
+        title: "auditd rule loading continues past rule errors (-c)"
+        compliance:
+          - isms_check: ["6.2.3.34"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.34 -> r:^PASS'
+      - id: 900079
+        title: "AIDE checks audit tool binaries with full attributes and SHA-512"
+        compliance:
+          - isms_check: ["6.3.3"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.3.3 -> r:^PASS'
+      - id: 900080
+        title: "No world-writable files or world-writable dirs lacking the sticky bit"
+        compliance:
+          - isms_check: ["7.1.11"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 7.1.11 -> r:^PASS'
+      - id: 900081
+        title: "No files or directories with an unknown owner or group"
+        compliance:
+          - isms_check: ["7.1.12"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 7.1.12 -> r:^PASS'
+      - id: 900082
+        title: "Every primary GID in /etc/passwd is defined in /etc/group"
+        compliance:
+          - isms_check: ["7.2.3"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 7.2.3 -> r:^PASS'
+      - id: 900083
+        title: "The shadow group has no members and is no user's primary group"
+        compliance:
+          - isms_check: ["7.2.4"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 7.2.4 -> r:^PASS'
+      - id: 900084
+        title: "UIDs in /etc/passwd are unique"
+        compliance:
+          - isms_check: ["7.2.5"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 7.2.5 -> r:^PASS'
+      - id: 900085
+        title: "GIDs in /etc/group are unique"
+        compliance:
+          - isms_check: ["7.2.6"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 7.2.6 -> r:^PASS'
+      - id: 900086
+        title: "User names in /etc/passwd are unique"
+        compliance:
+          - isms_check: ["7.2.7"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 7.2.7 -> r:^PASS'
+      - id: 900087
+        title: "Group names in /etc/group are unique"
+        compliance:
+          - isms_check: ["7.2.8"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 7.2.8 -> r:^PASS'
+      - id: 900088
+        title: "Interactive users' homes exist, are self-owned and mode 0750 or stricter"
+        compliance:
+          - isms_check: ["7.2.9"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 7.2.9 -> r:^PASS'
+      - id: 900089
+        title: "Interactive users' dot files are private; no .forward or .rhosts files"
+        compliance:
+          - isms_check: ["7.2.10"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 7.2.10 -> r:^PASS'
+      - id: 900090
+        title: "Interactive users' dot directories are 0750 (.ssh 0700) and self-owned"
+        compliance:
+          - isms_check: ["7.2.11"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 7.2.11 -> r:^PASS'
+      - id: 900091
+        title: "Symlink protection on (fs.protected_symlinks=1, running and persisted)"
+        compliance:
+          - isms_check: ["1.5.2"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 1.5.2 -> r:^PASS'
+      - id: 900092
+        title: "sshd offers post-quantum hybrid key exchange (sntrup761, ML-KEM)"
+        compliance:
+          - isms_check: ["5.1.14"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.1.14 -> r:^PASS'
+      - id: 900093
+        title: "systemd journal files are mode 0640 or stricter"
+        compliance:
+          - isms_check: ["6.1.1.1.4"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.1.1.1.4 -> r:^PASS'
+      - id: 900094
+        title: "journald size and time based rotation limits are set explicitly"
+        compliance:
+          - isms_check: ["6.1.1.1.5"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.1.1.1.5 -> r:^PASS'
+      - id: 900095
+        title: "rsyslog writes auth and general messages to current local log files"
+        compliance:
+          - isms_check: ["6.1.2.4"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.1.2.4 -> r:^PASS'
+      - id: 900096
+        title: "rsyslog forwards all messages to a remote log host"
+        compliance:
+          - isms_check: ["6.1.2.5"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.1.2.5 -> r:^PASS'
+      - id: 900097
+        title: "logrotate is scheduled and rotates every rsyslog output file"
+        compliance:
+          - isms_check: ["6.1.2.7"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.1.2.7 -> r:^PASS'
+      - id: 900098
+        title: "Host root fs and ESPs: no world-writable or ownerless files"
+        compliance:
+          - isms_check: ["hostfs-permissions"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca hostfs-permissions -> r:^PASS'
