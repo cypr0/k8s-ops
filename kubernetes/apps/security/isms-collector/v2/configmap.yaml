@@ -13,6 +13,10 @@ data:
     # Stage 0: check out isms/tooling at exactly the commit pinned in the CronJob.
     # The deploy token can only read; it never reaches the later stages.
     set -euo pipefail
+    # /tooling is the emptyDir's root, owned by root (fsGroup only sets the
+    # group), so git would refuse it as "dubious ownership". Config from the
+    # environment counts as command-line config, which safe.directory honours.
+    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/tooling
     cd /tooling
     git -c credential.helper='!f() { echo "username=$${TOOLING_USER}"; echo "password=$${TOOLING_TOKEN}"; }; f' \
       clone -q --no-checkout http://gitlab.gitlab.svc.cluster.local/isms/tooling.git .
