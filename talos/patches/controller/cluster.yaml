@@ -90,6 +90,19 @@ kind: KubeAuthenticationConfig
 configuration:
   apiVersion: apiserver.config.k8s.io/v1
   kind: AuthenticationConfiguration
+  # CIS 1.2.1: this document replaces Talos' default AuthenticationConfiguration
+  # as a whole, and that default is also where anonymous access is narrowed.
+  # Without this block kube-apiserver falls back to its own default (anonymous
+  # on for every path): /api answered 403 as system:anonymous and /version 200.
+  # These are exactly Talos' default conditions (pkg/machinery/config/types/k8s/
+  # authentication.go): only the health endpoints stay reachable without a
+  # credential. Talos passes no --anonymous-auth flag alongside this file.
+  anonymous:
+    enabled: true
+    conditions:
+      - path: /livez
+      - path: /readyz
+      - path: /healthz
   jwt:
     - issuer:
         url: https://id.cisotop.de/application/o/kubernetes/
