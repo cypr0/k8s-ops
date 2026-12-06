@@ -195,7 +195,17 @@ spec:
                   value: /tmp
                 - name: ISMS_TOOLING_COMMIT
                   value: *tooling
-              securityContext: *sc
+              # nobody: OpenSSH aborts for a UID without a passwd entry, and
+              # alpine/git has none for 65532. The key stays readable through
+              # the pod's fsGroup (supplementary group 65532).
+              securityContext:
+                runAsUser: 65534
+                runAsGroup: 65534
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - "ALL"
               resources:
                 requests:
                   cpu: 20m
