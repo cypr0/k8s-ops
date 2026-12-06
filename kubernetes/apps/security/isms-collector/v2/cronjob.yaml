@@ -41,6 +41,13 @@ spec:
             options:
               - name: ndots
                 value: "1"
+          # The OPNsense GUI certificate is issued for this name only, so the
+          # collector must not use the IP address. Pinned here rather than
+          # resolved through DNS: same address as the CNP's toCIDR rule.
+          hostAliases:
+            - ip: "192.168.10.1"
+              hostnames:
+                - "secsrv.${SECRET_DOMAIN}"
           securityContext:
             runAsNonRoot: true
             runAsUser: 65532
@@ -58,7 +65,7 @@ spec:
                 - name: HOME
                   value: /tmp
                 - name: ISMS_TOOLING_COMMIT
-                  value: &tooling 601c9519c5dc2f5d5ef39f1c5a1113e42ab243a7
+                  value: &tooling 724b7ce458795ae944eec5466e74ecb789fe7be2
                 - name: TOOLING_USER
                   valueFrom:
                     secretKeyRef:
@@ -148,24 +155,27 @@ spec:
                   value: http://loki.monitoring.svc.cluster.local:3100
                 # Wazuh: read-only accounts from the wazuh-setup Job
                 # (kubernetes/apps/security/wazuh/config), verified against the
-                # pinned CA.
+                # pinned CA. Fully qualified: musl (alpine) does not fall back
+                # to the search domains for a name with at least ndots (1) dots.
                 - name: WAZUH_API_URL
-                  value: https://wazuh.wazuh.svc:55000
+                  value: https://wazuh.wazuh.svc.cluster.local:55000
                 - name: WAZUH_API_USER
                   value: isms-collector
                 - name: WAZUH_API_CA
                   value: /cfg/wazuh-ca.pem
                 - name: WAZUH_INDEXER_URL
-                  value: https://indexer.wazuh.svc:9200
+                  value: https://indexer.wazuh.svc.cluster.local:9200
                 - name: WAZUH_INDEXER_USER
                   value: isms-collector
                 - name: WAZUH_INDEXER_CA
                   value: /cfg/wazuh-ca.pem
+                - name: OPNSENSE_URL
+                  value: https://secsrv.${SECRET_DOMAIN}
                 - name: OPNSENSE_CA
                   value: /cfg/opnsense-ca.pem
               envFrom:
-                # WAZUH_API_PASSWORD, WAZUH_INDEXER_PASSWORD, OPNSENSE_URL,
-                # OPNSENSE_KEY, OPNSENSE_SECRET
+                # WAZUH_API_PASSWORD, WAZUH_INDEXER_PASSWORD, OPNSENSE_KEY,
+                # OPNSENSE_SECRET
                 - secretRef:
                     name: isms-collector-sources
               securityContext: *sc
