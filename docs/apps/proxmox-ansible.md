@@ -402,6 +402,21 @@ The checks follow the policy's literal rules, which differ from the CIS text in 
 - **6.2.3.5 and 6.2.3.19** pass only with a file whose name contains `.+` (see wave 2: auditd).
 - **6.2.1.4** (`audit_backlog_limit`) is `not f:/etc/default/grub -> !r:audit_backlog_limit=\d+`, which passes only if every line of the file contains the pattern. Real agent: a realistic `/etc/default/grub` with the option set fails, a one-line file holding only the option passes. Without the file the check is not applicable. The host's own `/etc/default/grub` was not read.
 
+### ISMS SCA policy `isms_cis_debian13_pve`
+Wazuh's `cis_debian13` marks about a hundred recommendations of CIS Debian 13 v1.1.0 as "Not Implemented" (kernel module, sysctl, APT, logging and account checks among them). The ISMS scores those through a second, local SCA policy on the same agent, installed by `isms_sca.yml` (included from `hardening.yml` right after the agent is enrolled):
+
+| File on the host | From the ConfigMap | What |
+| --- | --- | --- |
+| `/usr/local/lib/isms/pve-sca` (root, 0750) | `isms_pve_sca.sh` | one bash function per check; `pve-sca <key>` prints `PASS…` or `FAIL: <reason>`, `pve-sca --all` runs every check |
+| `/var/ossec/etc/isms/isms_cis_debian13_pve.yml` (root:wazuh, 0640) | `isms_cis_debian13_pve.yml` | 99 checks, ids 900000–900098, each `c:/usr/local/lib/isms/pve-sca <key> -> r:^PASS`, mapped by `compliance: isms_check` |
+
+- **Why a script, not SCA rules.** A rule that cannot open a file or run a command comes out `not applicable`, which the ISMS counts as an error, and the rule syntax has the quirks listed above. The script makes every outcome an explicit pass or fail and keeps the logic testable. All checks are read-only; the filesystem walks (7.1.11, 7.1.12, 6.2.3.10, `hostfs-permissions`) prune guest data (`/rpool/data`, `/rpool/k8s-rwx`, `/var/lib/vz`, LXC subvolumes, storage paths from `storage.cfg`, `/etc/pve`) and stop after 22 s with `FAIL: timeout`, inside the agent's command timeout.
+- **Why `etc/isms/` and not `etc/shared/`.** Wazuh treats a policy under `etc/shared/` as pushed by the manager and refuses its command rules unless `sca.remote_commands=1`, which this host must not have.
+- **Registration.** A marked block in the agent's `<sca>` section of `ossec.conf` lists the policy. The play stops if `ossec.conf` has more than one `<sca>` block, one without `scan_on_start`, an interval above 12 h (the ISMS treats an older scan as missing) or a `<policies>` list of its own.
+- **Feedback.** Each run prints `ISMS SCA | result`: counts and every failed check with its reason, straight from `/scripts` so that a dry run shows the same. The agent restarts when the script or the policy changes, which rescans at once.
+- **Expected failures** (accepted deviations in the ISMS, not bugs): 4.1.5 (ufw, cannot run next to the PVE firewall), 7.1.11 and 7.1.12 (guest data; compensated by `hostfs-permissions`). Likely findings on the first run: plain-http APT sources (1.2.1.11), the APT options 1.2.1.12–1.2.1.15 that are not set explicitly, `/root/.forward` that PVE installs for its mail forwarding (7.2.10), PVE's world-readable task logs under `/var/log/pve` (6.1.3.1), and no remote rsyslog target (6.1.2.5; the Wazuh agent ships the logs).
+- **Source.** The check keys and their audit logic come from the ISMS component definition (private `isms/*` repositories); this repository only has the checks in own words.
+
 ### Admin account
 `cis.yml` creates `phiros-cmd` (key-only SSH, `sudo` group) once at least one public key is listed in `cis_admin_ssh_pubkeys`. Public keys are not secret, so they are in Git, not 1Password. Listed today: the ED25519 key of `cypr0` (fingerprint `SHA256:iw1v8EdDCpznuAFmlTfjBIuzUiLi7U7PyImao7ni60E`). The account is created with a locked password; set it once by hand (see Common operations). SSH never uses that password, `sudo` does, which keeps 5.2.4 true for a human. Since `AllowUsers` of wave 3 was applied (2026-10-17) only `root`, `ansible` and this account may log in over SSH. The account is an additional way in, not a replacement for `root` and `ansible`, which the nightly run needs.
 
