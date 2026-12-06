@@ -89,6 +89,38 @@ data:
       </rootcheck>
     </agent_config>
 
+    <!-- ISMS evidence (isms/tooling docs/contracts-hosts.md, sections 3 and 3b).
+         Each host writes one prefixed JSON line per run to a plain file; the
+         agent reads it as a localfile, so no logcollector.remote_commands is
+         needed. FIM covers whatever could forge or reset that line: the
+         writing script, its state and how it is scheduled. Agent names are
+         the enrolled FQDNs (docs/apps/wazuh.md, "Agent naming"). -->
+    <agent_config name="proxmox.${SECRET_DOMAIN}">
+      <!-- Nightly proxmox-ansible run: isms-ansible-summary line (rule 100950) -->
+      <localfile>
+        <log_format>syslog</log_format>
+        <location>/var/log/isms/proxmox-ansible-summary.log</location>
+      </localfile>
+      <syscheck>
+        <!-- first-seen dates of pending updates; deleting it resets the clock -->
+        <directories check_all="yes">/var/lib/isms</directories>
+      </syscheck>
+    </agent_config>
+
+    <agent_config name="secsrv.${SECRET_DOMAIN}">
+      <!-- isms-opn-summary line (rule 100952), written hourly by a configd
+           action. FreeBSD has no realtime FIM, so these are scheduled scans. -->
+      <localfile>
+        <log_format>syslog</log_format>
+        <location>/var/log/isms/summary.log</location>
+      </localfile>
+      <syscheck>
+        <directories check_all="yes">/usr/local/opnsense/scripts/isms,/var/db/isms</directories>
+        <directories check_all="yes">/usr/local/opnsense/service/conf/actions.d</directories>
+        <directories check_all="yes">/var/cron/tabs</directories>
+      </syscheck>
+    </agent_config>
+
   # ---------------------------------------------------------------------------
   # Local decoders. Children of image decoders, so they only run where the
   # parent matched and none of the image's own children did.
@@ -154,6 +186,20 @@ data:
       <prematch>^user \S+ authenticated successfully for |^user \S+ could not authenticate for </prematch>
       <regex>^user (\S+) \.+ for (\w+)</regex>
       <order>dstuser,service</order>
+    </decoder>
+
+    <!-- ISMS evidence lines from plain files, no syslog header:
+           isms-ansible-summary: {"schema":1,...}
+           isms-opn-summary: {"schema":1,...}
+         The prefix keeps the generic JSON decoder away (it only fires on lines
+         starting with "{"), so the indexer stores full_log only and creates no
+         dynamic data.* fields from ids that contain dots. -->
+    <decoder name="isms-ansible-summary">
+      <prematch>^isms-ansible-summary: </prematch>
+    </decoder>
+
+    <decoder name="isms-opn-summary">
+      <prematch>^isms-opn-summary: </prematch>
     </decoder>
 
   # ---------------------------------------------------------------------------
@@ -527,6 +573,22 @@ data:
         <mitre>
           <id>T1069</id>
         </mitre>
+      </rule>
+    </group>
+
+    <group name="local,isms,">
+      <!-- ISMS evidence: the collector reads the newest alert of each rule from
+           wazuh-alerts-* (full_log). Level 3 because logall is off, so lower
+           levels never reach the index; no mail, nothing pages. Keep full_log. -->
+      <rule id="100950" level="3">
+        <decoded_as>isms-ansible-summary</decoded_as>
+        <description>ISMS: nightly proxmox-ansible summary</description>
+        <options>no_email_alert</options>
+      </rule>
+      <rule id="100952" level="3">
+        <decoded_as>isms-opn-summary</decoded_as>
+        <description>ISMS: local summary of secsrv</description>
+        <options>no_email_alert</options>
       </rule>
     </group>
 
