@@ -1,0 +1,96 @@
+---
+# ConfigMaps by name only; the collector copies allow-listed keys:
+#  - cilium-config: a handful of flags
+#  - coredns: forward targets, classified without addresses
+#  - kube-root-ca.crt, extension-apiserver-authentication: CA comparison in
+#    the collector; only the boolean leaves it
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: isms-collector-configmaps
+  namespace: kube-system
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - "configmaps"
+    resourceNames:
+      - "cilium-config"
+      - "coredns"
+      - "kube-root-ca.crt"
+      - "extension-apiserver-authentication"
+    verbs:
+      - "get"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: isms-collector-configmaps
+  namespace: kube-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: isms-collector-configmaps
+subjects:
+  - kind: ServiceAccount
+    name: isms-collector
+    namespace: security
+---
+# k8s-exposure: cloudflared ingress hostnames (only hostname lines are copied).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: isms-collector-configmaps
+  namespace: network
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - "configmaps"
+    resourceNames:
+      - "cloudflare-tunnel"
+    verbs:
+      - "get"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: isms-collector-configmaps
+  namespace: network
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: isms-collector-configmaps
+subjects:
+  - kind: ServiceAccount
+    name: isms-collector
+    namespace: security
+---
+# http-probe (probe-apiserver-anonymous): the API server's own endpoints.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: isms-collector-apiserver-endpoints
+  namespace: default
+rules:
+  - apiGroups:
+      - "discovery.k8s.io"
+    resources:
+      - "endpointslices"
+    verbs:
+      - "get"
+      - "list"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: isms-collector-apiserver-endpoints
+  namespace: default
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: isms-collector-apiserver-endpoints
+subjects:
+  - kind: ServiceAccount
+    name: isms-collector
+    namespace: security

@@ -86,6 +86,17 @@ spec:
               protocol: TCP
             - port: "9236"
               protocol: TCP
+    # ISMS collector v2: pushes the evidence snapshot to isms/evidence over SSH
+    # (deploy key, gitlab-ssh Service). Post-DNAT, so the container port 22.
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": security
+            app.kubernetes.io/name: isms-collector
+            app.kubernetes.io/component: collector-v2
+      toPorts:
+        - ports:
+            - port: "22"
+              protocol: TCP
     # Git over SSH, from the LAN via service-ssh.yaml. Restricted to the client
     # CIDRs rather than `world` for the same reason as mailu's LAN rule: the
     # Service IP is routable from anywhere that can reach 192.168.10.0/24.

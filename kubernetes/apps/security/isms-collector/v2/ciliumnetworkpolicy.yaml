@@ -1,0 +1,81 @@
+---
+# Egress the v2 collector needs on top of ../app/ciliumnetworkpolicy.yaml,
+# which selects these pods too (same app.kubernetes.io/name) and already
+# allows DNS, the API server, Prometheus, GitLab HTTP and api.github.com.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: isms-collector-v2
+  namespace: security
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: isms-collector
+      app.kubernetes.io/component: collector-v2
+  ingress: []
+  egress:
+    # Talos API via the talos.default Service, i.e. apid on the control-plane
+    # nodes (post-DNAT). apid proxies requests for the workers itself.
+    # http-probe: kubelets on every node. 10255 is probed on purpose and must
+    # stay closed on the node (CIS 4.2.4); egress only makes "refused"
+    # meaningful.
+    - toEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "50000"
+              protocol: TCP
+            - port: "10250"
+              protocol: TCP
+            - port: "10255"
+              protocol: TCP
+    # loki-query: one LogQL count per node, no log lines.
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": monitoring
+            app.kubernetes.io/name: loki
+      toPorts:
+        - ports:
+            - port: "3100"
+              protocol: TCP
+    # Wazuh API and indexer (read-only accounts isms-collector).
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": wazuh
+            app: wazuh-manager
+      toPorts:
+        - ports:
+            - port: "55000"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": wazuh
+            app: wazuh-indexer
+      toPorts:
+        - ports:
+            - port: "9200"
+              protocol: TCP
+    # Push to isms/evidence over SSH (gitlab-ssh Service, post-DNAT port 22).
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": gitlab
+            app.kubernetes.io/name: gitlab
+      toPorts:
+        - ports:
+            - port: "22"
+              protocol: TCP
+    # OPNsense API (GET only), the LAN gateway.
+    - toCIDR:
+        - 192.168.10.1/32
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    # desired-state: clone of the public k8s-ops repository.
+    - toFQDNs:
+        - matchName: "github.com"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

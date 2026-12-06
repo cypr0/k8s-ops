@@ -28,3 +28,61 @@ spec:
   targetNamespace: *namespace
   timeout: 5m
   wait: true
+---
+# Collector v2 (./v2). postBuild for the pinned OPNsense certificate; the
+# scripts in its ConfigMap therefore write every shell $ as $$.
+# yaml-language-server: $schema=https://datreeio.github.io/CRDs-catalog/kustomize.toolkit.fluxcd.io/kustomization_v1.json
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: &app isms-collector-v2
+  namespace: &namespace security
+spec:
+  commonMetadata:
+    labels:
+      app.kubernetes.io/name: isms-collector
+  dependsOn:
+    - name: isms-collector
+      namespace: security
+    - name: isms-collector-xns
+      namespace: security
+    - name: external-secrets-stores
+      namespace: security
+  interval: 1h
+  path: ./kubernetes/apps/security/isms-collector/v2
+  postBuild:
+    substituteFrom:
+      - name: cluster-secrets
+        kind: Secret
+  prune: true
+  retryInterval: 2m
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  targetNamespace: *namespace
+  timeout: 5m
+  wait: true
+---
+# Roles of the collector in other namespaces (./xns). No targetNamespace on
+# purpose: it would move them all into security.
+# yaml-language-server: $schema=https://datreeio.github.io/CRDs-catalog/kustomize.toolkit.fluxcd.io/kustomization_v1.json
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: isms-collector-xns
+  namespace: security
+spec:
+  commonMetadata:
+    labels:
+      app.kubernetes.io/name: isms-collector
+  interval: 1h
+  path: ./kubernetes/apps/security/isms-collector/xns
+  prune: true
+  retryInterval: 2m
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  timeout: 5m
+  wait: true

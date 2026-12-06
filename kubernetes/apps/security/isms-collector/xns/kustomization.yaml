@@ -1,0 +1,7 @@
+---
+# Roles that must live in other namespaces. Their own Flux Kustomization has
+# no targetNamespace, which would otherwise move them all into security.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ./rbac.yaml

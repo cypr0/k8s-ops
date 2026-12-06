@@ -1,0 +1,190 @@
+---
+# Collector v2, Kubernetes sources (isms/tooling collector/sources/k8s_*.py).
+# Additive to the v1 ClusterRole in ../app/rbac.yaml, so that v1 can shrink
+# once it is retired without touching this one. Read-only (get/list) on
+# metadata and specs; no secrets, no pod logs, no exec. The one write is the
+# SubjectAccessReview, a query the API server answers and does not store.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: isms-collector-k8s
+rules:
+  # k8s-rbac: RBAC inventory
+  - apiGroups:
+      - "rbac.authorization.k8s.io"
+    resources:
+      - "clusterroles"
+      - "roles"
+      - "clusterrolebindings"
+      - "rolebindings"
+    verbs:
+      - "get"
+      - "list"
+  # k8s-rbac (default ServiceAccounts, automount flag only), k8s-workloads
+  - apiGroups:
+      - ""
+    resources:
+      - "serviceaccounts"
+      - "namespaces"
+      - "nodes"
+      - "pods"
+      - "services"
+    verbs:
+      - "get"
+      - "list"
+  # k8s-cluster-network: Cilium DaemonSet, kube-proxy detection
+  - apiGroups:
+      - "apps"
+    resources:
+      - "daemonsets"
+    verbs:
+      - "get"
+      - "list"
+  # k8s-cluster-network: Hubble ServiceMonitors, Prometheus retention
+  - apiGroups:
+      - "monitoring.coreos.com"
+    resources:
+      - "servicemonitors"
+      - "prometheuses"
+    verbs:
+      - "get"
+      - "list"
+  # k8s-network-policies
+  - apiGroups:
+      - "cilium.io"
+    resources:
+      - "ciliumnetworkpolicies"
+      - "ciliumclusterwidenetworkpolicies"
+    verbs:
+      - "get"
+      - "list"
+  - apiGroups:
+      - "networking.k8s.io"
+    resources:
+      - "networkpolicies"
+    verbs:
+      - "get"
+      - "list"
+  # k8s-exposure
+  - apiGroups:
+      - "gateway.networking.k8s.io"
+    resources:
+      - "gateways"
+      - "httproutes"
+    verbs:
+      - "get"
+      - "list"
+  - apiGroups:
+      - "gateway.envoyproxy.io"
+    resources:
+      - "clienttrafficpolicies"
+    verbs:
+      - "get"
+      - "list"
+  # k8s-kyverno: policies and their reports
+  - apiGroups:
+      - "kyverno.io"
+    resources:
+      - "clusterpolicies"
+    verbs:
+      - "get"
+      - "list"
+  - apiGroups:
+      - "wgpolicyk8s.io"
+    resources:
+      - "policyreports"
+      - "clusterpolicyreports"
+    verbs:
+      - "get"
+      - "list"
+  # k8s-trivy (second opinion)
+  - apiGroups:
+      - "aquasecurity.github.io"
+    resources:
+      - "clustercompliancereports"
+      - "configauditreports"
+      - "rbacassessmentreports"
+    verbs:
+      - "get"
+      - "list"
+  # k8s-secret-stores (the store objects, never secrets)
+  - apiGroups:
+      - "external-secrets.io"
+    resources:
+      - "clustersecretstores"
+    verbs:
+      - "get"
+      - "list"
+  # k8s-authz: SubjectAccessReview (CIS 1.2.6-1.2.8), not persisted
+  - apiGroups:
+      - "authorization.k8s.io"
+    resources:
+      - "subjectaccessreviews"
+    verbs:
+      - "create"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: isms-collector-k8s
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: isms-collector-k8s
+subjects:
+  - kind: ServiceAccount
+    name: isms-collector
+    namespace: security
+---
+# Identity for the http-probe checks (CIS 1.2.6, 4.2.2): authenticated but
+# authorised for nothing. It MUST NOT appear in any RoleBinding or
+# ClusterRoleBinding; the checks would then see 200 instead of 403.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: isms-probe
+automountServiceAccountToken: false
+---
+# Lets the collector mint a short-lived token of isms-probe, and nothing else
+# (resourceNames). The token has no rights, so this grants nothing the
+# collector does not already have. restrict-rbac-least-privilege reports it
+# (no-token-create, Audit); the ISMS SSP lists this exact subject in
+# k8s_rbac_token_creator_subjects.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: isms-collector-probe-token
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - "serviceaccounts/token"
+    resourceNames:
+      - "isms-probe"
+    verbs:
+      - "create"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: isms-collector-probe-token
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: isms-collector-probe-token
+subjects:
+  - kind: ServiceAccount
+    name: isms-collector
+    namespace: security
+---
+# Talos API, role os:reader (talos/patches/controller/talos-api-access.yaml
+# allows exactly this role for this namespace). Talos answers with a Secret of
+# the same name holding a talosconfig, which only the CronJob's talos stage
+# mounts.
+apiVersion: talos.dev/v1alpha1
+kind: ServiceAccount
+metadata:
+  name: isms-collector-talos
+spec:
+  roles:
+    - os:reader
