@@ -7943,16 +7943,57 @@ data:
             group: wazuh
             mode: "0750"
 
+        - name: ISMS summary | log file
+          ansible.builtin.file:
+            path: "{{ isms_summary_log }}"
+            state: touch
+            owner: root
+            group: wazuh
+            mode: "0640"
+            access_time: preserve
+            modification_time: preserve
+
+        # The agent's logcollector only reads a file it has open, and it reads only
+        # what is appended after it opened it (only-future-events). A file that did
+        # not exist when the agent started is not picked up reliably, so the first
+        # run on 2026-12-06 wrote a line nobody read. Hence: unless logcollector
+        # already holds the file open, restart the agent and wait for it to open the
+        # file, and only then append the line.
+        - name: ISMS summary | is the Wazuh logcollector reading the log file
+          ansible.builtin.shell:
+            cmd: |
+              for pid in $$(pgrep -f /var/ossec/bin/wazuh-logcollector); do
+                ls -l /proc/$$pid/fd 2>/dev/null | grep -qF -- '{{ isms_summary_log }}' && exit 0
+              done
+              exit 1
+          register: isms_lc_open
+          changed_when: false
+          failed_when: false
+
+        - name: ISMS summary | restart the agent so that it opens the log file
+          ansible.builtin.systemd:
+            name: wazuh-agent
+            state: restarted
+          when: isms_lc_open.rc != 0
+
+        - name: ISMS summary | wait for the logcollector to open the log file
+          ansible.builtin.shell:
+            cmd: |
+              for i in $$(seq 1 60); do
+                for pid in $$(pgrep -f /var/ossec/bin/wazuh-logcollector); do
+                  ls -l /proc/$$pid/fd 2>/dev/null | grep -qF -- '{{ isms_summary_log }}' && exit 0
+                done
+                sleep 2
+              done
+              echo "wazuh-logcollector did not open {{ isms_summary_log }} within 120 s" >&2
+              exit 1
+          when: isms_lc_open.rc != 0
+          changed_when: false
+
         # lineinfile would de-duplicate; every run must append its own line.
         - name: ISMS summary | append the line
           ansible.builtin.shell:
-            cmd: |
-              set -eu
-              umask 027
-              touch {{ isms_summary_log }}
-              chown root:wazuh {{ isms_summary_log }}
-              chmod 0640 {{ isms_summary_log }}
-              printf '%s\n' "$$LINE" >> {{ isms_summary_log }}
+            cmd: printf '%s\n' "$$LINE" >> {{ isms_summary_log }}
           environment:
             LINE: "isms-ansible-summary: {{ isms_summary | to_json(separators=[',', ':'], sort_keys=true) }}"
 
@@ -8613,6 +8654,8 @@ data:
         for name in sorted(os.listdir("/sys/class/net")):
             if name == "lo" or any(fnmatch.fnmatchcase(name, p) for p in ignore):
                 continue
+            if not os.path.isdir(os.path.join("/sys/class/net", name)):
+                continue                                # bonding_masters and other plain files
             out.append(name)
         return out
 
@@ -9366,6 +9409,7 @@ data:
           {"proc": "pveproxy", "proto": "tcp", "ports": [8006], "bind": ["wildcard"]},
           {"proc": "pveproxy worker", "proto": "tcp", "ports": [8006], "bind": ["wildcard"]},
           {"proc": "spiceproxy", "proto": "tcp", "ports": [3128], "bind": ["wildcard"]},
+          {"proc": "spiceproxy work", "proto": "tcp", "ports": [3128], "bind": ["wildcard"]},
           {"proc": "pvedaemon", "proto": "tcp", "ports": [85], "bind": ["loopback"]},
           {"proc": "pvedaemon worke", "proto": "tcp", "ports": [85], "bind": ["loopback"]},
           {"proc": "master", "proto": "tcp", "ports": [25], "bind": ["loopback"]},
@@ -9376,7 +9420,8 @@ data:
           {"proc": "rpc.mountd", "proto": "udp", "ports": [20048], "bind": ["wildcard"]},
           {"proc": "rpc.statd", "proto": "tcp", "ports": [20049], "bind": ["wildcard"]},
           {"proc": "rpc.statd", "proto": "udp", "ports": [20049], "bind": ["wildcard"]},
-          {"proc": "?", "proto": "tcp", "ports": [2049, 20050], "bind": ["wildcard"]},
+          {"proc": "rpc.statd", "proto": "udp", "ports": ["*"], "bind": ["loopback"]},
+          {"proc": "?", "proto": "tcp", "ports": [2049, 20050], "bind": ["wildcard", "local"]},
           {"proc": "?", "proto": "udp", "ports": [20050], "bind": ["wildcard"]}
         ]
       },
