@@ -35,7 +35,7 @@ data:
     echo "==> Applying ISM policy wazuh-retention"
     POLICY='{
       "policy": {
-        "description": "Wazuh homelab retention: single node, delete after 90 days",
+        "description": "Wazuh homelab retention: single node, delete alerts and archives after 90 days",
         "default_state": "hot",
         "states": [
           {
@@ -51,7 +51,7 @@ data:
         ],
         "ism_template": [
           {
-            "index_patterns": ["wazuh-alerts-*", "wazuh-archives-*", "wazuh-states-*"],
+            "index_patterns": ["wazuh-alerts-*", "wazuh-archives-*"],
             "priority": 100
           }
         ]
@@ -72,6 +72,15 @@ data:
       idx -X PUT -H 'Content-Type: application/json' \
         "$$IDX/_plugins/_ism/policies/wazuh-retention" -d "$$POLICY" >/dev/null
     fi
+
+    # wazuh-states-* are not time series: one index per kind holds the current
+    # vulnerability and inventory state, which the manager only rewrites on
+    # change. Deleting it at 90 days of index age would wipe every open finding
+    # until the next full rescan, so the states are out of the retention policy
+    # (the template above) and any states index it already manages is released
+    # here. Idempotent; a no-op once released.
+    echo "==> Releasing wazuh-states-* from wazuh-retention"
+    idx -X POST "$$IDX/_plugins/_ism/remove/wazuh-states-*" >/dev/null || true
 
     # ISM only ever touches indices created after the policy exists, so bring
     # any that already exist down to zero replicas too. A no-op on a fresh
@@ -103,12 +112,13 @@ data:
     roles_mapping.yml. It converges, on every run:
 
       Wazuh server API (RBAC lives in the manager's database, not in a file)
-        policy isms_collector  agent:read + sca:read on agent:id:*, allow
+        policy isms_collector  agent:read + sca:read + syscollector:read on agent:id:*, allow
         role   isms_collector  exactly that policy
         user   isms-collector  exactly that role; password from 1Password
 
       Wazuh indexer (OpenSearch security REST API)
-        role        isms_collector  search on wazuh-alerts-* only, with DLS (the
+        role        isms_collector  search on wazuh-alerts-* and wazuh-states-vulnerabilities-*
+                                    only, each with DLS (the
                                     agents/decoders the collector reads) and FLS
                                     (the fields it reads)
         rolesmapping isms_collector -> user isms-collector
@@ -139,9 +149,12 @@ data:
     IDX = os.environ.get("INDEXER", "https://indexer:9200")
     USER = "isms-collector"
     ROLE = "isms_collector"
-    POLICY = {"actions": ["agent:read", "sca:read"], "resources": ["agent:id:*"], "effect": "allow"}
+    POLICY = {"actions": ["agent:read", "sca:read", "syscollector:read"], "resources": ["agent:id:*"],
+              "effect": "allow"}
     # Exactly the fields the collector reads (its hosts contract, section 2).
     FLS = ["timestamp", "agent.name", "decoder.name", "decoder.parent", "rule.id", "rule.groups", "full_log"]
+    # Vulnerability states: only what the per-severity aggregation reads (contract section 1c).
+    FLS_VULNS = ["agent.name", "vulnerability.severity", "vulnerability.detected_at"]
 
     # Both the API (certificate wazuh-manager-api) and the indexer present
     # certificates from the same CA, so both are verified against its ca.crt.
@@ -253,7 +266,7 @@ data:
         if extra:
             api("DELETE", f"/security/users/{user['id']}/roles?role_ids={','.join(map(str, extra))}", tok)
             print(f"api: {len(extra)} other roles removed from {USER}")
-        print(f"api: {USER} -> {ROLE} (agent:read, sca:read) ok")
+        print(f"api: {USER} -> {ROLE} (agent:read, sca:read, syscollector:read) ok")
 
     # ---- Wazuh indexer ----------------------------------------------------------
 
@@ -266,19 +279,26 @@ data:
         dls = {"bool": {"minimum_should_match": 1, "should": [
             {"terms": {"agent.name": agents}},
             {"term": {"decoder.name": "coredns"}}]}}
+        dls_vulns = {"terms": {"agent.name": agents}}
         sec = "/_plugins/_security/api"
         call(IDX, IDX_TLS, "PUT", f"{sec}/roles/{ROLE}", auth, {
-            "description": "ISMS collector: newest ISMS alerts and receipt counters, read only",
+            "description": "ISMS collector: newest ISMS alerts, receipt counters and open "
+                           "vulnerabilities per severity, read only",
             "cluster_permissions": [],
             "index_permissions": [{"index_patterns": ["wazuh-alerts-*"], "allowed_actions": ["search"],
                                    "dls": json.dumps(dls, separators=(",", ":")), "fls": FLS,
+                                   "masked_fields": []},
+                                  {"index_patterns": ["wazuh-states-vulnerabilities-*"],
+                                   "allowed_actions": ["search"],
+                                   "dls": json.dumps(dls_vulns, separators=(",", ":")), "fls": FLS_VULNS,
                                    "masked_fields": []}],
             "tenant_permissions": []})
         call(IDX, IDX_TLS, "PUT", f"{sec}/internalusers/{USER}", auth, {
             "password": os.environ["ISMS_INDEXER_PASSWORD"], "backend_roles": [],
             "description": "ISMS collector (isms/tooling), read only; written by the wazuh-setup Job"})
         call(IDX, IDX_TLS, "PUT", f"{sec}/rolesmapping/{ROLE}", auth, {"users": [USER]})
-        print(f"indexer: {USER} -> {ROLE} (search on wazuh-alerts-*, DLS {len(agents)} agents + coredns, FLS {len(FLS)} fields) ok")
+        print(f"indexer: {USER} -> {ROLE} (search on wazuh-alerts-* and wazuh-states-vulnerabilities-*, "
+              f"DLS {len(agents)} agents, FLS {len(FLS)}/{len(FLS_VULNS)} fields) ok")
 
     if __name__ == "__main__":
         converge_indexer()

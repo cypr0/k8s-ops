@@ -114,8 +114,9 @@ and store the hash next to the plaintext in the same 1Password item.
   (enrollment). LAN and VPN only — no port forward on OPNsense.
 - **Wazuh API (55000):** cluster-internal only. Clients: the dashboard, the IOC
   feed CronJob, hermes-agent's `wazuh-mcp` (`hermes-soc`), the setup Job and the
-  ISMS collector (`isms-collector`, role `isms_collector`: `agent:read` and
-  `sca:read` only).
+  ISMS collector (`isms-collector`, role `isms_collector`: `agent:read`,
+  `sca:read` and `syscollector:read` only; on the indexer `search` on
+  `wazuh-alerts-*` and `wazuh-states-vulnerabilities-*` with DLS/FLS).
 
 ### Certificates — two separate layers
 
@@ -153,8 +154,11 @@ non-reproducible file is `/var/ossec/etc/client.keys` — losing the manager PVC
 means re-enrolling every agent.
 
 Retention is an ISM policy (`wazuh-retention`, created by the setup Job):
-`wazuh-alerts-*`, `wazuh-archives-*` and `wazuh-states-*` are deleted after 90
-days and pinned to zero replicas.
+`wazuh-alerts-*` and `wazuh-archives-*` are deleted after 90 days and pinned
+to zero replicas. `wazuh-states-*` (current vulnerability and inventory state,
+one index per kind) is deliberately not covered: deleting it at 90 days of
+index age would wipe every open finding until the next full rescan. The setup
+Job releases any states index the policy already manages.
 
 ## Threat intel and detection
 

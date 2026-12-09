@@ -171,7 +171,7 @@ spec:
             # role's document-level security admits only these (and the
             # CoreDNS receipt counters).
             - name: ISMS_AGENT_NAMES
-              value: "proxmox.${SECRET_DOMAIN},secsrv.${SECRET_DOMAIN}"
+              value: "proxmox.${SECRET_DOMAIN},secsrv.${SECRET_DOMAIN},macbook.${SECRET_DOMAIN}"
           securityContext:
             runAsNonRoot: true
             runAsUser: 65534
