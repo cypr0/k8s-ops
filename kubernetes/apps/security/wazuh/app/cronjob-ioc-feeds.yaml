@@ -54,6 +54,7 @@ data:
     import re
     import ssl
     import sys
+    import time
     import urllib.error
     import urllib.request
 
@@ -334,6 +335,32 @@ data:
                 out[key] = TODAY
         return out
 
+    def wait_until_running(deadline_s=300):
+        """True once analysisd, remoted and wazuh-db report running again.
+
+        The restart is asynchronous and takes the API down with it, so each
+        attempt logs in afresh and errors just mean "not back yet".
+        """
+        need = ("wazuh-analysisd", "wazuh-remoted", "wazuh-db")
+        end = time.monotonic() + deadline_s
+        down = list(need)
+        time.sleep(30)  # let the restart take the old daemons down first
+        while time.monotonic() < end:
+            try:
+                tok = api("POST", "/security/user/authenticate?raw=true")
+                st = check(api("GET", "/manager/status", token=tok),
+                           "manager status")["data"]["affected_items"][0]
+                down = [d for d in need if st.get(d) != "running"]
+                if not down:
+                    print("manager restart: " + ", ".join(need) + " running")
+                    return True
+            except Exception as err:  # noqa: BLE001 -- API still restarting
+                down = [f"api {type(err).__name__}"]
+            time.sleep(10)
+        print(f"manager restart: not running after {deadline_s}s: {down}",
+              file=sys.stderr)
+        return False
+
     def main():
         token = api("POST", "/security/user/authenticate?raw=true")
         failed = False
@@ -386,13 +413,15 @@ data:
             print(f"{name}: uploaded {len(entries)} entries "
                   f"(was {before}, {len(fresh)} seen today, ttl {ttl}d)")
 
-        # Recompiles the CDB files and picks up rule changes without dropping
-        # agent connections, unlike PUT /manager/restart.
-        res = check(api("PUT", "/manager/analysisd/reload", token=token),
-                    "analysisd reload")
-        for item in res["data"]["affected_items"]:
-            print(f"reload: {item.get('name')}: {item.get('msg')}")
-        sys.exit(1 if failed else 0)
+        # A full restart, not PUT /manager/analysisd/reload: on 4.14.11 the hot
+        # reload twice left wazuh-analysisd dead a few minutes later
+        # (2026-12-02 and 2026-12-08: no log line, no OOM, pod still Ready),
+        # and no alert was written for days. A restart starts analysisd fresh,
+        # which also compiles the uploaded lists. The agents drop their
+        # connection for a few seconds and resend what they buffered.
+        check(api("PUT", "/manager/restart", token=token), "manager restart")
+        running = wait_until_running()
+        sys.exit(1 if failed or not running else 0)
 
     main()
 ---
