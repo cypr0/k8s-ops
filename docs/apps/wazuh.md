@@ -172,8 +172,14 @@ This repo wires up the list part properly:
 
 - **Refresh:** `cronjob-ioc-feeds.yaml`, daily 05:23. Merges into the uploaded
   list (rolling window, since the abuse.ch "recent" exports only span 48 h),
-  uploads through `PUT /lists/files/{name}`, then `PUT /manager/analysisd/reload`
-  — no manager restart. A failing source makes the Job fail but never empties
+  uploads through `PUT /lists/files/{name}`, then restarts the manager
+  (`PUT /manager/restart`) and waits until analysisd, remoted and wazuh-db
+  report `running`. It used `PUT /manager/analysisd/reload` until 2026-12-09:
+  on 4.14.11 the hot reload twice left `wazuh-analysisd` dead a few minutes
+  later (2026-12-02, 2026-12-08). Nothing was logged, there was no OOM, and
+  the pod stayed Ready, so no alerts were written for 4.5 and 1.5 days. A
+  restart only drops agent connections for seconds; the agents resend from
+  their buffer. A failing source makes the Job fail but never empties
   a list. Run it by hand with
   `kubectl create job -n wazuh --from=cronjob/wazuh-ioc-feeds ioc-manual`.
 - **Why not `malicious-ioc/*`:** those are the image's ~200-entry samples and
@@ -187,7 +193,15 @@ This repo wires up the list part properly:
   script now checks the body of every call.
 - **A missing list only warns.** analysisd logs `(7616) List … could not be
   loaded. Rule … will be ignored` and starts normally, so a fresh PVC is fine —
-  the rules come alive with the Job's first reload.
+  the rules come alive with the Job's first restart.
+- **A dead daemon does not make the pod unready.** The daemons are child
+  processes of the container, so a crashed `wazuh-analysisd` left the pod
+  `Running` and Ready for days (see Refresh above). A liveness probe now runs
+  `wazuh-control status` every 30 s and restarts the container when analysisd,
+  remoted or wazuh-db has been down for two minutes. While analysisd is down,
+  the API log says `Some Wazuh daemons are not ready yet … (wazuh-analysisd->failed)`
+  every five minutes, and agents keep re-enrolling (`Duplicate name … rejecting
+  enrollment` in `ossec.log`).
 - **Domain keys are stored twice** (with and without trailing dot): the image's
   Unbound decoder keeps the dot on AAAA queries but strips it on A queries, and
   CDB lookups are exact.

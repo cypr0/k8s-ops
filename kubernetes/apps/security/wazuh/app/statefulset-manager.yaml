@@ -175,6 +175,26 @@ spec:
             tcpSocket:
               port: 1514
             periodSeconds: 15
+          # The daemons are child processes: when one dies the container keeps
+          # running and the pod stays Ready. wazuh-analysisd died that way on
+          # 2026-12-02 and 2026-12-08 (a few minutes after the IOC feeds' ruleset
+          # reload, no log line, no OOM), and no alert was written for 4.5 and
+          # 1.5 days. Restart the container when analysisd, remoted or wazuh-db
+          # is not running. Two minutes of grace covers a deliberate
+          # `wazuh-control restart` (about one minute); the startupProbe holds
+          # this off during start-up.
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - >-
+                  /var/ossec/bin/wazuh-control status
+                  | grep -cE '^wazuh-(analysisd|remoted|db) is running'
+                  | grep -qx 3
+            periodSeconds: 30
+            timeoutSeconds: 20
+            failureThreshold: 4
           resources:
             requests:
               cpu: 200m
