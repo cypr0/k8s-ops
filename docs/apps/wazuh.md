@@ -114,8 +114,9 @@ and store the hash next to the plaintext in the same 1Password item.
   (enrollment). LAN and VPN only — no port forward on OPNsense.
 - **Wazuh API (55000):** cluster-internal only. Clients: the dashboard, the IOC
   feed CronJob, hermes-agent's `wazuh-mcp` (`hermes-soc`), the setup Job and the
-  ISMS collector (`isms-collector`, role `isms_collector`: `agent:read` and
-  `sca:read` only).
+  ISMS collector (`isms-collector`, role `isms_collector`: `agent:read`,
+  `sca:read` and `syscollector:read` only; on the indexer `search` on
+  `wazuh-alerts-*` and `wazuh-states-vulnerabilities-*` with DLS/FLS).
 
 ### Certificates — two separate layers
 

@@ -103,12 +103,13 @@ data:
     roles_mapping.yml. It converges, on every run:
 
       Wazuh server API (RBAC lives in the manager's database, not in a file)
-        policy isms_collector  agent:read + sca:read on agent:id:*, allow
+        policy isms_collector  agent:read + sca:read + syscollector:read on agent:id:*, allow
         role   isms_collector  exactly that policy
         user   isms-collector  exactly that role; password from 1Password
 
       Wazuh indexer (OpenSearch security REST API)
-        role        isms_collector  search on wazuh-alerts-* only, with DLS (the
+        role        isms_collector  search on wazuh-alerts-* and wazuh-states-vulnerabilities-*
+                                    only, each with DLS (the
                                     agents/decoders the collector reads) and FLS
                                     (the fields it reads)
         rolesmapping isms_collector -> user isms-collector
@@ -139,9 +140,12 @@ data:
     IDX = os.environ.get("INDEXER", "https://indexer:9200")
     USER = "isms-collector"
     ROLE = "isms_collector"
-    POLICY = {"actions": ["agent:read", "sca:read"], "resources": ["agent:id:*"], "effect": "allow"}
+    POLICY = {"actions": ["agent:read", "sca:read", "syscollector:read"], "resources": ["agent:id:*"],
+              "effect": "allow"}
     # Exactly the fields the collector reads (its hosts contract, section 2).
     FLS = ["timestamp", "agent.name", "decoder.name", "decoder.parent", "rule.id", "rule.groups", "full_log"]
+    # Vulnerability states: only what the per-severity aggregation reads (contract section 1c).
+    FLS_VULNS = ["agent.name", "vulnerability.severity", "vulnerability.detected_at"]
 
     # Both the API (certificate wazuh-manager-api) and the indexer present
     # certificates from the same CA, so both are verified against its ca.crt.
@@ -253,7 +257,7 @@ data:
         if extra:
             api("DELETE", f"/security/users/{user['id']}/roles?role_ids={','.join(map(str, extra))}", tok)
             print(f"api: {len(extra)} other roles removed from {USER}")
-        print(f"api: {USER} -> {ROLE} (agent:read, sca:read) ok")
+        print(f"api: {USER} -> {ROLE} (agent:read, sca:read, syscollector:read) ok")
 
     # ---- Wazuh indexer ----------------------------------------------------------
 
@@ -266,19 +270,26 @@ data:
         dls = {"bool": {"minimum_should_match": 1, "should": [
             {"terms": {"agent.name": agents}},
             {"term": {"decoder.name": "coredns"}}]}}
+        dls_vulns = {"terms": {"agent.name": agents}}
         sec = "/_plugins/_security/api"
         call(IDX, IDX_TLS, "PUT", f"{sec}/roles/{ROLE}", auth, {
-            "description": "ISMS collector: newest ISMS alerts and receipt counters, read only",
+            "description": "ISMS collector: newest ISMS alerts, receipt counters and open "
+                           "vulnerabilities per severity, read only",
             "cluster_permissions": [],
             "index_permissions": [{"index_patterns": ["wazuh-alerts-*"], "allowed_actions": ["search"],
                                    "dls": json.dumps(dls, separators=(",", ":")), "fls": FLS,
+                                   "masked_fields": []},
+                                  {"index_patterns": ["wazuh-states-vulnerabilities-*"],
+                                   "allowed_actions": ["search"],
+                                   "dls": json.dumps(dls_vulns, separators=(",", ":")), "fls": FLS_VULNS,
                                    "masked_fields": []}],
             "tenant_permissions": []})
         call(IDX, IDX_TLS, "PUT", f"{sec}/internalusers/{USER}", auth, {
             "password": os.environ["ISMS_INDEXER_PASSWORD"], "backend_roles": [],
             "description": "ISMS collector (isms/tooling), read only; written by the wazuh-setup Job"})
         call(IDX, IDX_TLS, "PUT", f"{sec}/rolesmapping/{ROLE}", auth, {"users": [USER]})
-        print(f"indexer: {USER} -> {ROLE} (search on wazuh-alerts-*, DLS {len(agents)} agents + coredns, FLS {len(FLS)} fields) ok")
+        print(f"indexer: {USER} -> {ROLE} (search on wazuh-alerts-* and wazuh-states-vulnerabilities-*, "
+              f"DLS {len(agents)} agents, FLS {len(FLS)}/{len(FLS_VULNS)} fields) ok")
 
     if __name__ == "__main__":
         converge_indexer()

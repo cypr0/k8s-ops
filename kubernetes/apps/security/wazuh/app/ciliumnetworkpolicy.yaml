@@ -48,7 +48,7 @@ spec:
             "k8s:io.kubernetes.pod.namespace": wazuh
             app: wazuh-setup
         # ISMS collector (user isms-collector, role isms_collector: agent:read,
-        # sca:read).
+        # sca:read, syscollector:read).
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": security
             app.kubernetes.io/name: isms-collector
@@ -135,7 +135,8 @@ spec:
             "k8s:io.kubernetes.pod.namespace": hermes-agent
             app.kubernetes.io/name: wazuh-mcp
         # ISMS collector (internal user isms-collector: search on
-        # wazuh-alerts-* with DLS/FLS, see ../config/job-setup.yaml).
+        # wazuh-alerts-* and wazuh-states-vulnerabilities-* with DLS/FLS, see
+        # ../config/job-setup.yaml).
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": security
             app.kubernetes.io/name: isms-collector
