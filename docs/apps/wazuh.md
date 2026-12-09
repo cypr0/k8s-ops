@@ -154,8 +154,11 @@ non-reproducible file is `/var/ossec/etc/client.keys` — losing the manager PVC
 means re-enrolling every agent.
 
 Retention is an ISM policy (`wazuh-retention`, created by the setup Job):
-`wazuh-alerts-*`, `wazuh-archives-*` and `wazuh-states-*` are deleted after 90
-days and pinned to zero replicas.
+`wazuh-alerts-*` and `wazuh-archives-*` are deleted after 90 days and pinned
+to zero replicas. `wazuh-states-*` (current vulnerability and inventory state,
+one index per kind) is deliberately not covered: deleting it at 90 days of
+index age would wipe every open finding until the next full rescan. The setup
+Job releases any states index the policy already manages.
 
 ## Threat intel and detection
 

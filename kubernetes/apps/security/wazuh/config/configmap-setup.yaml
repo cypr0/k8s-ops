@@ -35,7 +35,7 @@ data:
     echo "==> Applying ISM policy wazuh-retention"
     POLICY='{
       "policy": {
-        "description": "Wazuh homelab retention: single node, delete after 90 days",
+        "description": "Wazuh homelab retention: single node, delete alerts and archives after 90 days",
         "default_state": "hot",
         "states": [
           {
@@ -51,7 +51,7 @@ data:
         ],
         "ism_template": [
           {
-            "index_patterns": ["wazuh-alerts-*", "wazuh-archives-*", "wazuh-states-*"],
+            "index_patterns": ["wazuh-alerts-*", "wazuh-archives-*"],
             "priority": 100
           }
         ]
@@ -72,6 +72,15 @@ data:
       idx -X PUT -H 'Content-Type: application/json' \
         "$$IDX/_plugins/_ism/policies/wazuh-retention" -d "$$POLICY" >/dev/null
     fi
+
+    # wazuh-states-* are not time series: one index per kind holds the current
+    # vulnerability and inventory state, which the manager only rewrites on
+    # change. Deleting it at 90 days of index age would wipe every open finding
+    # until the next full rescan, so the states are out of the retention policy
+    # (the template above) and any states index it already manages is released
+    # here. Idempotent; a no-op once released.
+    echo "==> Releasing wazuh-states-* from wazuh-retention"
+    idx -X POST "$$IDX/_plugins/_ism/remove/wazuh-states-*" >/dev/null || true
 
     # ISM only ever touches indices created after the policy exists, so bring
     # any that already exist down to zero replicas too. A no-op on a fresh
