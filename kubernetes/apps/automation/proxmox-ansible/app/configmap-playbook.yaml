@@ -592,7 +592,7 @@ data:
               # ── Crypto — CIS 5.2.13/5.2.14/5.2.15 ──────────────────────────
               MACs hmac-sha2-256,hmac-sha2-512,hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com
               Ciphers aes128-ctr,aes192-ctr,aes256-ctr,aes128-gcm@openssh.com,aes256-gcm@openssh.com,chacha20-poly1305@openssh.com
-              KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group14-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512
+              KexAlgorithms {{ 'mlkem768x25519-sha256,sntrup761x25519-sha512,' if lookup('env', 'CIS_WAVE4') == 'on' else '' }}curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,diffie-hellman-group14-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512
 
               # ── Banner — CIS 5.2.17 ──────────────────────────────────────────
               Banner /etc/ssh/issue.net
@@ -1087,6 +1087,11 @@ data:
     #      it runs last of all, after the PAM change
     #   3  SSH AllowUsers (5.1.4); PAM: faillock, pwhistory, no nullok,
     #      libpam-pwquality (5.3.1.3, 5.3.2.2, 5.3.2.4, 5.3.3.4.1, 5.3.3.4.4)
+    #   4  kernel modules, kernel/network sysctls, core dumps, APT https and
+    #      Check-Date, cron.allow, TMOUT/umask, journald limits, audit rules
+    #      for banners and privileged binaries, /var/log and dot-file modes,
+    #      sshd post-quantum KEX (ISMS policy isms_cis_debian13_pve). Staged:
+    #      only with CIS_WAVE4=on in the Job's environment, see cis_wave4_mode
     #
     # Control numbers in comments are those of the Wazuh policy. The CIS numbers
     # in the ansible-debian-cis role differ in places (e.g. PermitRootLogin).
@@ -1096,7 +1101,57 @@ data:
       gather_facts: yes
 
       vars:
-        cis_waves: [1, 2, 3]
+        cis_waves: [1, 2, 3, 4]
+
+        # Wave 4 is staged through the Job's environment, not through Git
+        # alone (decided 2026-12-12): off = left out (the nightly CronJob until
+        # the dry run and the manual run are checked), on = applied,
+        # remove = its files taken out again. A dry run is a manual Job with
+        # ANSIBLE_CHECK=1 and CIS_WAVE4=on. hardening.yml reads the same
+        # variable for the sshd key exchange list.
+        cis_wave4_mode: "{{ lookup('env', 'CIS_WAVE4') | default('off', true) }}"
+        cis_wave4_modules: [cramfs, freevxfs, hfs, hfsplus, jffs2, udf, firewire_core, usb_storage,
+                            atm, can, rds, sctp, tipc]
+        cis_wave4_sysctls:
+          kernel.apparmor_restrict_unprivileged_unconfined: 1
+          kernel.yama.ptrace_scope: 1
+          fs.suid_dumpable: 0
+          kernel.dmesg_restrict: 1
+          kernel.kptr_restrict: 1
+          kernel.randomize_va_space: 2
+          net.ipv4.conf.all.send_redirects: 0
+          net.ipv4.conf.default.send_redirects: 0
+          net.ipv4.icmp_ignore_bogus_error_responses: 1
+          net.ipv4.icmp_echo_ignore_broadcasts: 1
+          net.ipv4.conf.all.accept_redirects: 0
+          net.ipv4.conf.default.accept_redirects: 0
+          net.ipv4.conf.all.secure_redirects: 0
+          net.ipv4.conf.default.secure_redirects: 0
+          # Loose, not strict (CIS 3.3.1.12/13 want 1): deviation, see cis_wave4.yml.
+          net.ipv4.conf.all.rp_filter: 2
+          net.ipv4.conf.default.rp_filter: 2
+          net.ipv4.conf.all.accept_source_route: 0
+          net.ipv4.conf.default.accept_source_route: 0
+          net.ipv4.conf.all.log_martians: 1
+          net.ipv4.conf.default.log_martians: 1
+          net.ipv4.tcp_syncookies: 1
+          net.ipv4.conf.all.route_localnet: 0
+          net.ipv6.conf.all.accept_redirects: 0
+          net.ipv6.conf.default.accept_redirects: 0
+          net.ipv6.conf.all.accept_source_route: 0
+          net.ipv6.conf.default.accept_source_route: 0
+          net.ipv6.conf.all.accept_ra: 0
+          net.ipv6.conf.default.accept_ra: 0
+        # Mirrors that serve the same archive over https.
+        cis_wave4_https_mirrors: [deb.debian.org, security.debian.org, download.proxmox.com]
+        # Accounts without a shell that keep a usable password (CIS 5.4.2.8
+        # deviation): vsftpd logs the scanner in with it.
+        cis_wave4_unlocked_ok: [scanner]
+        cis_wave4_journald:
+          system_max_use: 2G
+          system_keep_free: 4G
+          runtime_max_use: 256M
+          max_file_sec: 1month
 
         # The account the nightly run connects as. The new CIS audit rules that
         # log file access, deletions, permission changes and mounts leave its
@@ -1367,6 +1422,10 @@ data:
           ansible.builtin.include_tasks: cis_wave3_pam.yml
           when: 3 in cis_waves
 
+        - name: Wave 4 — kernel, network, shell, APT, journald, audit, file modes
+          ansible.builtin.include_tasks: cis_wave4.yml
+          when: 4 in cis_waves and cis_wave4_mode in ['on', 'remove']
+
         # Last of all: the baseline is taken after the other waves have written
         # their files.
         - name: Wave 2 — AIDE
@@ -1383,6 +1442,11 @@ data:
 
         - name: Reload auditd config
           ansible.builtin.command: auditctl --signal reload
+
+        - name: Restart journald
+          ansible.builtin.systemd:
+            name: systemd-journald
+            state: restarted
 
   cis_wave1.yml: |-
     ---
@@ -4727,6 +4791,563 @@ data:
     if __name__ == "__main__":
         sys.exit(main())
 
+  cis_wave4.yml: |-
+    ---
+    # Wave 4: kernel modules, kernel and network sysctls, core dumps, APT, cron,
+    # shell defaults, journald limits, audit completeness and file modes.
+    # Numbers are the keys of the ISMS SCA policy isms_cis_debian13_pve; the check
+    # for each is `/usr/local/lib/isms/pve-sca <key>` (isms_pve_sca.sh), and the
+    # tasks below write exactly what that script reads.
+    #
+    # Decided by Leadership on 2026-12-12: a dry run first, then a manual run,
+    # then one reboot of the host (a kernel update is pending anyway, and the
+    # module blacklist only takes full effect on boot). The nightly run leaves
+    # this wave out until the CronJob sets CIS_WAVE4=on (see cis.yml).
+    # CIS_WAVE4=remove takes out every file this wave wrote; runtime sysctl values
+    # and unloaded modules then stay as they are until the next boot.
+    #
+    # Deviations decided the same day, NOT remediated here (ISMS CD proxmox-ve,
+    # authoring/deviations):
+    #   3.3.1.12/13  rp_filter loose (2), not strict: this host routes (DNAT to
+    #                OPNsense, return routes into the VPN), strict could drop
+    #                asymmetric traffic and cut off the whole platform
+    #   4.1.5        no ufw: the host has to route and NAT for OPNsense
+    #   5.4.2.8      the FTP account scanner keeps its password (vsftpd login);
+    #                every other account without a shell is locked below
+    #   6.1.2.5      no rsyslog forwarding: the Wazuh agent ships the logs
+    #
+    # Expected effect on isms_cis_debian13_pve (60 failed on 2026-12-11): about
+    # 50 checks flip to passed. Still failing afterwards: the four deviations,
+    # and 7.1.12 / hostfs-permissions until the report below shows which files
+    # have no owner (they are reported, never changed blindly).
+
+    # ── Report before (read only, also in dry runs) ───────────────────────────
+    - name: Wave 4 | SCA state before
+      ansible.builtin.shell:
+        cmd: /usr/local/lib/isms/pve-sca --all | grep -v ' PASS' || true
+        executable: /bin/bash
+      register: cis_w4_before
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Wave 4 | SCA state before — failing checks
+      ansible.builtin.debug:
+        msg: "{{ cis_w4_before.stdout_lines }}"
+
+    - name: Wave 4 | Files this wave writes
+      ansible.builtin.set_fact:
+        cis_w4_files:
+          - /etc/modprobe.d/60-cis-wave4.conf
+          - /etc/sysctl.d/90-cis-wave4.conf
+          - /etc/security/limits.d/60-cis-core.conf
+          - /etc/apt/apt.conf.d/60-cis-check-date
+          - /etc/profile.d/60-cis-tmout.sh
+          - /etc/profile.d/60-cis-umask.sh
+          - /etc/systemd/journald.conf.d/60-cis.conf
+          - /etc/audit/rules.d/72-cis-wave4.rules
+          - /etc/audit/rules.d/99-cis-continue.rules
+
+    # ── Remove (CIS_WAVE4=remove) ─────────────────────────────────────────────
+    - name: Wave 4 | Remove
+      when: cis_wave4_mode == 'remove'
+      block:
+        - name: Wave 4 | Remove the files
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop: "{{ cis_w4_files }}"
+          notify:
+            - Load audit rules
+            - Restart journald
+
+        # cron.allow, the APT https switch, login.defs UMASK and the file modes
+        # are not undone: none of them can break the host, and the old values
+        # are not worth keeping around.
+        - name: Wave 4 | What stays after remove
+          ansible.builtin.debug:
+            msg: >-
+              Files removed. Not undone: /etc/cron.allow, https in the APT
+              sources, UMASK 027 in /etc/login.defs, the tightened file modes and
+              locked accounts. Running sysctl values stay until the next boot.
+
+    - name: Wave 4 | Apply
+      when: cis_wave4_mode == 'on'
+      block:
+        # ── 1.1.1.x / 3.2.x  kernel modules ─────────────────────────────────────
+        # The check wants, per module: not loaded, "install <mod> /bin/false" and
+        # "blacklist <mod>" in `modprobe --showconfig`, which prints names with
+        # underscores (firewire-core -> firewire_core). None of them has a use on
+        # this host: no cluster (sctp would be corosync's), no USB disks, no CD or
+        # foreign filesystems; ISO images are read by QEMU, not mounted.
+        - name: CIS 1.1.1.x / 3.2.x | Disable unused kernel modules
+          ansible.builtin.copy:
+            dest: /etc/modprobe.d/60-cis-wave4.conf
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              # Managed by proxmox-ansible (CIS wave 4, cis_wave4.yml). Do not edit.
+              {% for m in cis_wave4_modules %}
+              install {{ m }} /bin/false
+              blacklist {{ m }}
+              {% endfor %}
+
+        - name: CIS 1.1.1.x / 3.2.x | Which of them are loaded now
+          ansible.builtin.shell:
+            cmd: lsmod | awk 'NR>1 {print $$1}' | grep -xE '{{ cis_wave4_modules | join("|") }}' || true
+            executable: /bin/bash
+          register: cis_w4_loaded
+          changed_when: false
+          check_mode: false
+
+        # Unload what is unused; a module in use stays until the reboot that
+        # follows this wave.
+        - name: CIS 1.1.1.x / 3.2.x | Unload them where possible
+          ansible.builtin.command:
+            argv: [modprobe, -r, "{{ item }}"]
+          loop: "{{ cis_w4_loaded.stdout_lines }}"
+          register: cis_w4_unload
+          failed_when: false
+
+        - name: CIS 1.1.1.x / 3.2.x | Still loaded (gone after the reboot)
+          ansible.builtin.debug:
+            msg: "{{ cis_w4_unload.results | default([]) | selectattr('rc', 'defined') | rejectattr('rc', 'equalto', 0) | map(attribute='item') | list }}"
+
+        # ── 1.3.1.4 / 1.5.x / 3.3.x  sysctls ────────────────────────────────────
+        # 90- so that it wins over the packaged files in name order (systemd's
+        # 50-default.conf, 50-coredump.conf sets fs.suid_dumpable=2). Only the
+        # "all" and "default" keys, as the checks read them. On this routing host
+        # none of them changes forwarding: send/accept redirects, source routing,
+        # martian logging, syncookies, route_localnet and the IPv6 RA/redirect
+        # keys do not touch ip_forward or the per-interface values. accept_ra is
+        # ignored anyway while forwarding is on (unless 2), and the uplink's IPv6
+        # is static. rp_filter is loose (2), a deviation, see the header.
+        - name: CIS 1.3.1.4 / 1.5.x / 3.3.x | sysctl drop-in
+          ansible.builtin.copy:
+            dest: /etc/sysctl.d/90-cis-wave4.conf
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              # Managed by proxmox-ansible (CIS wave 4, cis_wave4.yml). Do not edit.
+              {% for k, v in cis_wave4_sysctls.items() %}
+              {{ k }} = {{ v }}
+              {% endfor %}
+          register: cis_w4_sysctl
+
+        # -e: a key the running kernel does not know is skipped, not fatal; its
+        # check stays red and says so.
+        - name: CIS 1.3.1.4 / 1.5.x / 3.3.x | Load the drop-in
+          ansible.builtin.command:
+            argv: [sysctl, -e, -p, /etc/sysctl.d/90-cis-wave4.conf]
+          when: cis_w4_sysctl.changed
+
+        - name: CIS 1.5.x / 3.3.x | /etc/sysctl.conf is read last; it must not override these
+          ansible.builtin.shell:
+            cmd: >-
+              grep -hE '^[[:space:]]*({{ cis_wave4_sysctls.keys() | map('regex_replace', '\.', '[./]') | join('|') }})[[:space:]]*='
+              /etc/sysctl.conf || true
+            executable: /bin/bash
+          register: cis_w4_sysctl_conf
+          changed_when: false
+          check_mode: false
+
+        - name: CIS 1.5.x / 3.3.x | Overrides in /etc/sysctl.conf (must be empty)
+          ansible.builtin.debug:
+            msg: "{{ cis_w4_sysctl_conf.stdout_lines | default(['(none)'], true) }}"
+
+        # ── 1.5.10  hard core limit ─────────────────────────────────────────────
+        - name: CIS 1.5.10 | No core dumps for anyone
+          ansible.builtin.copy:
+            dest: /etc/security/limits.d/60-cis-core.conf
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              # Managed by proxmox-ansible (CIS wave 4, cis_wave4.yml). Do not edit.
+              *    hard    core    0
+
+        # ── 1.2.1.15  APT checks Release dates ──────────────────────────────────
+        - name: CIS 1.2.1.15 | Acquire::Check-Date
+          ansible.builtin.copy:
+            dest: /etc/apt/apt.conf.d/60-cis-check-date
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              // Managed by proxmox-ansible (CIS wave 4, cis_wave4.yml). Do not edit.
+              Acquire::Check-Date "true";
+
+        # ── 1.2.1.11  no plain-http APT sources ─────────────────────────────────
+        # Only the mirrors known to serve https are switched (Debian, Debian
+        # security, Proxmox); anything else on http is reported and left alone.
+        # If apt-get update fails afterwards, the old files come back and the run
+        # stops, so the nightly update never sees a broken source list.
+        - name: CIS 1.2.1.11 | Source files with plain http
+          ansible.builtin.shell:
+            cmd: >-
+              grep -lEi '(^[[:space:]]*deb(-src)?[[:space:]]+(\[[^]]*\][[:space:]]+)?|^[[:space:]]*URIs:.*([[:space:]]|:))http://'
+              /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null || true
+            executable: /bin/bash
+          register: cis_w4_http
+          changed_when: false
+          check_mode: false
+
+        - name: CIS 1.2.1.11 | Switch the known mirrors to https
+          when: cis_w4_http.stdout_lines | length > 0
+          block:
+            - name: CIS 1.2.1.11 | Backup directory
+              ansible.builtin.file:
+                path: /root/cis-wave4-apt-backup
+                state: directory
+                owner: root
+                group: root
+                mode: "0700"
+
+            - name: CIS 1.2.1.11 | Back up the source files
+              ansible.builtin.copy:
+                src: "{{ item }}"
+                dest: "/root/cis-wave4-apt-backup/"
+                remote_src: yes
+                mode: preserve
+              loop: "{{ cis_w4_http.stdout_lines }}"
+
+            - name: CIS 1.2.1.11 | http -> https for the known mirrors
+              ansible.builtin.replace:
+                path: "{{ item }}"
+                regexp: 'http://({{ cis_wave4_https_mirrors | map("regex_escape") | join("|") }})/'
+                replace: 'https://\1/'
+              loop: "{{ cis_w4_http.stdout_lines }}"
+
+            - name: CIS 1.2.1.11 | apt-get update must still work
+              ansible.builtin.command:
+                argv: [apt-get, update]
+              changed_when: false
+              when: not ansible_check_mode
+          rescue:
+            - name: CIS 1.2.1.11 | Restore the source files
+              ansible.builtin.copy:
+                src: "/root/cis-wave4-apt-backup/{{ item | basename }}"
+                dest: "{{ item }}"
+                remote_src: yes
+                mode: preserve
+              loop: "{{ cis_w4_http.stdout_lines }}"
+
+            - name: CIS 1.2.1.11 | Stop
+              ansible.builtin.fail:
+                msg: >-
+                  apt-get update failed after switching to https; the old source
+                  files are back. Look at the error above before running wave 4 again.
+
+        - name: CIS 1.2.1.11 | Sources still on http (not a known mirror)
+          ansible.builtin.shell:
+            cmd: >-
+              grep -HnEi 'http://' /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources 2>/dev/null
+              | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#' || true
+            executable: /bin/bash
+          register: cis_w4_http_left
+          changed_when: false
+          check_mode: false
+
+        - name: CIS 1.2.1.11 | Left on http
+          ansible.builtin.debug:
+            msg: "{{ cis_w4_http_left.stdout_lines | default(['(none)'], true) }}"
+
+        # ── 2.4.1.7 / 2.4.1.9  cron ─────────────────────────────────────────────
+        # Wave 1 left /etc/cron.yearly out. cron.allow with only root: no other
+        # account on this host has a crontab (root runs everything).
+        - name: CIS 2.4.1.7 | Stat /etc/cron.yearly
+          ansible.builtin.stat:
+            path: /etc/cron.yearly
+          register: cis_w4_yearly
+
+        - name: CIS 2.4.1.7 | /etc/cron.yearly root only
+          ansible.builtin.file:
+            path: /etc/cron.yearly
+            owner: root
+            group: root
+            mode: "0700"
+          when: cis_w4_yearly.stat.exists
+
+        - name: CIS 2.4.1.9 | Only root may use crontab
+          ansible.builtin.copy:
+            dest: /etc/cron.allow
+            owner: root
+            group: root
+            mode: "0640"
+            content: "root\n"
+
+        - name: CIS 2.4.1.9 | Stat /etc/cron.deny
+          ansible.builtin.stat:
+            path: /etc/cron.deny
+          register: cis_w4_deny
+
+        - name: CIS 2.4.1.9 | /etc/cron.deny root only
+          ansible.builtin.file:
+            path: /etc/cron.deny
+            owner: root
+            group: root
+            mode: "0640"
+          when: cis_w4_deny.stat.exists
+
+        # ── 5.4.2.8  lock accounts without a shell ──────────────────────────────
+        # Same test as the check (passwd -S not starting with L, shell not in
+        # /etc/shells or nologin). The scanner account is the decided exception:
+        # vsftpd logs it in with its password.
+        - name: CIS 5.4.2.8 | Unlocked accounts without a shell
+          ansible.builtin.shell:
+            cmd: |
+              declare -A ok=()
+              while IFS= read -r s; do
+                [[ $$s == /* ]] && [ "$${s##*/}" != nologin ] && ok[$$s]=1
+              done < /etc/shells
+              while IFS=: read -r u _ _ _ _ _ sh; do
+                [ -z "$$u" ] || [ "$$u" = root ] && continue
+                [ -n "$${ok[$$sh]:-}" ] && continue
+                st=$$(passwd -S "$$u" 2>/dev/null | awk '{print $$2}')
+                [ -n "$$st" ] && [[ $$st != L* ]] && echo "$$u"
+              done < /etc/passwd
+            executable: /bin/bash
+          register: cis_w4_unlocked
+          changed_when: false
+          check_mode: false
+
+        - name: CIS 5.4.2.8 | Lock them (except the decided exceptions)
+          ansible.builtin.command:
+            argv: [usermod, --lock, "{{ item }}"]
+          loop: "{{ cis_w4_unlocked.stdout_lines | difference(cis_wave4_unlocked_ok) }}"
+
+        # ── 5.4.3.2 / 5.4.3.3  shell idle timeout and umask ─────────────────────
+        # Login shells only: Ansible's non-interactive sessions do not read
+        # /etc/profile.d, and the services keep the umask of their units.
+        - name: CIS 5.4.3.2 | TMOUT for interactive shells
+          ansible.builtin.copy:
+            dest: /etc/profile.d/60-cis-tmout.sh
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              # Managed by proxmox-ansible (CIS wave 4, cis_wave4.yml). Do not edit.
+              TMOUT=900
+              readonly TMOUT
+              export TMOUT
+
+        - name: CIS 5.4.3.3 | umask 027 for login shells
+          ansible.builtin.copy:
+            dest: /etc/profile.d/60-cis-umask.sh
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              # Managed by proxmox-ansible (CIS wave 4, cis_wave4.yml). Do not edit.
+              umask 027
+
+        - name: CIS 5.4.3.3 | UMASK 027 in login.defs (pam_umask)
+          ansible.builtin.lineinfile:
+            path: /etc/login.defs
+            regexp: '^[[:space:]]*UMASK[[:space:]]'
+            line: "UMASK\t\t027"
+
+        # ── 6.1.1.1.5  journald limits ──────────────────────────────────────────
+        - name: CIS 6.1.1.1.5 | journald drop-in directory
+          ansible.builtin.file:
+            path: /etc/systemd/journald.conf.d
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: CIS 6.1.1.1.5 | journald size and time limits
+          ansible.builtin.copy:
+            dest: /etc/systemd/journald.conf.d/60-cis.conf
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              # Managed by proxmox-ansible (CIS wave 4, cis_wave4.yml). Do not edit.
+              [Journal]
+              SystemMaxUse={{ cis_wave4_journald.system_max_use }}
+              SystemKeepFree={{ cis_wave4_journald.system_keep_free }}
+              RuntimeMaxUse={{ cis_wave4_journald.runtime_max_use }}
+              MaxFileSec={{ cis_wave4_journald.max_file_sec }}
+          notify: Restart journald
+
+        # ── 6.2.3.6 / 6.2.3.10 / 6.2.3.34  audit rules ──────────────────────────
+        # Privileged binaries are listed from the host on every run, the same way
+        # the check walks: local filesystems without noexec/nosuid, guest storage
+        # left out. The automation account is left out of the exec rules like in
+        # wave 2 (its sudo calls would flood the log); the execve rule of
+        # hardening.yml still records what it runs.
+        - name: CIS 6.2.3.10 | Automation account uid
+          ansible.builtin.getent:
+            database: passwd
+            key: "{{ cis_automation_user }}"
+
+        - name: CIS 6.2.3.10 | setuid/setgid binaries on local filesystems
+          ansible.builtin.shell:
+            cmd: |
+              mounts=()
+              while read -r t fs opts; do
+                t=$$(printf '%b' "$$t")
+                [[ ",$$opts," == *,noexec,* || ",$$opts," == *,nosuid,* ]] && continue
+                case "$$fs" in zfs|ext4|ext3|xfs|btrfs) ;; *) continue ;; esac
+                case "$$t" in /rpool/data*|/rpool/k8s-rwx*|/var/lib/vz*|/mnt/pve*|*/subvol-*|*/basevol-*) continue ;; esac
+                mounts+=("$$t")
+              done < <(findmnt -rn -k -o TARGET,FSTYPE,OPTIONS)
+              [ $${#mounts[@]} -gt 0 ] || mounts=(/)
+              for m in "$${mounts[@]}"; do
+                timeout 120 find "$$m" -xdev -type f -perm /6000 -print 2>/dev/null
+              done | sort -u
+            executable: /bin/bash
+          register: cis_w4_priv
+          changed_when: false
+          check_mode: false
+
+        - name: CIS 6.2.3.6 / 6.2.3.10 | Audit rules
+          ansible.builtin.copy:
+            dest: /etc/audit/rules.d/72-cis-wave4.rules
+            owner: root
+            group: root
+            mode: "0640"
+            content: |
+              ## Managed by proxmox-ansible (CIS wave 4, cis_wave4.yml). Do not edit.
+              ## 6.2.3.6 login banners
+              -w /etc/issue -p wa -k system-locale
+              -w /etc/issue.net -p wa -k system-locale
+              ## 6.2.3.10 every setuid/setgid binary on the host's own filesystems
+              {% for p in cis_w4_priv.stdout_lines %}
+              -a always,exit -F path={{ p }} -F perm=x -F auid>=1000 -F auid!=unset -F auid!={{ ansible_facts.getent_passwd[cis_automation_user][1] }} -k privileged
+              {% endfor %}
+          notify: Load audit rules
+
+        # The check wants the last "-c" style line in rules.d to be "-c": keep
+        # loading past a rule that fails (a binary removed by an upgrade).
+        - name: CIS 6.2.3.34 | Continue past rule errors
+          ansible.builtin.copy:
+            dest: /etc/audit/rules.d/99-cis-continue.rules
+            owner: root
+            group: root
+            mode: "0640"
+            content: |
+              ## Managed by proxmox-ansible (CIS wave 4, cis_wave4.yml). Do not edit.
+              -c
+          notify: Load audit rules
+
+        # ── 6.1.3.1  modes under /var/log ───────────────────────────────────────
+        # Group write/exec and all access for others removed, as the check's
+        # default mask 0137. Files the check gives other masks are left out:
+        # wtmp/btmp/lastlog (group utmp must write) and README. No -L: a symlink
+        # must not lead the chmod out of /var/log. Owners are only reported.
+        # logrotate may recreate a file with a wider mode; the nightly run then
+        # narrows it again.
+        - name: CIS 6.1.3.1 | Files under /var/log with modes too wide
+          ansible.builtin.shell:
+            cmd: >-
+              find /var/log -xdev -type f -perm /0137
+              ! -name 'wtmp*' ! -name 'btmp*' ! -name 'lastlog*' ! -name README
+              -printf '%m %u:%g %p\n'
+            executable: /bin/bash
+          register: cis_w4_varlog
+          changed_when: false
+          check_mode: false
+
+        - name: CIS 6.1.3.1 | Narrow them
+          ansible.builtin.file:
+            path: "{{ item.split(' ', 2)[2] }}"
+            mode: "g-wx,o-rwx"
+          loop: "{{ cis_w4_varlog.stdout_lines }}"
+          loop_control:
+            label: "{{ item }}"
+
+        # ── 7.2.10 / 7.2.11  dot files of interactive users ─────────────────────
+        # Users with a real shell (root, ansible, the admin account). Files: no
+        # group/other write or exec; .bash_history/.netrc 0600. Directories: .ssh
+        # 0700, others no group write and nothing for others. Everything owned by
+        # the user and their primary group. .forward/.rhosts are only reported.
+        - name: CIS 7.2.10 / 7.2.11 | Dot entries that need fixing
+          ansible.builtin.shell:
+            cmd: |
+              declare -A ok=()
+              while IFS= read -r s; do
+                [[ $$s == /* ]] && [ "$${s##*/}" != nologin ] && ok[$$s]=1
+              done < /etc/shells
+              while IFS=: read -r u _ _ _ _ h sh; do
+                [ -n "$${ok[$$sh]:-}" ] && [ -d "$$h" ] && [ "$$h" != / ] || continue
+                g=$$(id -gn "$$u")
+                timeout 60 find "$$h" -xdev -name '.*' \( -type f -o -type d \) -printf "%y %m %u %g %p\n" 2>/dev/null |
+                while read -r typ mode own grp p; do
+                  b=$${p##*/}; want=""
+                  if [ "$$typ" = f ]; then
+                    case "$$b" in
+                      .forward|.rhosts) echo "REPORT $$p"; continue ;;
+                      .netrc|.bash_history) (( 8#$$mode & 8#177 )) && want=0600 ;;
+                      *) (( 8#$$mode & 8#133 )) && want="g-wx,o-wx" ;;
+                    esac
+                  else
+                    case "$$b" in
+                      .ssh) (( 8#$$mode & 8#077 )) && want=0700 ;;
+                      *) (( 8#$$mode & 8#027 )) && want="g-w,o-rwx" ;;
+                    esac
+                  fi
+                  [ "$$own" = "$$u" ] && [ "$$grp" = "$$g" ] && [ -z "$$want" ] && continue
+                  printf 'FIX\t%s\t%s\t%s\t%s\n' "$$u" "$$g" "$${want:--}" "$$p"
+                done
+              done < /etc/passwd
+            executable: /bin/bash
+          register: cis_w4_dots
+          changed_when: false
+          check_mode: false
+
+        - name: CIS 7.2.10 / 7.2.11 | Fix owner, group and mode
+          ansible.builtin.file:
+            path: "{{ item.split('\t')[4] }}"
+            owner: "{{ item.split('\t')[1] }}"
+            group: "{{ item.split('\t')[2] }}"
+            mode: "{{ omit if item.split('\t')[3] == '-' else item.split('\t')[3] }}"
+          loop: "{{ cis_w4_dots.stdout_lines | select('match', '^FIX\t') | list }}"
+          loop_control:
+            label: "{{ item.split('\t')[4] }}"
+
+        - name: CIS 7.2.10 | .forward / .rhosts found (remove by hand)
+          ansible.builtin.debug:
+            msg: "{{ cis_w4_dots.stdout_lines | select('match', '^REPORT ') | list | default(['(none)'], true) }}"
+
+        # ── 7.1.12 / hostfs-permissions  files without an owner (report only) ───
+        # Same walk as the checks. Typically left over from removed accounts or
+        # unpacked archives; what to do with them is decided per file.
+        - name: CIS 7.1.12 | Files without a known owner or group (report only)
+          ansible.builtin.shell:
+            cmd: >-
+              timeout 120 find / -xdev \( -path /rpool/data -o -path /var/lib/vz -o -path /mnt/pve
+              -o -path /etc/pve -o -path /var/lib/lxcfs \) -prune -o \( -nouser -o -nogroup \)
+              -printf '%u:%g %p\n' 2>/dev/null | head -n 50
+            executable: /bin/bash
+          register: cis_w4_unowned
+          changed_when: false
+          failed_when: false
+          check_mode: false
+
+        - name: CIS 7.1.12 | Unowned files
+          ansible.builtin.debug:
+            msg: "{{ cis_w4_unowned.stdout_lines | default(['(none)'], true) }}"
+
+    # ── Report after (read only) ──────────────────────────────────────────────
+    # Runs the checks again; journald and auditd changes take effect through the
+    # handlers at the end of the play, so 6.1.1.1.5 / 6.2.3.x may still show the
+    # old state here and pass at the agent's next scan.
+    - name: Wave 4 | SCA state after
+      ansible.builtin.shell:
+        cmd: /usr/local/lib/isms/pve-sca --all | grep -v ' PASS' || true
+        executable: /bin/bash
+      register: cis_w4_after
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Wave 4 | SCA state after — failing checks
+      ansible.builtin.debug:
+        msg: "{{ cis_w4_after.stdout_lines }}"
   cis_rpc_lockdown.yml: |-
     ---
     # RPC/NFS and SPICE proxy ports reachable from the internal networks only,
