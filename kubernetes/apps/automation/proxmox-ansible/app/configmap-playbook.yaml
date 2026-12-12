@@ -4861,6 +4861,19 @@ data:
             - Load audit rules
             - Restart journald
 
+        - name: Wave 4 | Is Debian's coredump limits file diverted
+          ansible.builtin.command:
+            argv: [dpkg-divert, --listpackage, /etc/security/limits.d/10-coredump-debian.conf]
+          register: cis_w4_core_divert_rm
+          changed_when: false
+          check_mode: false
+
+        - name: Wave 4 | Put Debian's coredump limits file back
+          ansible.builtin.command:
+            argv: [dpkg-divert, --local, --rename, --divert, /etc/security/10-coredump-debian.conf.cis-wave4,
+                   --remove, /etc/security/limits.d/10-coredump-debian.conf]
+          when: cis_w4_core_divert_rm.stdout | trim == 'LOCAL'
+
         # cron.allow, the APT https switch, login.defs UMASK and the file modes
         # are not undone: none of them can break the host, and the old values
         # are not worth keeping around.
@@ -4967,6 +4980,39 @@ data:
             content: |
               # Managed by proxmox-ansible (CIS wave 4, cis_wave4.yml). Do not edit.
               *    hard    core    0
+
+        # The check wants every "* hard core" entry to be 0, and Debian ships
+        # /etc/security/limits.d/10-coredump-debian.conf with an unlimited one.
+        # A local dpkg diversion moves it out of limits.d, also across package
+        # upgrades; CIS_WAVE4=remove puts it back.
+        - name: CIS 1.5.10 | Is Debian's coredump limits file diverted
+          ansible.builtin.command:
+            argv: [dpkg-divert, --listpackage, /etc/security/limits.d/10-coredump-debian.conf]
+          register: cis_w4_core_divert
+          changed_when: false
+          check_mode: false
+
+        - name: CIS 1.5.10 | Divert it out of limits.d
+          ansible.builtin.command:
+            argv: [dpkg-divert, --local, --rename, --divert, /etc/security/10-coredump-debian.conf.cis-wave4,
+                   --add, /etc/security/limits.d/10-coredump-debian.conf]
+          when: cis_w4_core_divert.stdout | trim != 'LOCAL'
+
+        - name: CIS 1.5.10 | Other hard core limits that are not 0 (must be empty)
+          ansible.builtin.shell:
+            cmd: >-
+              awk 'tolower($$1) == "*" && (tolower($$2) == "hard" || $$2 == "-") && tolower($$3) == "core"
+              && $$4 !~ /^0+$$/ { print FILENAME ": " $$0 }'
+              /etc/security/limits.conf /etc/security/limits.d/* 2>/dev/null
+              | grep -v '^/etc/security/limits.d/10-coredump-debian.conf:' || true
+            executable: /bin/bash
+          register: cis_w4_core_other
+          changed_when: false
+          check_mode: false
+
+        - name: CIS 1.5.10 | Other hard core limits
+          ansible.builtin.debug:
+            msg: "{{ cis_w4_core_other.stdout_lines | default(['(none)'], true) }}"
 
         # ── 1.2.1.15  APT checks Release dates ──────────────────────────────────
         - name: CIS 1.2.1.15 | Acquire::Check-Date
@@ -5108,6 +5154,8 @@ data:
                 st=$$(passwd -S "$$u" 2>/dev/null | awk '{print $$2}')
                 [ -n "$$st" ] && [[ $$st != L* ]] && echo "$$u"
               done < /etc/passwd
+              # The loop's status is that of its last test; only the output counts.
+              exit 0
             executable: /bin/bash
           register: cis_w4_unlocked
           changed_when: false
@@ -5294,6 +5342,7 @@ data:
                   printf 'FIX\t%s\t%s\t%s\t%s\n' "$$u" "$$g" "$${want:--}" "$$p"
                 done
               done < /etc/passwd
+              exit 0
             executable: /bin/bash
           register: cis_w4_dots
           changed_when: false
