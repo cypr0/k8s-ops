@@ -181,6 +181,26 @@ data:
         alerts:
           - type: pushover
 
+      # End to end: did the manager write any alert to the indexer in the last
+      # 15 minutes? The checks above stay green when wazuh-analysisd dies
+      # inside a Running pod -- that went unnoticed for ~5.5 days in Dec 2026
+      # (docs/apps/wazuh.md). On 2026-12-10 the longest gap between two alerts
+      # was 1 minute, so an empty window means the alert chain is broken.
+      # User siem-liveness sees only the timestamp field (kubernetes/apps/
+      # security/wazuh/config). Pushover after 3 failures = ~15 min, plus the
+      # window. ISMS POAM-053.
+      - name: Wazuh Alert Flow
+        group: Security
+        url: "https://indexer.wazuh.svc.cluster.local:9200/wazuh-alerts-*/_count?q=timestamp:%3Enow-15m"
+        interval: 5m
+        headers:
+          Authorization: "Basic $${WAZUH_LIVENESS_AUTH}"
+        conditions:
+          - "[STATUS] == 200"
+          - "[BODY].count > 0"
+        alerts:
+          - type: pushover
+
       # ── Apps ─────────────────────────────────────────────────────────────
       - name: Grafana
         group: Apps
