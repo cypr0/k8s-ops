@@ -6143,6 +6143,21 @@ data:
               </policies>
       notify: Restart wazuh-agent
 
+    # The agent kills an SCA command after sca.commands_timeout (default 30 s).
+    # The filesystem walks (7.1.11, 7.1.12, 6.2.3.10, hostfs-permissions) need
+    # longer on a busy hypervisor with a cold metadata cache: at 22 s they came
+    # out "timeout" now and then. 120 s for the agent, 100 s for the walks.
+    - name: ISMS SCA | command timeout of the agent
+      ansible.builtin.lineinfile:
+        path: /var/ossec/etc/local_internal_options.conf
+        regexp: '^\s*sca\.commands_timeout\s*='
+        line: sca.commands_timeout=120
+        create: true
+        owner: root
+        group: wazuh
+        mode: "0640"
+      notify: Restart wazuh-agent
+
     # Straight from /scripts with the script module, so that a dry run shows the
     # same verdicts the agent will report after the next scan. Read only.
     - name: ISMS SCA | evaluate every check (read only)
@@ -6744,9 +6759,10 @@ data:
     # shellcheck shell=bash
     # Group 3 checks for the ISMS Proxmox VE 9 / Debian 13 SCA policy.
     # Sourced after lib.sh; every chk_* ends with exactly one pass/fail call.
-    # All checks are read-only. Filesystem walks are time-boxed (G3_BUDGET s).
+    # All checks are read-only. Filesystem walks are time-boxed (G3_BUDGET s),
+    # below the agent's sca.commands_timeout (120 s, set by isms_sca.yml).
 
-    G3_BUDGET=$${G3_BUDGET:-22}
+    G3_BUDGET=$${G3_BUDGET:-100}
 
     # The agent's environment may lack the sbin directories (auditctl, runuser,
     # logrotate, rsyslogd live there).
