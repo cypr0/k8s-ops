@@ -39,6 +39,11 @@ spec:
                 - "/bin/sh"
                 - "/scripts/run.sh"
               env:
+                # CIS wave 4 (cis_wave4.yml): applied by hand on 2026-12-12,
+                # kept by every nightly run from here on. "remove" takes its
+                # files out again (see docs/apps/proxmox-ansible.md).
+                - name: CIS_WAVE4
+                  value: "on"
                 - name: PROXMOX_SSH_HOST
                   valueFrom:
                     secretKeyRef:
