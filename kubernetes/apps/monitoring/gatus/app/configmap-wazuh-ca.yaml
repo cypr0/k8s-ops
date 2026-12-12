@@ -1,0 +1,42 @@
+---
+# CA of the Wazuh indexer (cert-manager Certificate wazuh-indexer-ca in the
+# wazuh namespace, 10 years), pinned like the ISMS collector's copy in
+# kubernetes/apps/security/isms-collector/v2/configmap.yaml. Mounted as an
+# extra trust directory (SSL_CERT_DIR) so the alert-flow check verifies the
+# indexer; the image's public CA bundle stays in use for every other check.
+# Renew both copies when the CA is reissued.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gatus-wazuh-ca
+data:
+  wazuh-ca.pem: |-
+    -----BEGIN CERTIFICATE-----
+    MIIFBjCCAu6gAwIBAgIUSGdqx9YQkc+66Kn6vHeXUW8kzxEwDQYJKoZIhvcNAQEN
+    BQAwGzEZMBcGA1UEAxMQd2F6dWgtaW5kZXhlci1jYTAeFw0yNjA5MTMxNTM3MzZa
+    Fw0zNjA5MTAxNTM3MzZaMBsxGTAXBgNVBAMTEHdhenVoLWluZGV4ZXItY2EwggIi
+    MA0GCSqGSIb3DQEBAQUAA4ICDwAwggIKAoICAQDgp4y3Jkxpl/gvPW7RqBSMEyj/
+    5lNyW9ci//KGSJnu1nhtL1z04zC0llvgXJYSMRe1NMpvGA23EQ6Cnicv0V9pKBRh
+    nIZq18DIHgO9tyIoF7QUop2CEK/WgWykGwfhBq3FJ39fHCPqF/mXbXQEEhGCB26K
+    oGrOJDkh3Q9EsSY2jI5SGR6Jx224CoysJ1VEN8bdUm3VpVEP4Wftc1RYVMhmEwDx
+    egCYbtX+NnImm/XafF6s0XcR3pVPO6Kg2ZpW1feGdSCbLCIxkb5+72EGU6xwl1ka
+    5ePyvaKm3ZlgR/1XULlFjOCQCoBGWKmx8BpTvst8f3r1fvMklES2B4Hk6vqwXtN+
+    KzSG7Qz7GvnaQUsACmWC3nBA62EYpYL4/6Kax9qyDlZVej0MOXzwcZ1oSvVLaaus
+    A8ZDIwNlHiNXqqG3ZXa8hAWr/wDIRcPbrYOtGEcHqp/OGemEYGcITj/aeyietUXA
+    BTkpaeF6YKHGrGYyv1vmwWTUk2UfSGPg4IQ8mbfagm5CBHjOxRr7QWCwXyOcHAAJ
+    JJ/XaV76R+OwXsFYIL35yN22Up6DKr86698cCLU12KtoTy/QrlNXfK9SsNaBw5iS
+    72TI74hNpeMA8ADzRee80Cn+TYr6AR4DUCdzW3WrpfstGC04dBLZDgQUwjDgwIc1
+    pri3/JLAvDXTgYGOXQIDAQABo0IwQDAOBgNVHQ8BAf8EBAMCAqQwDwYDVR0TAQH/
+    BAUwAwEB/zAdBgNVHQ4EFgQU7VTIryzexaZXO3qNNdHMhHFVTk4wDQYJKoZIhvcN
+    AQENBQADggIBABThJLbD+Sdpm065Jl0rmlNvwwwGGZ8D/gTpZUUxWpg7oia+lgJg
+    +5AdLttrhKYAoABuy0yu/bM2Zpc2mCSm1P68D791NUH3CB/njFvRbD3RDkawJ1Ku
+    6NYWh6TuJEh0mHxkOJnCAi5tMar8JGvQhOCZGNsPGA94hLrfBsJAcuzlGnzk91ud
+    86pAlt+7Ti5YTzXf+7/yRs90DvcMzgmnNWnahQJvRXzFXmOcdyT+spzAEB52ImJJ
+    ceo98GifyQ9fWTcyGkgUo68utmeyghoeUrpP39799gJM3JQx1HzTj+wyJCe6FXvL
+    oMFSGceCd/czGLkRxXrbbfLk6XegMQsHGq1OSyT0yLbi71d7ANY2l24zuR7/FFCe
+    PvjKjuxR3a3VjgdHbN+vpPphEFXqUut45EEJNYtudmIjwlzOH0cs2M3wXN1bfZKT
+    h6pN+4evLzHOV72AODFLXOofJEJkJycx3uNBlbjfnZFWpKSdJP3SeQceEXgeiySS
+    kVkoAjAOJdcEHZdgCNVHStYowe8HVSfSIc+GyXbyU8VuVwwzw/LWTCW7ngtx0Z24
+    ZDM20bdczeIw0ChQ10ubHOLwF/EQB+cqlRku226fY2+147pTIfvHKz6eLAYlMpIz
+    8tFMVWShaTJO7Cj5U0uCQ18l+E7Z+0HDRUkDs2FG4DdO34e7cSxrfe51
+    -----END CERTIFICATE-----

@@ -28,9 +28,14 @@ spec:
               tag: v5.38.0
             env:
               TZ: Europe/Berlin
+              # Extra trust directory for the Wazuh indexer CA. Go keeps
+              # loading the image's bundle file and adds every file here.
+              SSL_CERT_DIR: /etc/ssl/wazuh
             envFrom:
               - secretRef:
                   name: gatus-pushover
+              - secretRef:
+                  name: gatus-wazuh-liveness
             probes:
               liveness:
                 enabled: true
@@ -60,7 +65,8 @@ spec:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
               capabilities:
-                drop: ["ALL"]
+                drop:
+                  - "ALL"
         pod:
           securityContext:
             runAsNonRoot: true
@@ -92,6 +98,12 @@ spec:
         globalMounts:
           - path: /config/config.yaml
             subPath: config.yaml
+            readOnly: true
+      wazuh-ca:
+        type: configMap
+        name: gatus-wazuh-ca
+        globalMounts:
+          - path: /etc/ssl/wazuh
             readOnly: true
       data:
         type: emptyDir

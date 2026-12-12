@@ -126,7 +126,8 @@ spec:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": wazuh
             app: wazuh-dashboard
-        # Gatus health check.
+        # Gatus: TCP health check, and the alert-flow count (internal user
+        # siem-liveness: search on wazuh-alerts-*, FLS timestamp only).
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": monitoring
             app.kubernetes.io/name: gatus

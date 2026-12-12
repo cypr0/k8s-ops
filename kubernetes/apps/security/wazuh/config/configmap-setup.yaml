@@ -124,6 +124,13 @@ data:
         rolesmapping isms_collector -> user isms-collector
         internaluser isms-collector  password from 1Password (hashed by the indexer)
 
+        role        siem_liveness   search on wazuh-alerts-* with FLS timestamp only:
+                                    Gatus counts the alerts of the last minutes
+                                    and alarms over Pushover when there are none
+                                    (ISMS POAM-053)
+        rolesmapping siem_liveness  -> user siem-liveness
+        internaluser siem-liveness  password from 1Password
+
     The securityadmin push replaces internalusers and rolesmapping with the files,
     so the user and the mapping are (re)written here after it on every run; the
     role type is not pushed and persists. Standard library only. Never prints a
@@ -131,6 +138,7 @@ data:
 
     Environment: WAZUH_ADMIN_USER/WAZUH_ADMIN_PASSWORD (wazuh-wui),
     INDEXER_PASSWORD (indexer admin), ISMS_API_PASSWORD, ISMS_INDEXER_PASSWORD,
+    SIEM_LIVENESS_PASSWORD,
     ISMS_AGENT_NAMES (comma-separated agent names the indexer role may see),
     optional WAZUH_API (https://wazuh:55000), INDEXER (https://indexer:9200),
     INDEXER_CA (/certs/ca.crt, the CA of both the API and the indexer).
@@ -155,6 +163,10 @@ data:
     FLS = ["timestamp", "agent.name", "decoder.name", "decoder.parent", "rule.id", "rule.groups", "full_log"]
     # Vulnerability states: only what the per-severity aggregation reads (contract section 1c).
     FLS_VULNS = ["agent.name", "vulnerability.severity", "vulnerability.detected_at"]
+    # Alert-flow liveness (Gatus): counts alerts by timestamp, sees no other field and
+    # every source, so a silent analysisd shows even when one agent is quiet.
+    LIVENESS_USER = "siem-liveness"
+    LIVENESS_ROLE = "siem_liveness"
 
     # Both the API (certificate wazuh-manager-api) and the indexer present
     # certificates from the same CA, so both are verified against its ca.crt.
@@ -299,6 +311,17 @@ data:
         call(IDX, IDX_TLS, "PUT", f"{sec}/rolesmapping/{ROLE}", auth, {"users": [USER]})
         print(f"indexer: {USER} -> {ROLE} (search on wazuh-alerts-* and wazuh-states-vulnerabilities-*, "
               f"DLS {len(agents)} agents, FLS {len(FLS)}/{len(FLS_VULNS)} fields) ok")
+        call(IDX, IDX_TLS, "PUT", f"{sec}/roles/{LIVENESS_ROLE}", auth, {
+            "description": "Gatus alert-flow liveness: count of recent alerts, timestamp only",
+            "cluster_permissions": [],
+            "index_permissions": [{"index_patterns": ["wazuh-alerts-*"], "allowed_actions": ["search"],
+                                   "fls": ["timestamp"], "masked_fields": []}],
+            "tenant_permissions": []})
+        call(IDX, IDX_TLS, "PUT", f"{sec}/internalusers/{LIVENESS_USER}", auth, {
+            "password": os.environ["SIEM_LIVENESS_PASSWORD"], "backend_roles": [],
+            "description": "Gatus alert-flow liveness (monitoring/gatus), read only; written by the wazuh-setup Job"})
+        call(IDX, IDX_TLS, "PUT", f"{sec}/rolesmapping/{LIVENESS_ROLE}", auth, {"users": [LIVENESS_USER]})
+        print(f"indexer: {LIVENESS_USER} -> {LIVENESS_ROLE} (search on wazuh-alerts-*, FLS timestamp) ok")
 
     if __name__ == "__main__":
         converge_indexer()

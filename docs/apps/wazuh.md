@@ -206,6 +206,16 @@ This repo wires up the list part properly:
   the API log says `Some Wazuh daemons are not ready yet … (wazuh-analysisd->failed)`
   every five minutes, and agents keep re-enrolling (`Duplicate name … rejecting
   enrollment` in `ossec.log`).
+- **Alert flow is watched from outside.** The probe only sees processes. Gatus
+  ("Wazuh Alert Flow") counts the alerts of the last 15 minutes in the indexer
+  every 5 minutes and alarms over Pushover when there are none, so it also
+  catches a stuck Filebeat, a full indexer or silent agents. It runs as the
+  indexer user `siem-liveness`: role `siem_liveness`, search on `wazuh-alerts-*`,
+  FLS `timestamp` only, converged by the setup Job. Its password is the field
+  `siem_liveness_password` in the 1Password item `isms-collector`. Gatus trusts
+  the indexer CA through `SSL_CERT_DIR` (ConfigMap `gatus-wazuh-ca`, a pinned
+  copy). The longest gap between two alerts was 1 minute on 2026-12-10, so an
+  empty window means the chain is broken.
 - **Domain keys are stored twice** (with and without trailing dot): the image's
   Unbound decoder keeps the dot on AAAA queries but strips it on A queries, and
   CDB lookups are exact.
