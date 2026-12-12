@@ -5243,7 +5243,7 @@ data:
                 case "$$t" in /rpool/data*|/rpool/k8s-rwx*|/var/lib/vz*|/mnt/pve*|*/subvol-*|*/basevol-*) continue ;; esac
                 mounts+=("$$t")
               done < <(findmnt -rn -k -o TARGET,FSTYPE,OPTIONS)
-              [ $${#mounts[@]} -gt 0 ] || mounts=(/)
+              [ -n "$${mounts[*]}" ] || mounts=(/)
               for m in "$${mounts[@]}"; do
                 timeout 120 find "$$m" -xdev -type f -perm /6000 -print 2>/dev/null
               done | sort -u
@@ -7435,7 +7435,7 @@ data:
         g3_is_guest "$$t" && continue
         mounts+=("$$t")
       done < <(findmnt -rn -k -o TARGET,FSTYPE,OPTIONS 2>/dev/null)
-      [ $${#mounts[@]} -gt 0 ] || mounts=(/)
+      [ -n "$${mounts[*]}" ] || mounts=(/)
       g3_prune_expr "$${G3_GUEST[@]}"
       for m in "$${mounts[@]}"; do
         res=$$(g3_find "$$dl" "$$m" -xdev \( "$${G3_PR[@]}" \) -prune -o -type f -perm /6000 -print0 \
@@ -7522,7 +7522,7 @@ data:
       local mode=$$1 dl=$$((SECONDS + G3_BUDGET)) m res rc l mounts=() a=() b=() expr
       g3_guest_paths
       mapfile -t mounts < <(g3_cis_mounts)
-      [ $${#mounts[@]} -gt 0 ] || mounts=(/)
+      [ -n "$${mounts[*]}" ] || mounts=(/)
       g3_prune_expr '*/containers/storage/*' '*/containerd/*' '*/kubelet/*' '/sys/*' '/snap/*' '/boot/efi/*' "$${G3_GUEST[@]}"
       if [ "$$mode" = ww ]; then
         expr=( \( -type f -perm -0002 -printf 'A %p\0' \) , \( -type d -perm -0002 ! -perm -1000 -printf 'B %p\0' \) )
