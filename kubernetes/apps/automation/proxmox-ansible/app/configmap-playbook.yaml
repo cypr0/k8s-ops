@@ -198,6 +198,10 @@ data:
       vars:
         allowed_ip: "{{ allowed_ip }}"
         ftp_password: "{{ lookup('env', 'FTP_SCANNER_PASSWORD') }}"
+        # The PAM service vsftpd logs the scanner in through: the packaged one, or
+        # with CIS_WAVE5=on in the Job's environment the own service without
+        # pam_shells (see the FTP section below and cis_wave5.yml).
+        ftp_pam_service: "{{ 'vsftpd-isms' if lookup('env', 'CIS_WAVE5') == 'on' else 'vsftpd' }}"
         # Networks behind OPNsense that reach this host on vmbr1 and need a
         # return route via OPNsense's LAN address (see "Ensure return routes to
         # the VPN networks"): the scanner/office S2S network, the road-warrior
@@ -698,16 +702,41 @@ data:
             create_home: no
             state: present
 
-        # vsftpd's PAM stack uses pam_shells, which rejects login for any user
-        # whose shell isn't listed in /etc/shells - /usr/sbin/nologin isn't
-        # there by default. Adding it here only satisfies that check; the
-        # nologin binary itself still refuses any actual interactive session
-        # (e.g. via SSH), so this doesn't weaken anything.
+        # vsftpd's packaged PAM service (/etc/pam.d/vsftpd) ends in pam_shells,
+        # which rejects every account whose shell is not listed in /etc/shells,
+        # and the scanner's shell is /usr/sbin/nologin. Two ways through:
+        # - CIS_WAVE5 not on (the default so far): nologin is added to
+        #   /etc/shells. The nologin binary still refuses any interactive
+        #   session, but CIS 5.4.3.1 fails, and every account with nologin counts
+        #   as one with a valid shell, which fails 6.1.3.1 for service logs.
+        # - CIS_WAVE5=on: vsftpd uses the own service vsftpd-isms, the packaged
+        #   one without pam_shells, and cis_wave5.yml takes nologin out of
+        #   /etc/shells once an FTP login through it has worked.
+        # The service file is written out here, not derived from the packaged
+        # one, so a package update cannot bring pam_shells back unnoticed.
+        - name: vsftpd PAM service without pam_shells (CIS wave 5)
+          ansible.builtin.copy:
+            dest: /etc/pam.d/vsftpd-isms
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              # Managed by proxmox-ansible (CIS wave 5, hardening.yml). Do not edit.
+              # Debian 13's /etc/pam.d/vsftpd without its last line,
+              # "auth required pam_shells.so": the scanner's shell is nologin,
+              # and nologin is not listed in /etc/shells (CIS 5.4.3.1).
+              auth    required    pam_listfile.so item=user sense=deny file=/etc/ftpusers onerr=succeed
+              @include common-account
+              @include common-session
+              @include common-auth
+          when: ftp_pam_service == 'vsftpd-isms'
+
         - name: Allow nologin shell to pass vsftpd's pam_shells check
           ansible.builtin.lineinfile:
             path: /etc/shells
             line: /usr/sbin/nologin
             state: present
+          when: ftp_pam_service == 'vsftpd'
 
         - name: Set scanner FTP password
           ansible.builtin.shell: "echo 'scanner:{{ ftp_password }}' | chpasswd"
@@ -776,6 +805,11 @@ data:
               vsftpd_log_file=/var/log/vsftpd.log
 
               session_support=NO
+              {% if ftp_pam_service != 'vsftpd' %}
+
+              # PAM service without pam_shells (CIS wave 5, see hardening.yml).
+              pam_service_name={{ ftp_pam_service }}
+              {% endif %}
           notify: Restart vsftpd
 
         - name: Enable and start vsftpd
@@ -1092,6 +1126,9 @@ data:
     #      for banners and privileged binaries, /var/log and dot-file modes,
     #      sshd post-quantum KEX (ISMS policy isms_cis_debian13_pve). Staged:
     #      only with CIS_WAVE4=on in the Job's environment, see cis_wave4_mode
+    #   5  nologin out of /etc/shells (5.4.3.1); vsftpd moves to an own PAM
+    #      service without pam_shells. Staged: only with CIS_WAVE5=on, see
+    #      cis_wave5_mode
     #
     # Control numbers in comments are those of the Wazuh policy. The CIS numbers
     # in the ansible-debian-cis role differ in places (e.g. PermitRootLogin).
@@ -1101,7 +1138,7 @@ data:
       gather_facts: yes
 
       vars:
-        cis_waves: [1, 2, 3, 4]
+        cis_waves: [1, 2, 3, 4, 5]
 
         # Wave 4 is staged through the Job's environment, not through Git
         # alone (decided 2026-12-12): off = left out (the nightly CronJob until
@@ -1110,6 +1147,10 @@ data:
         # ANSIBLE_CHECK=1 and CIS_WAVE4=on. hardening.yml reads the same
         # variable for the sshd key exchange list.
         cis_wave4_mode: "{{ lookup('env', 'CIS_WAVE4') | default('off', true) }}"
+        # Wave 5 is staged the same way (CIS_WAVE5: off, on, remove).
+        # hardening.yml reads the same variable for vsftpd's PAM service and for
+        # nologin in /etc/shells.
+        cis_wave5_mode: "{{ lookup('env', 'CIS_WAVE5') | default('off', true) }}"
         cis_wave4_modules: [cramfs, freevxfs, hfs, hfsplus, jffs2, udf, firewire_core, usb_storage,
                             atm, can, rds, sctp, tipc]
         cis_wave4_sysctls:
@@ -1425,6 +1466,10 @@ data:
         - name: Wave 4 — kernel, network, shell, APT, journald, audit, file modes
           ansible.builtin.include_tasks: cis_wave4.yml
           when: 4 in cis_waves and cis_wave4_mode in ['on', 'remove']
+
+        - name: Wave 5 — nologin out of /etc/shells, own PAM service for vsftpd
+          ansible.builtin.include_tasks: cis_wave5.yml
+          when: 5 in cis_waves and cis_wave5_mode in ['on', 'remove']
 
         # Last of all: the baseline is taken after the other waves have written
         # their files.
@@ -3915,7 +3960,8 @@ data:
     #   dictionary and passwd refuses every new password of an ordinary user, strong
     #   ones included (measured). pam-auth-update turns the package's profile on by
     #   itself at install time, so the install is inside the guarded window.
-    # - The scanner account is checked through the PAM service vsftpd with its real
+    # - The scanner account is checked through the PAM service vsftpd (vsftpd-isms
+    #   with wave 5 on) with its real
     #   password, right password only: a wrong one would be a failed login and,
     #   with deny 5, would add up to a locked FTP account after a few nights.
     #
@@ -4145,8 +4191,10 @@ data:
           register: cis_pam_auth
           changed_when: false
           failed_when: false
+          # The service vsftpd really uses: with wave 5 on, the packaged one
+          # would refuse the scanner (pam_shells, nologin not in /etc/shells).
           loop:
-            - vsftpd
+            - "{{ 'vsftpd-isms' if cis_wave5_mode == 'on' else 'vsftpd' }}"
             - other
           when:
             - cis_pam_state == 'present'
@@ -5466,6 +5514,227 @@ data:
     - name: Wave 4 | SCA state after — failing checks
       ansible.builtin.debug:
         msg: "{{ cis_w4_after.stdout_lines }}"
+  cis_wave5.yml: |-
+    ---
+    # Wave 5: nologin out of /etc/shells (CIS 5.4.3.1). Decided by Leadership on
+    # 2026-12-12 as a wave of its own. Staged like wave 4: the nightly run leaves
+    # it out until the CronJob sets CIS_WAVE5=on (see cis.yml); CIS_WAVE5=remove
+    # puts everything back.
+    #
+    # Why nologin was listed: vsftpd's packaged PAM service ends in pam_shells,
+    # and the scanner account (shell /usr/sbin/nologin) logs in through it. With
+    # CIS_WAVE5=on, hardening.yml writes /etc/pam.d/vsftpd-isms (the packaged
+    # service without pam_shells), points vsftpd.conf at it and stops adding
+    # nologin to /etc/shells; its handler restarts vsftpd at the end of that
+    # play, before this file runs. This file checks that, logs the scanner in
+    # over FTP, takes nologin out of /etc/shells and logs in again. If the second
+    # login fails, nologin goes back in and the run stops.
+    #
+    # Wanted side effect: accounts with nologin no longer count as accounts with
+    # a valid shell, so their service logs under /var/log may keep their own
+    # owner (6.1.3.1 in isms_pve_sca.sh, 922 files failed on 2026-12-12).
+    #
+    # Measured in a Debian 13 container on 2026-12-13 with real FTP logins:
+    # nologin out of /etc/shells with the packaged service -> 530; with
+    # vsftpd-isms -> login and upload work; a wrong password, root and an
+    # account listed in /etc/ftpusers are still refused. A missing service file
+    # is NOT noticed by a login: PAM falls back to `other` (the common-* files),
+    # which lets the scanner in as well. So the file and the vsftpd.conf line are
+    # checked on their own.
+    #
+    # The FTP logins only log in and out (no upload: the directory is Paperless'
+    # consume share), with the right password only (pam_faillock counts failed
+    # logins, see cis_wave3_pam.yml), and only in the run that changes
+    # /etc/shells. They go to the LAN address vsftpd listens on.
+    #
+    # Dry run: the report runs; nothing is changed or logged in.
+    #
+    # Every dollar sign is doubled: Flux substitutes them in the ConfigMap.
+    - name: Wave 5 | the mode must be one we know
+      ansible.builtin.assert:
+        that: cis_wave5_mode in ['on', 'remove']
+        quiet: true
+
+    # ── Remove (CIS_WAVE5=remove) ─────────────────────────────────────────────
+    # hardening.yml has already put nologin back into /etc/shells and vsftpd.conf
+    # back on the packaged service (it does both whenever CIS_WAVE5 is not on)
+    # and restarted vsftpd. Only the service file is left.
+    - name: Wave 5 | Remove
+      when: cis_wave5_mode == 'remove'
+      block:
+        - name: Wave 5 | Does vsftpd.conf still name the own service
+          ansible.builtin.command: grep -qx 'pam_service_name=vsftpd-isms' /etc/vsftpd.conf
+          register: cis_w5_conf_ref
+          changed_when: false
+          failed_when: cis_w5_conf_ref.rc > 1
+          check_mode: false
+
+        - name: Wave 5 | Delete the own PAM service
+          ansible.builtin.file:
+            path: /etc/pam.d/vsftpd-isms
+            state: absent
+          when: cis_w5_conf_ref.rc == 1
+
+        - name: Wave 5 | Left in place
+          ansible.builtin.debug:
+            msg: >-
+              /etc/pam.d/vsftpd-isms stays: vsftpd.conf still names it (in a dry
+              run hardening.yml has not rewritten vsftpd.conf; a real run deletes it).
+          when: cis_w5_conf_ref.rc == 0
+
+    # ── Apply (CIS_WAVE5=on) ──────────────────────────────────────────────────
+    - name: Wave 5 | Apply
+      when: cis_wave5_mode == 'on'
+      vars:
+        cis_w5_ftp_ip: "{{ ansible_facts.all_ipv4_addresses | select('match', '^192\\.168\\.10\\.') | list | first }}"
+        # What it prints holds no password: ftplib's errors are the server's
+        # replies ("530 Login incorrect.") or socket errors.
+        cis_w5_ftp_login_py: |
+          import ftplib, sys
+          pw = sys.stdin.read().rstrip("\n")
+          try:
+              f = ftplib.FTP(sys.argv[1], timeout=20)
+              f.login("scanner", pw)
+              f.pwd()
+              f.quit()
+          except Exception as e:
+              print("ftp-login-failed: %s %s" % (type(e).__name__, e))
+              sys.exit(7)
+          print("ftp-login-ok")
+      block:
+        # ── report (read only, also in dry runs)
+        - name: Wave 5 | Report
+          ansible.builtin.shell:
+            cmd: |
+              echo "pam_shells in: $$(grep -lE '^[^#]*pam_shells' /etc/pam.d/* 2>/dev/null | tr '\n' ' ')"
+              echo "nologin lines in /etc/shells: $$(grep -cE '^[^#]*/nologin' /etc/shells) uncommented, $$(grep -c nologin /etc/shells) in all (5.4.3.1 counts every line)"
+              echo "vsftpd.conf: $$(grep -E '^pam_service_name=' /etc/vsftpd.conf || echo 'no pam_service_name (packaged service vsftpd)')"
+              echo "6.1.3.1: $$(/usr/local/lib/isms/pve-sca 6.1.3.1 2>&1 | cut -c1-300)"
+              exit 0
+            executable: /bin/bash
+          register: cis_w5_report
+          changed_when: false
+          check_mode: false
+
+        - name: Wave 5 | Report — result
+          ansible.builtin.debug:
+            msg: "{{ cis_w5_report.stdout_lines }}"
+
+        - name: Wave 5 | Is nologin still listed
+          ansible.builtin.command: grep -qE '^[^#]*/nologin' /etc/shells
+          register: cis_w5_listed
+          changed_when: false
+          failed_when: cis_w5_listed.rc > 1
+          check_mode: false
+
+        # ── what hardening.yml wrote must be in place, and vsftpd must run on it
+        - name: Wave 5 | The own PAM service exists, vsftpd.conf names it, vsftpd runs on it
+          ansible.builtin.shell:
+            cmd: |
+              test -f /etc/pam.d/vsftpd-isms || { echo "/etc/pam.d/vsftpd-isms missing"; exit 1; }
+              ! grep -qE '^[^#]*pam_shells' /etc/pam.d/vsftpd-isms || { echo "vsftpd-isms has pam_shells"; exit 1; }
+              grep -qx 'pam_service_name=vsftpd-isms' /etc/vsftpd.conf || { echo "vsftpd.conf does not name vsftpd-isms"; exit 1; }
+              systemctl is-active --quiet vsftpd || { echo "vsftpd not active"; exit 1; }
+              started=$$(date -d "$$(systemctl show -p ActiveEnterTimestamp --value vsftpd)" +%s)
+              [ "$$(stat -c %Y /etc/vsftpd.conf)" -le "$$started" ] || { echo "vsftpd started before vsftpd.conf was written"; exit 1; }
+              echo ok
+            executable: /bin/bash
+          changed_when: false
+          when: not ansible_check_mode
+
+        - name: Wave 5 | The FTP password is needed for the login check
+          ansible.builtin.assert:
+            that: cis_pam_ftp_password | length > 0
+            fail_msg: FTP_SCANNER_PASSWORD is empty; without a login check nologin stays in /etc/shells.
+            quiet: true
+          when:
+            - not ansible_check_mode
+            - cis_w5_listed.rc == 0
+
+        # ── login, change, login again
+        - name: Wave 5 | FTP login of the scanner, before
+          ansible.builtin.command:
+            argv: [python3, -I, -c, "{{ cis_w5_ftp_login_py }}", "{{ cis_w5_ftp_ip }}"]
+            stdin: "{{ cis_pam_ftp_password }}"
+          no_log: true
+          register: cis_w5_login1
+          changed_when: false
+          failed_when: false
+          when:
+            - not ansible_check_mode
+            - cis_w5_listed.rc == 0
+
+        - name: Wave 5 | FTP login of the scanner, before — result
+          ansible.builtin.assert:
+            that: cis_w5_login1.rc == 0
+            fail_msg: "{{ cis_w5_login1.stdout | default('no output') }}. Nothing changed."
+            success_msg: "{{ cis_w5_login1.stdout }}"
+          when:
+            - not ansible_check_mode
+            - cis_w5_listed.rc == 0
+
+        - name: Wave 5 | Change /etc/shells, check the login
+          block:
+            - name: Wave 5 | nologin out of /etc/shells (5.4.3.1)
+              ansible.builtin.lineinfile:
+                path: /etc/shells
+                regexp: '^[^#]*/nologin'
+                state: absent
+              register: cis_w5_shells
+
+            - name: Wave 5 | FTP login of the scanner, after
+              ansible.builtin.command:
+                argv: [python3, -I, -c, "{{ cis_w5_ftp_login_py }}", "{{ cis_w5_ftp_ip }}"]
+                stdin: "{{ cis_pam_ftp_password }}"
+              no_log: true
+              register: cis_w5_login2
+              changed_when: false
+              failed_when: false
+              when:
+                - not ansible_check_mode
+                - cis_w5_shells is changed
+
+            - name: Wave 5 | FTP login of the scanner, after — result
+              ansible.builtin.assert:
+                that: cis_w5_login2.rc == 0
+                fail_msg: "{{ cis_w5_login2.stdout | default('no output') }}"
+                success_msg: "{{ cis_w5_login2.stdout }}"
+              when:
+                - not ansible_check_mode
+                - cis_w5_shells is changed
+          rescue:
+            - name: Wave 5 | Put nologin back
+              ansible.builtin.lineinfile:
+                path: /etc/shells
+                line: /usr/sbin/nologin
+                state: present
+              when: cis_w5_shells is changed
+
+            - name: Wave 5 | Stop here
+              ansible.builtin.fail:
+                msg: >-
+                  The scanner's FTP login failed once nologin was out of
+                  /etc/shells (see the result above). nologin is back in
+                  /etc/shells; vsftpd stays on vsftpd-isms, which works with it
+                  listed as well. CIS_WAVE5=remove puts vsftpd back on its
+                  packaged service.
+
+        - name: Wave 5 | 6.1.3.1 after
+          ansible.builtin.shell:
+            cmd: /usr/local/lib/isms/pve-sca 6.1.3.1 2>&1 | cut -c1-300; exit 0
+            executable: /bin/bash
+          register: cis_w5_6131
+          changed_when: false
+          when:
+            - not ansible_check_mode
+            - cis_w5_shells is changed
+
+        - name: Wave 5 | 6.1.3.1 after — result
+          ansible.builtin.debug:
+            msg: "{{ cis_w5_6131.stdout }}"
+          when:
+            - not ansible_check_mode
+            - cis_w5_shells is changed
   cis_rpc_lockdown.yml: |-
     ---
     # RPC/NFS and SPICE proxy ports reachable from the internal networks only,
