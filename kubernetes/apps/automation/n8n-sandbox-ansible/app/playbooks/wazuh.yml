@@ -1,0 +1,129 @@
+---
+# Wazuh agent on the n8n sandbox VM, reporting to the in-cluster manager
+# (kubernetes/apps/security/wazuh/). Same pattern as the PVE host
+# (proxmox-ansible hardening.yml): pinned version held at the manager's,
+# enrollment password from a file (never on a command line), agent name
+# pinned so a self-enrollment cannot rename it.
+# Network: OPNsense rule 520 (Sandbox_Host → Wazuh_Manager:1514,1515) and the
+# ufw outbound list in cis_vars.yml.
+- name: Wazuh agent on the n8n sandbox VM
+  hosts: n8n_sandbox
+  become: true
+  gather_facts: false
+  vars:
+    wazuh_manager: "192.168.10.111"
+    wazuh_agent_version: "4.14.8-1"
+    wazuh_agent_name: "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_AGENT_NAME') | default('n8n-sandbox', true) }}"
+    wazuh_authd_pass: "{{ lookup('ansible.builtin.env', 'WAZUH_AUTHD_PASS') }}"
+
+  tasks:
+    - name: Enrollment password is present
+      ansible.builtin.assert:
+        that: wazuh_authd_pass | length > 0
+        fail_msg: WAZUH_AUTHD_PASS is not set in the environment.
+        quiet: true
+
+    # apt reads ASCII-armored keys directly when the file ends in .asc, so no
+    # gpg (not in the minimal cloud image) is needed to dearmor it.
+    - name: Fetch the Wazuh signing key
+      ansible.builtin.get_url:
+        url: https://packages.wazuh.com/key/GPG-KEY-WAZUH
+        dest: /usr/share/keyrings/wazuh.asc
+        mode: "0644"
+
+    # Wazuh publishes only dists/stable (no codename suites). A plain deb822
+    # file: apt_repository wants gpg/apt-key, deb822_repository python3-debian,
+    # and neither is in the minimal image.
+    - name: Wazuh apt repository
+      ansible.builtin.copy:
+        dest: /etc/apt/sources.list.d/wazuh.sources
+        content: |
+          Types: deb
+          URIs: https://packages.wazuh.com/4.x/apt/
+          Suites: stable
+          Components: main
+          Signed-By: /usr/share/keyrings/wazuh.asc
+        owner: root
+        group: root
+        mode: "0644"
+      register: wazuh_repo
+
+    - name: Refresh the apt cache for the Wazuh repository
+      ansible.builtin.apt:
+        update_cache: true
+      when: wazuh_repo is changed
+
+    - name: Install the Wazuh agent
+      ansible.builtin.apt:
+        name: "wazuh-agent={{ wazuh_agent_version }}"
+        state: present
+      notify: Restart wazuh-agent
+
+    - name: Hold the agent at the manager's version
+      ansible.builtin.dpkg_selections:
+        name: wazuh-agent
+        selection: hold
+
+    - name: Point the agent at the manager
+      ansible.builtin.replace:
+        path: /var/ossec/etc/ossec.conf
+        regexp: '<address>[^<]*</address>'
+        replace: "<address>{{ wazuh_manager }}</address>"
+      notify: Restart wazuh-agent
+
+    - name: Enrollment password
+      ansible.builtin.copy:
+        content: "{{ wazuh_authd_pass }}"
+        dest: /var/ossec/etc/authd.pass
+        owner: root
+        group: wazuh
+        mode: "0640"
+      no_log: true
+      notify: Restart wazuh-agent
+
+    - name: Pin the name the agent enrolls under
+      ansible.builtin.blockinfile:
+        path: /var/ossec/etc/ossec.conf
+        marker: "    <!-- {mark} k8s-ops enrollment -->"
+        insertbefore: '</client>'
+        block: |2
+              <enrollment>
+                <enabled>yes</enabled>
+                <agent_name>{{ wazuh_agent_name }}</agent_name>
+              </enrollment>
+      notify: Restart wazuh-agent
+
+    - name: Read the name the agent is registered under
+      ansible.builtin.slurp:
+        src: /var/ossec/etc/client.keys
+      register: wazuh_client_keys
+      failed_when: false
+
+    - name: Register the agent (only when the name on record differs)
+      when: >-
+        ((wazuh_client_keys.content | default('') | b64decode).split() + ['', ''])[1]
+        != wazuh_agent_name
+      block:
+        - name: Stop the agent before keying it
+          ansible.builtin.service:
+            name: wazuh-agent
+            state: stopped
+        - name: Register with the manager
+          ansible.builtin.command: /var/ossec/bin/agent-auth -m {{ wazuh_manager }} -A {{ wazuh_agent_name }}
+          changed_when: true
+        - name: Start the agent with its key
+          ansible.builtin.service:
+            name: wazuh-agent
+            state: started
+
+    - name: Enable and start the Wazuh agent
+      ansible.builtin.service:
+        name: wazuh-agent
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Restart wazuh-agent
+      ansible.builtin.service:
+        name: wazuh-agent
+        state: restarted

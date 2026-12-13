@@ -1,0 +1,159 @@
+---
+# Base preparation of the n8n sandbox VM (VM 300, Debian 13 genericcloud),
+# before the CIS role runs:
+# - packages the later plays rely on (guest agent, LVM),
+# - the separate filesystems CIS 1.1.2.x asks for, on the second disk.
+#
+# The LVM migration runs exactly once: it only acts while /var is not yet
+# its own mount point. It copies the live /var and /home onto the new
+# logical volumes, writes /etc/fstab and reboots. The old copies stay
+# hidden under the mount points on the root filesystem (a few hundred MB).
+- name: Prepare the n8n sandbox VM
+  hosts: n8n_sandbox
+  become: true
+  gather_facts: true
+  vars:
+    sandbox_data_disk: /dev/disk/by-id/scsi-0QEMU_QEMU_HARDDISK_drive-scsi1
+    sandbox_vg: vg_sys
+    # Order matters: parents before children (mounted in this order).
+    sandbox_lvs:
+      - {name: var, size: 10g, path: /var, opts: "defaults,nodev,nosuid", mode: "0755"}
+      - {name: var_tmp, size: 4g, path: /var/tmp, opts: "defaults,nodev,nosuid,noexec", mode: "1777"}
+      - {name: var_log, size: 6g, path: /var/log, opts: "defaults,nodev,nosuid,noexec", mode: "0755"}
+      - {name: var_log_audit, size: 4g, path: /var/log/audit, opts: "defaults,nodev,nosuid,noexec", mode: "0750"}
+      # Image layers contain setuid binaries and device nodes, so no
+      # nodev/nosuid here (CIS Docker 1.1.1 only asks for a separate fs).
+      - {name: docker, size: 30g, path: /var/lib/docker, opts: "defaults", mode: "0710"}
+      - {name: home, size: 2g, path: /home, opts: "defaults,nodev,nosuid", mode: "0755"}
+      - {name: tmp, size: 4g, path: /tmp, opts: "defaults,nodev,nosuid,noexec", mode: "1777"}
+    sandbox_stage: /mnt/sandbox-stage
+
+  tasks:
+    - name: Install base packages
+      ansible.builtin.apt:
+        name:
+          - qemu-guest-agent
+          - lvm2
+          - rsync
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    # CIS 5.4.2.4 wants a root password (the role refuses to run without
+    # one). It is only a break-glass login on the PVE serial console: sshd
+    # does not allow root. Hash from 1Password field N8N_SANDBOX_ROOT_PW_HASH.
+    - name: Root password (break-glass, console only)
+      ansible.builtin.user:
+        name: root
+        password: "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_ROOT_PW_HASH') }}"
+        update_password: always
+      when: lookup('ansible.builtin.env', 'N8N_SANDBOX_ROOT_PW_HASH') | length > 0
+      no_log: true
+
+    - name: Start the QEMU guest agent
+      ansible.builtin.systemd_service:
+        name: qemu-guest-agent
+        state: started
+        enabled: true
+
+    - name: Check whether /var is already its own filesystem
+      ansible.builtin.command: findmnt --noheadings --target /var --output TARGET
+      register: var_target
+      changed_when: false
+
+    - name: Migrate to separate filesystems
+      when: var_target.stdout | trim != "/var"
+      block:
+        - name: Make sure the data disk is empty or ours
+          ansible.builtin.command: "lsblk --noheadings --output FSTYPE {{ sandbox_data_disk }}"
+          register: disk_fs
+          changed_when: false
+          failed_when: (disk_fs.stdout | trim) not in ["", "LVM2_member"]
+
+        - name: Volume group
+          community.general.lvg:
+            vg: "{{ sandbox_vg }}"
+            pvs: "{{ sandbox_data_disk }}"
+
+        - name: Logical volumes
+          community.general.lvol:
+            vg: "{{ sandbox_vg }}"
+            lv: "{{ item.name }}"
+            size: "{{ item.size }}"
+            shrink: false
+          loop: "{{ sandbox_lvs }}"
+
+        - name: Filesystems
+          community.general.filesystem:
+            dev: "/dev/{{ sandbox_vg }}/{{ item.name }}"
+            fstype: ext4
+          loop: "{{ sandbox_lvs }}"
+
+        - name: Stage mount points (parents first)
+          ansible.posix.mount:
+            path: "{{ sandbox_stage }}{{ item.path }}"
+            src: "/dev/{{ sandbox_vg }}/{{ item.name }}"
+            fstype: ext4
+            state: ephemeral
+          loop: "{{ sandbox_lvs }}"
+
+        - name: Copy /var and /home onto the new volumes
+          ansible.builtin.command: >-
+            rsync -aHAX --numeric-ids --one-file-system
+            {{ item }}/ {{ sandbox_stage }}{{ item }}/
+          loop:
+            - /var
+            - /home
+          changed_when: true
+
+        - name: Root permissions of the new mount points
+          ansible.builtin.file:
+            path: "{{ sandbox_stage }}{{ item.path }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "{{ item.mode }}"
+          loop: "{{ sandbox_lvs }}"
+
+        - name: Unmount the staging tree (children first)
+          ansible.posix.mount:
+            path: "{{ sandbox_stage }}{{ item.path }}"
+            state: unmounted
+          loop: "{{ sandbox_lvs | reverse }}"
+
+        - name: Mount points exist on the root filesystem
+          ansible.builtin.file:
+            path: "{{ item.path }}"
+            state: directory
+          loop: "{{ sandbox_lvs }}"
+
+        - name: fstab entries
+          ansible.posix.mount:
+            path: "{{ item.path }}"
+            src: "/dev/mapper/{{ sandbox_vg }}-{{ item.name }}"
+            fstype: ext4
+            opts: "{{ item.opts }}"
+            dump: "0"
+            passno: "2"
+            state: present
+          loop: "{{ sandbox_lvs }}"
+
+        - name: Reboot onto the new layout
+          ansible.builtin.reboot:
+            reboot_timeout: 600
+
+    - name: Read the resulting mounts
+      ansible.builtin.command: findmnt --noheadings --output TARGET,SOURCE,OPTIONS --target {{ item.path }}
+      loop: "{{ sandbox_lvs }}"
+      register: mounts
+      changed_when: false
+
+    - name: Every CIS path is its own filesystem with the wanted options
+      ansible.builtin.assert:
+        that:
+          - (item.stdout.split()[0]) == item.item.path
+          - item.item.opts.split(',') | reject('equalto', 'defaults') | difference(item.stdout.split()[2].split(',')) | length == 0
+        quiet: true
+      loop: "{{ mounts.results }}"
+      loop_control:
+        label: "{{ item.item.path }}"
