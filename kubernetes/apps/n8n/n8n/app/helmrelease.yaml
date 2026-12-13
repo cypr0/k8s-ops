@@ -66,6 +66,9 @@ spec:
               N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
               N8N_PERSONALIZATION_ENABLED: "false"
               N8N_METRICS: "true"
+              # No opt-in to n8n using workflow data for model training
+              # (unset means opted in on non-Enterprise plans).
+              N8N_AI_ALLOW_MODEL_TRAINING: "false"
             envFrom:
               # N8N_ENCRYPTION_KEY, DB_POSTGRESDB_PASSWORD
               - secretRef:
@@ -73,6 +76,12 @@ spec:
               # N8N_RUNNERS_AUTH_TOKEN
               - secretRef:
                   name: n8n-runners-secret
+              # OPENROUTER_API_KEY, CREDENTIALS_OVERWRITE_DATA
+              # (externalsecret-openrouter.yaml); optional until the field
+              # exists in 1Password.
+              - secretRef:
+                  name: n8n-openrouter-secret
+                  optional: true
             probes:
               # Up to 10 minutes for the first start's migrations.
               startup:

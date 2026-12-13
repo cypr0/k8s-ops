@@ -16,6 +16,7 @@ Workflow automation (Community edition), added 2026-12-13 to take over the Paper
 | --- | --- |
 | `kubernetes/apps/n8n/n8n/app/helmrelease.yaml` | One pod: `app` (n8n) + `runners` (external task runner for the Code node) |
 | `kubernetes/apps/n8n/n8n/app/externalsecret.yaml` | `n8n-secret` (encryption key, DB password from 1Password) and `n8n-runners-secret` (generated runner token) |
+| `kubernetes/apps/n8n/n8n/app/externalsecret-openrouter.yaml` | `n8n-openrouter-secret`: OpenRouter key as `CREDENTIALS_OVERWRITE_DATA` and `OPENROUTER_API_KEY` (mounted `optional: true`) |
 | `kubernetes/apps/n8n/n8n/app/httproute.yaml` | `n8n.${SECRET_DOMAIN}` → :5678 on `envoy-internal` |
 | `kubernetes/apps/n8n/n8n/app/ciliumnetworkpolicy.yaml` | Ingress from Envoy, Prometheus, Gatus, kubelet; egress DNS, Postgres, world 80/443 |
 | `kubernetes/apps/database/cloudnative-pg/databases/{database,externalsecret}-n8n.yaml` | Database and role password |
@@ -26,6 +27,7 @@ Workflow automation (Community edition), added 2026-12-13 to take over the Paper
 | `N8N_ENCRYPTION_KEY` | 1Password `n8n` | Encrypts every stored credential. If it is lost, all credentials in n8n must be re-entered; 1Password is its backup. |
 | `DB_POSTGRESDB_PASSWORD` | 1Password `n8n` / `N8N_POSTGRESQL_PASSWORD` | Same field as the CNPG role secret `n8n-db-role` in `database` |
 | `N8N_RUNNERS_AUTH_TOKEN` | ExternalSecrets `Password` generator (`refreshPolicy: CreatedOnce`) | Internal only; a lost Secret is simply regenerated |
+| `OPENROUTER_API_KEY` | 1Password `n8n` / `OPENROUTER_API_KEY` | A key of its own (not Hermes'), so limit, cost and revocation are separate. Becomes `CREDENTIALS_OVERWRITE_DATA` = `{"openRouterApi":{"apiKey":…}}`: every credential of type *OpenRouter* gets the key at runtime, the field stays empty in the UI and the key never lands in n8n's database. Rotate in 1Password; the pod picks it up on its next restart. |
 
 ## Routing & access
 - LAN/VPN only. No public DNS record, no Cloudflare Tunnel path.
@@ -39,6 +41,8 @@ None. Workflows, credentials, executions and binary data (`N8N_DEFAULT_BINARY_DA
 - **Task runners run external.** Internal mode is deprecated since n8n 3.0 and runs Code-node code with access to n8n's credentials. The `runners` sidecar connects to the broker on `127.0.0.1:5679` inside the pod. Its image version must match n8n's, which is why Renovate groups the two.
 - **First start runs all DB migrations.** The startup probe allows 10 minutes, the HelmRelease timeout is 15 minutes and the Kustomization timeout 20 minutes, so the cluster-wide `RemediateOnFailure` does not roll back mid-migration.
 - **n8n 3.0 defaults** that matter here: Code node and expressions can't read env vars (`N8N_BLOCK_ENV_ACCESS_IN_NODE=true`), Execute Command / Local File Trigger nodes are disabled, Python Code nodes need the external runner (present).
+
+- **Privacy defaults.** `N8N_AI_ALLOW_MODEL_TRAINING=false` (unset means opted in on non-Enterprise plans) and `N8N_DIAGNOSTICS_ENABLED=false`. OpenRouter's own data policy (no training, ZDR) is set per account at openrouter.ai, not by n8n: the OpenRouter node sends no `provider` routing options.
 
 ## Common operations
 - First login: open `https://n8n.${SECRET_DOMAIN}`, create the owner account, then enable MFA under *Settings → Personal*.
