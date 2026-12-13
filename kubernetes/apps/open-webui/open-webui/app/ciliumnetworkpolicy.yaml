@@ -116,21 +116,6 @@ spec:
               protocol: TCP
             - port: "443"
               protocol: TCP
-    # hermes-agent's webhook platform, used by the hermes_agent Tool
-    # (./tools/) to hand a task to that agent. Fire-and-forget: the answer
-    # comes back over Telegram, not over this connection.
-    - toEndpoints:
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": hermes-agent
-            app.kubernetes.io/name: hermes-agent
-      toPorts:
-        - ports:
-            - port: "8644"
-              protocol: TCP
-            # hermes-agent's OpenAI-compatible API server: the Hermes agents
-            # as models (connections in workspace/workspace.yaml).
-            - port: "8642"
-              protocol: TCP
     # Open Terminal multi-user shell sandbox (same namespace); the backend
     # proxies user terminal requests to it on :8000
     - toEndpoints:

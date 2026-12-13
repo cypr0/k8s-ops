@@ -1,0 +1,64 @@
+---
+# Bootstrap config.yaml for hermes-agent, copied into HERMES_HOME by the
+# bootstrap-config init container on every pod start (always overwritten:
+# this file is the source of truth, not whatever the agent wrote back).
+#
+# Vanilla since 2026-12-13: no profiles, no Kanban, no cron jobs, no MCP
+# servers, no webhook/API server/desktop backend. What is left on top of
+# upstream defaults is only the model choice and the privacy settings.
+#
+# Schema version of hermes v0.23.3. Declared so the gateway does not treat
+# this seeded file as "unversioned" on every boot.
+_config_version: 54
+model:
+  # EU / zero-data-retention endpoint on OpenRouter (mistral-medium-3.1 was
+  # retired 2026-11-22).
+  default: mistralai/mistral-large-4-0
+  provider: auto
+  base_url: https://openrouter.ai/api/v1
+# Tried in order when the primary model fails with a rate-limit, overload or
+# connection error. Different vendors on purpose: a Mistral-side incident
+# would hit another Mistral model too.
+fallback_providers:
+  - provider: openrouter
+    model: anthropic/claude-haiku-5.5
+  - provider: openrouter
+    model: mistralai/mistral-small-2603
+# OpenRouter only routes to upstream hosts that don't store or train on
+# prompts. Applies to main turns -- NOT to auxiliary calls (upstream design),
+# which is why the auxiliary tasks below repeat it in extra_body.
+provider_routing:
+  data_collection: deny
+# Side tasks (vision, page summaries, context compression, titles, ...).
+# `provider_routing` has no zdr key, but extra_body is sent verbatim.
+auxiliary:
+  openrouter_model: anthropic/claude-haiku-5.5
+  vision:
+    provider: openrouter
+    model: anthropic/claude-haiku-5.5
+    extra_body: &zeroRetention
+      provider:
+        data_collection: deny
+        zdr: true
+  web_extract:
+    provider: openrouter
+    model: anthropic/claude-haiku-5.5
+    extra_body: *zeroRetention
+  compression:
+    provider: openrouter
+    model: anthropic/claude-haiku-5.5
+    extra_body: *zeroRetention
+  title_generation:
+    provider: openrouter
+    model: anthropic/claude-haiku-5.5
+    extra_body: *zeroRetention
+browser:
+  # Keeps the browser tool out of cluster-internal services.
+  allow_private_urls: false
+security:
+  redact_secrets: true
+# Self-hosted Firecrawl (../../../firecrawl/) as the web search/scrape
+# backend; FIRECRAWL_API_URL is set in deployment.yaml. No API key: it runs
+# with USE_DB_AUTHENTICATION=false, gated by its network policy.
+web:
+  backend: firecrawl

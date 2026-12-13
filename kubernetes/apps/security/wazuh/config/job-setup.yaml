@@ -37,7 +37,8 @@ spec:
         # 5: isms-access step (ISMS collector user on API and indexer).
         # 6: isms-access verifies the API's new CA-issued certificate.
         # 7: isms-access also converges the Gatus liveness user (siem-liveness).
-        setup-version: "7"
+        # 8: hermes-soc removed (wazuh-mcp decommissioned 2026-12-13).
+        setup-version: "8"
       labels:
         # Lets the manager's CiliumNetworkPolicy admit this Job on 55000
         # without opening the port to every Job in the namespace.

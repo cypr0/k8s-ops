@@ -175,10 +175,6 @@ spec:
               # ./tools/mailu_full.py) -- externalsecret-mailu-credentials.yaml.
               - secretRef:
                   name: open-webui-mailu-secret
-              # HERMES_WEBHOOK_SECRET for the hermes_agent Tool (see
-              # ./tools/hermes_agent.py) -- externalsecret-hermes-token.yaml.
-              - secretRef:
-                  name: open-webui-hermes-secret
               # IMMICH_API_KEY for the immich_photos Tool (see
               # ./tools/immich_photos.py) -- externalsecret-immich-token.yaml.
               #

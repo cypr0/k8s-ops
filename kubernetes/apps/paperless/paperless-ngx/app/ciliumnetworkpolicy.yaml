@@ -70,16 +70,6 @@ spec:
         - ports:
             - port: "80"
               protocol: TCP
-    # paperless-mcp: standalone MCP server exposing this API to hermes-agent
-    # (kubernetes/apps/hermes-agent/paperless-mcp/)
-    - fromEndpoints:
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": hermes-agent
-            app.kubernetes.io/name: paperless-mcp
-      toPorts:
-        - ports:
-            - port: "80"
-              protocol: TCP
   egress:
     # DNS resolution (matchPattern required so Cilium learns resolved IPs
     # for the toFQDNs rule below - see velero/opensearch policies for same pattern)
@@ -173,18 +163,6 @@ spec:
       toPorts:
         - ports:
             - port: "443"
-              protocol: TCP
-    # hermes-agent's webhook platform: the Workflow "Webhook" action
-    # (Trigger: Document Added) notifies the agent about newly-consumed
-    # documents so it can extract structured data -- see
-    # kubernetes/apps/hermes-agent/hermes-agent/.
-    - toEndpoints:
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": hermes-agent
-            app.kubernetes.io/name: hermes-agent
-      toPorts:
-        - ports:
-            - port: "8644"
               protocol: TCP
 ---
 # tika: document text extraction service
