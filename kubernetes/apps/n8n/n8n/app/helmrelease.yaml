@@ -31,7 +31,7 @@ spec:
               # n8nio/runners (below) must stay on the same version;
               # Renovate groups the two (.renovaterc.json5).
               repository: docker.io/n8nio/n8n
-              tag: 3.5.6
+              tag: 3.6.2
             env:
               TZ: &tz Europe/Berlin
               GENERIC_TIMEZONE: *tz
@@ -122,7 +122,7 @@ spec:
           runners:
             image:
               repository: docker.io/n8nio/runners
-              tag: 3.5.6
+              tag: 3.6.2
             env:
               TZ: *tz
               N8N_RUNNERS_TASK_BROKER_URI: http://127.0.0.1:5679
