@@ -43,12 +43,45 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       initContainers:
+        # Hands a freshly provisioned (or restored) volume to uid 10000 once.
+        # csi-driver-nfs creates the directory as root:root 0755, and the
+        # image's own chown to `hermes` only runs in the main container --
+        # which never starts, because bootstrap-config (uid 10000) can neither
+        # chmod nor write into a root-owned directory (seen 2026-12-13 on the
+        # new hermes-agent-home claim). No-op once the owner is right. Root
+        # with only CAP_CHOWN: the NFS export does not squash root.
+        - name: fix-home-owner
+          image: &image nousresearch/hermes-agent:v0.23.3
+          command:
+            - /bin/sh
+            - -ec
+          args:
+            - |
+              if [ "$(stat -c %u /opt/data)" != "10000" ]; then
+                chown 10000:1000 /opt/data
+              fi
+          volumeMounts:
+            - name: data
+              mountPath: /opt/data
+          securityContext:
+            runAsNonRoot: false
+            runAsUser: 0
+            runAsGroup: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - "ALL"
+              add:
+                - CHOWN
+            seccompProfile:
+              type: RuntimeDefault
         # Seeds HERMES_HOME/config.yaml from the ConfigMap on every start.
         # Runs as uid 10000 = the image's `hermes` user: the image chowns
         # /opt/data to it on boot and hermes keeps the directory at 0700, so
         # any other uid fails with "Permission denied" (incident 2026-11-16).
         - name: bootstrap-config
-          image: &image nousresearch/hermes-agent:v0.23.3
+          image: *image
           command:
             - /bin/sh
             - -ec
