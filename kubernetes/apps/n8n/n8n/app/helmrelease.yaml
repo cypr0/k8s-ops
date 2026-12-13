@@ -66,6 +66,24 @@ spec:
               N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
               N8N_PERSONALIZATION_ENABLED: "false"
               N8N_METRICS: "true"
+              # No opt-in to n8n using workflow data for model training
+              # (unset means opted in on non-Enterprise plans).
+              N8N_AI_ALLOW_MODEL_TRAINING: "false"
+              # n8n Assistant (Instance AI). Models via the built-in
+              # OpenRouter provider with OPENROUTER_API_KEY (n8n-openrouter-
+              # secret); an admin can override both in Settings > Assistant.
+              N8N_INSTANCE_AI_MODEL: openrouter/anthropic/claude-sonnet-5.5
+              N8N_INSTANCE_AI_UTILITY_MODEL: openrouter/anthropic/claude-haiku-5.5
+              # Workflow building needs a sandbox. It runs on the sandbox VM
+              # (VM 300, docs/apps/n8n-sandbox.md): a privileged DinD runner
+              # cannot run on Talos. TLS via the VM's own CA (n8n-sandbox-ca),
+              # API key from n8n-sandbox-secret.
+              N8N_INSTANCE_AI_SANDBOX_ENABLED: "true"
+              N8N_INSTANCE_AI_SANDBOX_PROVIDER: n8n-sandbox
+              N8N_SANDBOX_SERVICE_URL: https://192.168.50.10:8443
+              # Delete sandboxes once idle instead of keeping them for 24 h.
+              N8N_INSTANCE_AI_SANDBOX_EPHEMERAL: "true"
+              NODE_EXTRA_CA_CERTS: /etc/n8n-sandbox/ca.crt
             envFrom:
               # N8N_ENCRYPTION_KEY, DB_POSTGRESDB_PASSWORD
               - secretRef:
@@ -73,6 +91,16 @@ spec:
               # N8N_RUNNERS_AUTH_TOKEN
               - secretRef:
                   name: n8n-runners-secret
+              # OPENROUTER_API_KEY, CREDENTIALS_OVERWRITE_DATA
+              # (externalsecret-openrouter.yaml); optional until the field
+              # exists in 1Password.
+              - secretRef:
+                  name: n8n-openrouter-secret
+                  optional: true
+              # N8N_SANDBOX_SERVICE_API_KEY (externalsecret-sandbox.yaml)
+              - secretRef:
+                  name: n8n-sandbox-secret
+                  optional: true
             probes:
               # Up to 10 minutes for the first start's migrations.
               startup:
@@ -196,6 +224,15 @@ spec:
           n8n:
             app:
               - path: /home/node/.cache
+      # NODE_EXTRA_CA_CERTS for the sandbox VM's TLS proxy.
+      sandbox-ca:
+        type: configMap
+        name: n8n-sandbox-ca
+        advancedMounts:
+          n8n:
+            app:
+              - path: /etc/n8n-sandbox
+                readOnly: true
       runner-home:
         type: emptyDir
         advancedMounts:
