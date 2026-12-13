@@ -81,6 +81,15 @@
       },
     },
     {
+      description: "n8n Group: the external task runner image must run the same version as n8n",
+      groupName: "n8n",
+      matchDatasources: ["docker"],
+      matchPackageNames: ["docker.io/n8nio/n8n", "docker.io/n8nio/runners"],
+      group: {
+        commitMessageTopic: "{{{groupName}}} group",
+      },
+    },
+    {
       matchUpdateTypes: ["major"],
       addLabels: ["type/major"],
     },

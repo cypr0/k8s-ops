@@ -1,0 +1,11 @@
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: n8n
+spec:
+  name: n8n
+  owner: n8nusr
+  encoding: UTF8
+  cluster:
+    name: postgres

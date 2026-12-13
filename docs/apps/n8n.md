@@ -1,0 +1,45 @@
+# n8n
+
+> **Namespace**  n8n
+> **Source**     `ghcr.io/bjw-s-labs/helm/app-template` (`kubernetes/apps/n8n/n8n/app/ocirepository.yaml`); images `docker.io/n8nio/n8n` + `docker.io/n8nio/runners` (same version, grouped in `.renovaterc.json5`)
+> **Hostname**   `n8n.${SECRET_DOMAIN}` on `envoy-internal` only (LAN/VPN)
+
+## What it does here
+Workflow automation (Community edition), added 2026-12-13 to take over the Paperless document pipeline that hermes-agent used to run, and to file receipts from mail into Paperless. Workflows themselves live in n8n's database, not in this repo.
+
+## Architecture at a glance
+- **Depends on:** CNPG `postgres` cluster (database `n8n`, managed role `n8nusr`), external-secrets (1Password item `n8n`), Envoy Gateway (`envoy-internal`).
+- **Depended on by:** nothing yet. Workflow callers (Paperless webhook) and targets (Paperless API, Mailu CalDAV, Gotenberg) get their CiliumNetworkPolicy rules with the workflow that needs them.
+
+## Repo layout
+| File | Purpose |
+| --- | --- |
+| `kubernetes/apps/n8n/n8n/app/helmrelease.yaml` | One pod: `app` (n8n) + `runners` (external task runner for the Code node) |
+| `kubernetes/apps/n8n/n8n/app/externalsecret.yaml` | `n8n-secret` (encryption key, DB password from 1Password) and `n8n-runners-secret` (generated runner token) |
+| `kubernetes/apps/n8n/n8n/app/httproute.yaml` | `n8n.${SECRET_DOMAIN}` → :5678 on `envoy-internal` |
+| `kubernetes/apps/n8n/n8n/app/ciliumnetworkpolicy.yaml` | Ingress from Envoy, Prometheus, Gatus, kubelet; egress DNS, Postgres, world 80/443 |
+| `kubernetes/apps/database/cloudnative-pg/databases/{database,externalsecret}-n8n.yaml` | Database and role password |
+
+## Secrets
+| Key | Source | Notes |
+| --- | --- | --- |
+| `N8N_ENCRYPTION_KEY` | 1Password `n8n` | Encrypts every stored credential. If it is lost, all credentials in n8n must be re-entered; 1Password is its backup. |
+| `DB_POSTGRESDB_PASSWORD` | 1Password `n8n` / `N8N_POSTGRESQL_PASSWORD` | Same field as the CNPG role secret `n8n-db-role` in `database` |
+| `N8N_RUNNERS_AUTH_TOKEN` | ExternalSecrets `Password` generator (`refreshPolicy: CreatedOnce`) | Internal only; a lost Secret is simply regenerated |
+
+## Routing & access
+- LAN/VPN only. No public DNS record, no Cloudflare Tunnel path.
+- Login is n8n's own user management (owner account created on first visit; enable MFA in the user settings). OIDC/SAML SSO is not in the Community edition, and there is no Authentik forward-auth in front.
+- Webhooks are served on the same host (`N8N_WEBHOOK_URL`). In-cluster callers use `http://n8n.n8n.svc.cluster.local:5678/webhook/...` and need an ingress rule in `ciliumnetworkpolicy.yaml`.
+
+## Storage
+None. Workflows, credentials, executions and binary data (`N8N_DEFAULT_BINARY_DATA_MODE=database`) are in Postgres, which is backed up by Barman Cloud. `/home/node/.n8n` is an emptyDir. Executions are pruned after 14 days (`EXECUTIONS_DATA_MAX_AGE=336`).
+
+## Known quirks
+- **Task runners run external.** Internal mode is deprecated since n8n 3.0 and runs Code-node code with access to n8n's credentials. The `runners` sidecar connects to the broker on `127.0.0.1:5679` inside the pod. Its image version must match n8n's, which is why Renovate groups the two.
+- **First start runs all DB migrations.** The startup probe allows 10 minutes, the HelmRelease timeout is 15 minutes and the Kustomization timeout 20 minutes, so the cluster-wide `RemediateOnFailure` does not roll back mid-migration.
+- **n8n 3.0 defaults** that matter here: Code node and expressions can't read env vars (`N8N_BLOCK_ENV_ACCESS_IN_NODE=true`), Execute Command / Local File Trigger nodes are disabled, Python Code nodes need the external runner (present).
+
+## Common operations
+- First login: open `https://n8n.${SECRET_DOMAIN}`, create the owner account, then enable MFA under *Settings → Personal*.
+- Export workflows for review or backup: `kubectl exec -n n8n deploy/n8n -c app -- n8n export:workflow --all --pretty`.
