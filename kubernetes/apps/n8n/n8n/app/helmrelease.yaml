@@ -187,6 +187,15 @@ spec:
           n8n:
             app:
               - path: /home/node/.n8n
+      # n8n compiles its editor assets into ~/.cache/n8n/public on every
+      # start (~50 MB); with readOnlyRootFilesystem it crashes without this
+      # (ENOENT mkdir '/home/node/.cache').
+      cache:
+        type: emptyDir
+        advancedMounts:
+          n8n:
+            app:
+              - path: /home/node/.cache
       runner-home:
         type: emptyDir
         advancedMounts:
