@@ -16,7 +16,7 @@ Since 2026-12-13. Before that this app ran a Chief of Staff with ten specialist 
 ## Repo layout
 | File | Purpose |
 | --- | --- |
-| `kubernetes/apps/hermes-agent/hermes-agent/app/deployment.yaml` | One init container (`bootstrap-config`) + the gateway container |
+| `kubernetes/apps/hermes-agent/hermes-agent/app/deployment.yaml` | Two init containers (`fix-home-owner`, `bootstrap-config`) + the gateway container |
 | `kubernetes/apps/hermes-agent/hermes-agent/app/config/config.yaml` | Bootstrap `config.yaml`: model, fallbacks, zero-data-retention routing, Firecrawl. Shipped as a hash-suffixed ConfigMap, so an edit rolls the pod |
 | `kubernetes/apps/hermes-agent/hermes-agent/app/externalsecret.yaml` | OpenRouter key, Telegram bot token and chat ID |
 | `kubernetes/apps/hermes-agent/hermes-agent/app/pvc.yaml` | `hermes-agent-home`, 5Gi, `zfs-nfs`, RWO |
@@ -36,7 +36,8 @@ The `hermes-agent` 1Password item (webhook secret, API server key) and the `SECR
 ## Known quirks
 - **Hand-rolled Deployment, not the upstream Helm chart.** The `ultraworkers/hermes-agent-helm-chart` had a wrong default image tag and a wrong ExternalSecret `apiVersion` on first deploy.
 - **No `fsGroup`, and `/opt/data` must not be group-writable.** hermes v0.23 refuses its gateway control socket when `HERMES_HOME` is writable by group or other (`unsafe_control_permissions`). With `fsGroup` the kubelet re-applied group-write on every start. `bootstrap-config` runs `chmod go-w /opt/data` for volumes restored from older pod specs.
-- **The init container runs as uid 10000, the image's runtime user.** The image's boot hook chowns `/opt/data` to `hermes` (uid 10000) and hermes chmods it to `0700` whenever it writes a secret file, so only uid 10000 can enter it. Any other uid fails with "Permission denied" (incidents 2026-08-16 and 2026-11-16).
+- **`bootstrap-config` runs as uid 10000, the image's runtime user.** The image's boot hook chowns `/opt/data` to `hermes` (uid 10000) and hermes chmods it to `0700` whenever it writes a secret file, so only uid 10000 can enter it. Any other uid fails with "Permission denied" (incidents 2026-08-16 and 2026-11-16).
+- **A fresh or restored volume needs `fix-home-owner` first.** csi-driver-nfs creates the directory as `root:root 0755`, and the image's own chown only happens in the main container, which never starts while `bootstrap-config` fails. `fix-home-owner` (root, only `CAP_CHOWN`; the NFS export does not squash root) chowns `/opt/data` to `10000:1000` when the owner is wrong and is a no-op otherwise. Seen on 2026-12-13 with the new `hermes-agent-home` claim.
 - **The main container runs as root** because the image's entrypoint is s6-overlay, which must own `/run` at boot; it drops the hermes processes to uid 10000 itself.
 - **`config.yaml` is overwritten on every start.** Changes made at runtime (`/model`, `hermes config set`) last until the next pod restart. Keys written to `/opt/data/.env` and installed skills persist on the PVC.
 - **Telegram IDs via `secretKeyRef`, not Flux substitution:** an all-digit value would render as a YAML number and fail validation of a string field.

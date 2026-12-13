@@ -17,8 +17,8 @@
 #   open-webui   -> owui-family, owui-kids, and "-cmd" accounts (the Open
 #                   WebUI admin role sits on the admin identity)
 #
-# hermes and gitlab are already restricted to their own groups
-# (10-hermes-oidc.yaml, 11-gitlab-oidc.yaml) and are left alone.
+# gitlab is already restricted to its own group (11-gitlab-oidc.yaml) and is
+# left alone.
 #
 # Group MEMBERSHIP is maintained in the Authentik UI, not here: it names
 # real people, and this repository is public.
