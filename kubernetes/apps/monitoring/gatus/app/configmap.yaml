@@ -385,7 +385,7 @@ data:
       # ── Firecrawl (hermes-agent namespace; Open WebUI web search) ──────
       - name: Firecrawl (Scrape API)
         group: AI
-        url: "http://firecrawl-api.hermes-agent.svc.cluster.local:3002/v0/health/readiness"
+        url: "http://firecrawl-api.hermes-agent.svc.cluster.local:3002/health/readiness"
         interval: 1m
         # Same path this app's own readiness probe uses.
         conditions:
