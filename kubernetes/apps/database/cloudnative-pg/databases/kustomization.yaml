@@ -24,3 +24,5 @@ resources:
   - ./database-roundcube.yaml
   - ./externalsecret-gitlab.yaml
   - ./database-gitlab.yaml
+  - ./externalsecret-n8n.yaml
+  - ./database-n8n.yaml

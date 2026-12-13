@@ -1,0 +1,71 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: n8n
+  namespace: n8n
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: n8n
+  ingress:
+    # Editor UI and webhooks via envoy-internal (httproute.yaml).
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": network
+            app.kubernetes.io/name: envoy
+      toPorts:
+        - ports:
+            - port: "5678"
+              protocol: TCP
+    # /metrics (serviceMonitor) and the Gatus readiness check.
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": monitoring
+            app.kubernetes.io/name: prometheus
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": monitoring
+            app.kubernetes.io/name: gatus
+      toPorts:
+        - ports:
+            - port: "5678"
+              protocol: TCP
+    # kubelet probes (n8n :5678, runner launcher :5680).
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "5678"
+              protocol: TCP
+            - port: "5680"
+              protocol: TCP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    # Postgres (CNPG cluster in the database namespace).
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": database
+      toPorts:
+        - ports:
+            - port: "5432"
+              protocol: TCP
+    # External APIs used by workflows (OpenRouter, ...), templates and
+    # community-node installs. In-cluster targets (Paperless, Mailu,
+    # Gotenberg) get their own rules with the workflows that need them.
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "80"
+              protocol: TCP

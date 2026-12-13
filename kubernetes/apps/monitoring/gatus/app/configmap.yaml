@@ -371,6 +371,17 @@ data:
         alerts:
           - type: pushover
 
+      # ── n8n ──────────────────────────────────────────────────────────────
+      - name: n8n
+        group: Automation
+        url: "http://n8n.n8n.svc.cluster.local:5678/healthz/readiness"
+        interval: 1m
+        # 200 only when the DB is connected and migrated.
+        conditions:
+          - "[STATUS] == 200"
+        alerts:
+          - type: pushover
+
       # ── Firecrawl (hermes-agent namespace; Open WebUI web search) ──────
       - name: Firecrawl (Scrape API)
         group: AI

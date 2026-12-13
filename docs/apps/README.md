@@ -54,6 +54,7 @@ check here before assuming a gap means "not interesting."
 | Loki | monitoring | [loki.md](loki.md) |
 | Mailu | mail | [mailu.md](mailu.md) |
 | Metrics Server | kube-system | [metrics-server.md](metrics-server.md) |
+| n8n | n8n | [n8n.md](n8n.md) |
 | Nextcloud | nextcloud | [nextcloud.md](nextcloud.md) |
 | nextcloud-exporter | nextcloud | [nextcloud-exporter.md](nextcloud-exporter.md) |
 | OIDC RBAC | security | [oidc-rbac.md](oidc-rbac.md) |

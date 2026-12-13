@@ -336,6 +336,16 @@ spec:
         - ports:
             - port: "8181"
               protocol: TCP
+    # Backend: n8n namespace (editor UI and webhooks :5678, served via
+    # envoy-internal as n8n.${SECRET_DOMAIN}).
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": n8n
+            app.kubernetes.io/name: n8n
+      toPorts:
+        - ports:
+            - port: "5678"
+              protocol: TCP
     # Backend: wazuh namespace (wazuh-dashboard :5601, served via
     # envoy-internal). Plain HTTP on purpose -- the dashboard runs with
     # SERVER_SSL_ENABLED=false so Envoy can terminate TLS itself, see
