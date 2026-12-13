@@ -57,7 +57,7 @@ spec:
               type: RuntimeDefault
           initContainers:
             - name: fetch
-              image: docker.io/alpine/k8s:1.37.3@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa
+              image: docker.io/alpine/k8s:1.37.4@sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887
               command:
                 - "/bin/bash"
                 - "/cfg/fetch.sh"
@@ -93,7 +93,7 @@ spec:
                 - {name: tooling, mountPath: /tooling}
                 - {name: tmp, mountPath: /tmp}
             - name: talos
-              image: docker.io/alpine/k8s:1.37.3@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa
+              image: docker.io/alpine/k8s:1.37.4@sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887
               command:
                 - "/bin/bash"
                 - "/cfg/talos.sh"
@@ -116,7 +116,7 @@ spec:
                 # Where talosctl looks for the in-cluster talosconfig.
                 - {name: talos-secrets, mountPath: /var/run/secrets/talos.dev, readOnly: true}
             - name: collect
-              image: docker.io/alpine/k8s:1.37.3@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa
+              image: docker.io/alpine/k8s:1.37.4@sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887
               command:
                 - "/bin/bash"
                 - "/cfg/collect.sh"
