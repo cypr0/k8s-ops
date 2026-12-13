@@ -35,6 +35,18 @@ spec:
                   timeoutSeconds: 1
                   failureThreshold: 3
               readiness: *probes
+              # Node start-up can be slow on a busy node; give it up to 2 min
+              # before liveness may kill it, instead of 30s.
+              startup:
+                enabled: true
+                custom: true
+                spec:
+                  httpGet:
+                    path: /healthz
+                    port: *port
+                  periodSeconds: 5
+                  timeoutSeconds: 1
+                  failureThreshold: 24
             securityContext:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
@@ -42,8 +54,11 @@ spec:
             resources:
               requests:
                 cpu: 10m
+                memory: 96Mi
               limits:
-                memory: 64Mi
+                # Node idles at ~74 MiB unconstrained; at 64Mi it sat at the
+                # ceiling, GC-thrashed and never opened the port (2026-12-12).
+                memory: 160Mi
     defaultPodOptions:
       securityContext:
         runAsNonRoot: true
