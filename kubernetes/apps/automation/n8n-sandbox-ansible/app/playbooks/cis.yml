@@ -1,0 +1,125 @@
+---
+# CIS Debian 13 Level 2 hardening of the n8n sandbox VM with
+# ansible-lockdown/DEBIAN13-CIS (pinned tag and commit, fetched by run.sh).
+# Settings and deviations: cis_vars.yml.
+- name: CIS hardening of the n8n sandbox VM
+  hosts: n8n_sandbox
+  become: true
+  gather_facts: true
+  vars_files:
+    - cis_vars.yml
+  roles:
+    - role: DEBIAN13-CIS
+
+  # Follow-ups from the role's manual-review warnings (2.1.23, 7.1.13).
+  post_tasks:
+    # 1.3.1.3, replacing the role's blanket aa-enforce (see cis_vars.yml).
+    # Undo what an earlier role run did: every modified conffile of the
+    # apparmor package came from aa-enforce, so restore the shipped versions.
+    # One-shot (marker file): afterwards the profiles enforced below are
+    # modified conffiles too, so dpkg --verify can no longer tell them apart.
+    # dpkg keeps a locally modified conffile on a same-version reinstall (even
+    # with --force-confnew); only a missing one is restored, via confmiss.
+    - name: Restore the shipped AppArmor profiles (once)
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          dpkg --verify apparmor | awk '$2 == "c" {print $3}' | while read -r f; do rm -f -- "$f"; done
+          apt-get install --reinstall -y -o Dpkg::Options::=--force-confmiss apparmor
+          touch /etc/apparmor.d/local/.k8s-ops-restored
+        executable: /bin/bash
+        creates: /etc/apparmor.d/local/.k8s-ops-restored
+      notify: Reload apparmor
+
+    - name: Load the restored profiles
+      ansible.builtin.meta: flush_handlers
+
+    # Debian ships a few profiles in complain mode (Xorg, plasmashell, sbuild,
+    # ... none of them installed here). Enforce exactly those files; profiles
+    # shipped as flags=(unconfined) stay unconfined by design.
+    - name: Find profiles shipped in complain mode
+      ansible.builtin.shell:
+        cmd: grep -l -E 'flags=\([^)]*complain' /etc/apparmor.d/* 2>/dev/null || true
+      register: apparmor_complain_files
+      changed_when: false
+
+    - name: Enforce the complain-mode profiles
+      when: apparmor_complain_files.stdout_lines | length > 0
+      ansible.builtin.command:
+        argv: "{{ ['aa-enforce'] + apparmor_complain_files.stdout_lines }}"
+      changed_when: true
+
+    - name: Read AppArmor profile modes
+      ansible.builtin.command: aa-status --json
+      register: apparmor_status
+      changed_when: false
+
+    - name: No AppArmor profile is in complain mode
+      vars:
+        complain: "{{ (apparmor_status.stdout | from_json).profiles | dict2items | selectattr('value', 'equalto', 'complain') | map(attribute='key') | list }}"
+      ansible.builtin.assert:
+        that: complain | length == 0
+        fail_msg: "Profiles in complain mode: {{ complain | join(', ') }}"
+        quiet: true
+
+    # The Debian cloud image ships exim4 (local-only, so 2.1.21 passes), but
+    # nothing on the sandbox sends mail. Removing it also drops a SUID binary.
+    - name: Remove the unused mail transfer agent
+      ansible.builtin.apt:
+        name:
+          - exim4-base
+          - exim4-config
+          - exim4-daemon-light
+          - bsd-mailx
+        state: absent
+        purge: true
+
+    # systemd-resolved answers LLMNR on 0.0.0.0:5355. ufw drops it, but the
+    # listener has no purpose on a single-segment server.
+    - name: Drop-in directory for systemd-resolved
+      ansible.builtin.file:
+        path: /etc/systemd/resolved.conf.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Disable LLMNR and mDNS in systemd-resolved
+      ansible.builtin.copy:
+        dest: /etc/systemd/resolved.conf.d/10-no-llmnr.conf
+        content: |
+          [Resolve]
+          LLMNR=no
+          MulticastDNS=no
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart systemd-resolved
+
+    # 1.3.1.2: AppArmor is already the active LSM (Debian builds it in), but
+    # the role only strips apparmor=0; the benchmark audit wants it explicit
+    # on the kernel command line.
+    - name: AppArmor explicitly on the kernel command line
+      ansible.builtin.copy:
+        dest: /etc/default/grub.d/60-apparmor.cfg
+        content: |
+          GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX apparmor=1 security=apparmor"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Update grub
+
+  handlers:
+    - name: Reload apparmor
+      ansible.builtin.service:
+        name: apparmor
+        state: reloaded
+
+    - name: Update grub
+      ansible.builtin.command: update-grub
+      changed_when: true
+
+    - name: Restart systemd-resolved
+      ansible.builtin.service:
+        name: systemd-resolved
+        state: restarted

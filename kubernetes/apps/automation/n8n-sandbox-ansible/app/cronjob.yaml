@@ -1,0 +1,79 @@
+---
+# Converges the n8n sandbox VM (VM 300) nightly at 03:45 UTC, after the
+# Proxmox run (03:15): CIS L1+L2, Docker, sandbox service, Wazuh agent.
+# Idempotent; a run on an unchanged VM changes (almost) nothing.
+# Manual run: kubectl create job -n automation --from=cronjob/n8n-sandbox-ansible n8n-sandbox-ansible-manual
+# Dry run (check mode, changes nothing): see docs/apps/n8n-sandbox.md.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: n8n-sandbox-ansible
+spec:
+  schedule: "45 3 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 3600
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: n8n-sandbox-ansible
+        spec:
+          restartPolicy: Never
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: node-role.kubernetes.io/control-plane
+                        operator: DoesNotExist
+          containers:
+            - name: ansible
+              # Plain Alpine with Alpine's ansible package (one interpreter;
+              # see proxmox-ansible for why not python:*-alpine).
+              image: alpine:3.25.0
+              command:
+                - "/bin/sh"
+                - "/scripts/run.sh"
+              envFrom:
+                - secretRef:
+                    name: n8n-sandbox-ansible-secret
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: ssh-key
+                  mountPath: /secrets
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 192Mi
+                limits:
+                  memory: 512Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                # apk add needs a writable root and root.
+                readOnlyRootFilesystem: false
+                runAsNonRoot: false
+                runAsUser: 0
+                capabilities:
+                  drop:
+                    - "ALL"
+          volumes:
+            - name: scripts
+              configMap:
+                name: n8n-sandbox-ansible
+                defaultMode: 0755
+            - name: ssh-key
+              secret:
+                secretName: n8n-sandbox-ansible-secret
+                defaultMode: 0400
+                items:
+                  - key: N8N_SANDBOX_SSH_KEY
+                    path: ssh_key

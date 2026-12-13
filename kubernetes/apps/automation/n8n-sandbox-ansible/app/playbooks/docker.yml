@@ -1,0 +1,107 @@
+---
+# Docker engine on the n8n sandbox VM, from Debian's own packages (docker.io,
+# docker-compose v2) so updates come through the same signed mirror and
+# unattended-upgrades as the rest of the system.
+# Run after cis.yml: it undoes the two CIS settings Docker cannot live with
+# (overlay blacklist 1.1.1.6, ip_forward 3.3.1.1-3), both documented as
+# deviations in cis_vars.yml.
+- name: Docker engine on the n8n sandbox VM
+  hosts: n8n_sandbox
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Remove the overlay blacklist the CIS role wrote before 1.1.1.6 was disabled
+      ansible.builtin.lineinfile:
+        path: "{{ item.0 }}"
+        regexp: "^{{ item.1 }} overlay(\\s|$)"
+        state: absent
+      loop: "{{ ['/etc/modprobe.d/CIS.conf', '/etc/modprobe.d/blacklist.conf'] | product(['install', 'blacklist']) | list }}"
+
+    # overlay: overlay2 storage driver. br_netfilter: the sandbox runner refuses
+    # to start unless bridge-nf-call-iptables is 1 in its network namespace.
+    - name: Load the kernel modules Docker and the sandbox runner need at boot
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/docker.conf
+        content: |
+          overlay
+          br_netfilter
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Load the kernel modules now
+      community.general.modprobe:
+        name: "{{ item }}"
+        state: present
+      loop:
+        - overlay
+        - br_netfilter
+
+    - name: Forwarding and bridge netfilter for container networking
+      ansible.posix.sysctl:
+        name: "{{ item.key }}"
+        value: "{{ item.value }}"
+        sysctl_file: /etc/sysctl.d/90-docker.conf
+        reload: true
+      loop: "{{ sysctls | dict2items }}"
+      vars:
+        sysctls:
+          net.ipv4.ip_forward: "1"
+          net.bridge.bridge-nf-call-iptables: "1"
+          net.bridge.bridge-nf-call-ip6tables: "1"
+
+    - name: Install Docker from Debian
+      ansible.builtin.apt:
+        # docker-cli is only a Recommends of docker.io in trixie
+        name:
+          - docker.io
+          - docker-cli
+          - docker-compose
+        install_recommends: false
+        state: present
+
+    # icc/no-new-privileges apply to containers without their own settings;
+    # the privileged sandbox runner overrides what it needs in compose.yaml.
+    - name: Docker daemon configuration
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        content: |
+          {
+            "log-driver": "local",
+            "log-opts": { "max-size": "10m", "max-file": "3" },
+            "icc": false,
+            "userland-proxy": false,
+            "no-new-privileges": true,
+            "live-restore": false,
+            "ip6tables": false
+          }
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Restart docker
+
+    # Container layers and volumes change all the time; AIDE (CIS 6.3) would
+    # report every image pull. Debian's aide reads aide.conf.d files whose
+    # names have no dots.
+    - name: Keep container storage out of AIDE
+      ansible.builtin.copy:
+        dest: /etc/aide/aide.conf.d/99_aide_docker
+        content: |
+          !/var/lib/docker
+          !/var/lib/containerd
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Docker is enabled and running
+      ansible.builtin.service:
+        name: docker
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Restart docker
+      ansible.builtin.service:
+        name: docker
+        state: restarted

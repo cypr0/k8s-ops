@@ -1,0 +1,22 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/kustomization
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ./externalsecret.yaml
+  - ./cronjob.yaml
+  - ./ciliumnetworkpolicy.yaml
+# All files land flat in /scripts (playbooks reference each other by name).
+configMapGenerator:
+  - name: n8n-sandbox-ansible
+    files:
+      - scripts/run.sh
+      - scripts/fix_key.py
+      - scripts/known_hosts
+      - playbooks/site.yml
+      - playbooks/prepare.yml
+      - playbooks/cis.yml
+      - playbooks/cis_vars.yml
+      - playbooks/docker.yml
+      - playbooks/sandbox.yml
+      - playbooks/wazuh.yml

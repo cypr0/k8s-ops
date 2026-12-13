@@ -9,3 +9,4 @@ components:
 resources:
   - ./namespace.yaml
   - ./proxmox-ansible/ks.yaml
+  - ./n8n-sandbox-ansible/ks.yaml

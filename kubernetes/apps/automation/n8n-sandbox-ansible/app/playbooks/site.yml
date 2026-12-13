@@ -1,0 +1,17 @@
+---
+# Full run, in order. Each play is idempotent and can also run on its own.
+#   prepare.yml  guest agent, root break-glass password, one-time LVM layout
+#   cis.yml      CIS Debian 13 L1+L2 (DEBIAN13-CIS role) + local follow-ups
+#   docker.yml   Docker from Debian (undoes the two CIS settings it needs)
+#   sandbox.yml  n8n sandbox service + nginx TLS proxy
+#   wazuh.yml    Wazuh agent
+- name: Prepare
+  ansible.builtin.import_playbook: prepare.yml
+- name: CIS hardening
+  ansible.builtin.import_playbook: cis.yml
+- name: Docker
+  ansible.builtin.import_playbook: docker.yml
+- name: n8n sandbox service
+  ansible.builtin.import_playbook: sandbox.yml
+- name: Wazuh agent
+  ansible.builtin.import_playbook: wazuh.yml

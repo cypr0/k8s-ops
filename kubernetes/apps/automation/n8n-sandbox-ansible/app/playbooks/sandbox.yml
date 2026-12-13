@@ -1,0 +1,348 @@
+---
+# n8n sandbox service (n8n-io/n8n-sandbox-service) on the sandbox VM, for the
+# n8n Assistant's code execution (N8N_INSTANCE_AI_SANDBOX_PROVIDER=n8n-sandbox).
+#
+# Layout, adapted from upstream docker/get-n8n-compose.yml:
+#   sandbox-certs     one-shot, mTLS material for API <-> runner (Docker volume)
+#   sandbox-api       HTTP :8080, published on 127.0.0.1 only
+#   sandbox-runner-1  privileged Docker-in-Docker; never published
+#   nginx (host)      TLS on 192.168.50.10:8443 -> 127.0.0.1:8080
+# The API has no TLS of its own, so nginx terminates it. nginx runs on the
+# host, not in Docker, so ufw's INPUT rules apply to 8443 (Docker-published
+# ports bypass ufw). Only the K8s nodes may connect: here via ufw, and on
+# OPNsense via rule 240 (Mgmt_K8s_Nodes -> Sandbox_Host:8443).
+#
+# Secrets come from the environment (1Password item n8n-sandbox):
+#   N8N_SANDBOX_API_KEY             X-Api-Key n8n sends (= N8N_SANDBOX_SERVICE_API_KEY)
+#   N8N_SANDBOX_REGISTRATION_TOKEN  runner -> API registration bearer
+#   N8N_SANDBOX_RUNNER_API_KEY      API -> runner HTTP key
+- name: n8n sandbox service
+  hosts: n8n_sandbox
+  become: true
+  gather_facts: false
+  vars:
+    sandbox_dir: /opt/n8n-sandbox
+    tls_dir: /etc/n8n-sandbox/tls
+    sandbox_version: "1.19.0"
+    sandbox_images:
+      api: "ghcr.io/n8n-io/n8n-sandbox-service-api:1.19.0@sha256:052c3e2eb273d6b001307b878e6b8ce99467b3f18fbfeb810cea9909c92eac86"
+      runner: "ghcr.io/n8n-io/n8n-sandbox-service-runner-dind:1.19.0@sha256:2bc1aae09488295fddd29e1af772f4b703a7807c1ab6773b3008d9d4026fd5f4"
+      sandbox: "ghcr.io/n8n-io/n8n-sandbox-service-sandbox:1.19.0@sha256:83d7cf8eb48ec0a5098f66fed2d02939490065f57e83f59a78e8fd9c0428d953"
+    listen_ip: "192.168.50.10"
+    tls_names:
+      - "n8n-sandbox.cisotop.de"
+    # Talos nodes (talos/talconfig.yaml); pod egress is masqueraded to these.
+    k8s_nodes:
+      - 192.168.10.10
+      - 192.168.10.11
+      - 192.168.10.12
+      - 192.168.10.20
+      - 192.168.10.21
+      - 192.168.10.22
+      - 192.168.10.23
+    # 4 vCPU / 6 GiB VM: runner capped at 4 GiB, 512 MiB per sandbox.
+    runner_mem_limit: 4g
+    runner_capacity: 6
+    secrets:
+      api_key: "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_API_KEY') }}"
+      registration_token: "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_REGISTRATION_TOKEN') }}"
+      runner_api_key: "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_RUNNER_API_KEY') }}"
+
+  tasks:
+    - name: Sandbox secrets are present
+      ansible.builtin.assert:
+        that: secrets.values() | map('length') | min >= 32
+        fail_msg: N8N_SANDBOX_API_KEY, N8N_SANDBOX_REGISTRATION_TOKEN and N8N_SANDBOX_RUNNER_API_KEY must be set (>= 32 chars).
+        quiet: true
+      no_log: true
+
+    # --- TLS for the public listener -------------------------------------
+    # A small private CA on the VM; n8n trusts ca.crt via NODE_EXTRA_CA_CERTS.
+    # The CA key never leaves the VM. The server cert is valid 825 days;
+    # delete server.crt to have the next run issue a new one.
+    - name: TLS directory
+      ansible.builtin.file:
+        path: "{{ tls_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Sandbox CA
+      ansible.builtin.command:
+        cmd: >-
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes
+          -keyout {{ tls_dir }}/ca.key -out {{ tls_dir }}/ca.crt -days 3650
+          -subj "/CN=n8n-sandbox CA"
+          -addext basicConstraints=critical,CA:TRUE,pathlen:0
+          -addext keyUsage=critical,keyCertSign,cRLSign
+        creates: "{{ tls_dir }}/ca.crt"
+
+    - name: Server certificate for the API proxy
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          umask 077
+          openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+            -keyout server.key -out server.csr -subj "/CN={{ tls_names[0] }}"
+          printf '%s\n' \
+            "basicConstraints=critical,CA:FALSE" \
+            "keyUsage=critical,digitalSignature" \
+            "extendedKeyUsage=serverAuth" \
+            "subjectAltName=IP:{{ listen_ip }}{% for n in tls_names %},DNS:{{ n }}{% endfor %}" > server.ext
+          openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial \
+            -days 825 -sha256 -extfile server.ext -out server.crt
+          rm -f server.csr server.ext
+        chdir: "{{ tls_dir }}"
+        creates: "{{ tls_dir }}/server.crt"
+      notify: Reload nginx
+
+    - name: Read the CA certificate (for n8n's NODE_EXTRA_CA_CERTS)
+      ansible.builtin.slurp:
+        src: "{{ tls_dir }}/ca.crt"
+      register: sandbox_ca
+
+    - name: Show the CA certificate
+      ansible.builtin.debug:
+        msg: "{{ sandbox_ca.content | b64decode }}"
+
+    # --- Compose stack ----------------------------------------------------
+    - name: Stack directory
+      ansible.builtin.file:
+        path: "{{ sandbox_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+
+    - name: Stack secrets
+      ansible.builtin.copy:
+        dest: "{{ sandbox_dir }}/.env"
+        content: |
+          SANDBOX_API_KEYS={{ secrets.api_key }}
+          SANDBOX_REGISTRATION_TOKEN={{ secrets.registration_token }}
+          SANDBOX_RUNNER_API_KEY={{ secrets.runner_api_key }}
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      notify: Restart sandbox stack
+
+    - name: Compose file
+      ansible.builtin.copy:
+        dest: "{{ sandbox_dir }}/compose.yaml"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible (n8n-sandbox-ansible/sandbox.yml). Version {{ sandbox_version }}.
+          name: n8n-sandbox
+          volumes:
+            sandbox-tls:
+            sandbox-api-data:
+            runner-docker:
+            runner-data:
+          services:
+            sandbox-certs:
+              image: {{ sandbox_images.api }}
+              user: "0:0"
+              entrypoint: ["sh", "-c"]
+              command:
+                - >
+                  test -f /tls/api/ca.crt ||
+                  (bootstrap-mtls.sh --out-dir /tls --api-san sandbox-api
+                  --control-san-prefix sandbox-runner --world-readable &&
+                  chown -R sandbox-api:sandbox-api /tls/api && chmod -R a+rX /tls)
+              environment:
+                NUM_RUNNERS: "1"
+              network_mode: none
+              volumes:
+                - sandbox-tls:/tls
+
+            sandbox-api:
+              image: {{ sandbox_images.api }}
+              restart: unless-stopped
+              depends_on:
+                sandbox-certs:
+                  condition: service_completed_successfully
+              environment:
+                SANDBOX_API_KEYS: ${SANDBOX_API_KEYS}
+                SANDBOX_API_RUNNER_REGISTRATION_TOKEN: ${SANDBOX_REGISTRATION_TOKEN}
+                SANDBOX_API_RUNNER_API_KEY: ${SANDBOX_RUNNER_API_KEY}
+                SANDBOX_API_DEFAULT_MAX_SANDBOXES: "{{ runner_capacity }}"
+                SANDBOX_API_GRPC_TLS_CERT_FILE: /tls/api/grpc-server.crt
+                SANDBOX_API_GRPC_TLS_KEY_FILE: /tls/api/grpc-server.key
+                SANDBOX_API_GRPC_TLS_CLIENT_CA_FILE: /tls/api/ca.crt
+                SANDBOX_API_RUNNER_CONTROL_GRPC_TLS_CA_FILE: /tls/api/ca.crt
+                SANDBOX_API_RUNNER_CONTROL_GRPC_TLS_CERT_FILE: /tls/api/control-grpc-api-client.crt
+                SANDBOX_API_RUNNER_CONTROL_GRPC_TLS_KEY_FILE: /tls/api/control-grpc-api-client.key
+                SANDBOX_API_RUNNER_CONTROL_GRPC_TLS_SERVER_NAME: sandbox-runner-1
+              ports:
+                - "127.0.0.1:8080:8080"
+              volumes:
+                - sandbox-tls:/tls:ro
+                - sandbox-api-data:/var/lib/n8n-sandbox-api
+              mem_limit: 512m
+              pids_limit: 512
+              cap_drop: [ALL]
+              security_opt: ["no-new-privileges:true"]
+              healthcheck:
+                test: ["CMD", "wget", "-qO-", "http://localhost:8080/healthz"]
+                interval: 10s
+                timeout: 3s
+                retries: 5
+                start_period: 10s
+
+            sandbox-runner-1:
+              image: {{ sandbox_images.runner }}
+              restart: unless-stopped
+              privileged: true
+              depends_on:
+                sandbox-api:
+                  condition: service_healthy
+              environment:
+                SANDBOX_RUNNER_REGISTRATION_TOKEN: ${SANDBOX_REGISTRATION_TOKEN}
+                SANDBOX_RUNNER_API_KEYS: ${SANDBOX_RUNNER_API_KEY}
+                SANDBOX_RUNNER_CAPACITY_TOTAL: "{{ runner_capacity }}"
+                SANDBOX_RUNNER_API_GRPC_ADDR: sandbox-api:9090
+                SANDBOX_RUNNER_HTTP_BASE_URL: https://sandbox-runner-1:8080
+                SANDBOX_RUNNER_CONTROL_GRPC_LISTEN_ADDR: ":9091"
+                SANDBOX_RUNNER_CONTROL_GRPC_ADVERTISE_ADDR: sandbox-runner-1:9091
+                SANDBOX_RUNNER_ID: runner-1
+                SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE: {{ sandbox_images.sandbox }}
+                SANDBOX_RUNNER_REGISTRATION_GRPC_CA_FILE: /tls/runner/ca.crt
+                SANDBOX_RUNNER_REGISTRATION_GRPC_CERT_FILE: /tls/runner/grpc-client.crt
+                SANDBOX_RUNNER_REGISTRATION_GRPC_KEY_FILE: /tls/runner/grpc-client.key
+                SANDBOX_RUNNER_REGISTRATION_GRPC_SERVER_NAME: sandbox-api
+                SANDBOX_RUNNER_CONTROL_GRPC_TLS_CERT_FILE: /tls/runner/control-grpc-server.crt
+                SANDBOX_RUNNER_CONTROL_GRPC_TLS_KEY_FILE: /tls/runner/control-grpc-server.key
+                SANDBOX_RUNNER_CONTROL_GRPC_TLS_CLIENT_CA_FILE: /tls/runner/ca.crt
+              volumes:
+                - sandbox-tls:/tls:ro
+                - runner-docker:/var/lib/docker
+                - runner-data:/var/sandboxes
+              mem_limit: {{ runner_mem_limit }}
+
+    - name: Pull the pinned images
+      ansible.builtin.command:
+        cmd: docker compose pull --quiet
+        chdir: "{{ sandbox_dir }}"
+      register: sandbox_pull
+      changed_when: false
+
+    - name: Start the stack
+      ansible.builtin.command:
+        cmd: docker compose up -d --remove-orphans --wait --wait-timeout 180
+        chdir: "{{ sandbox_dir }}"
+      register: sandbox_up
+      # sandbox-certs (one-shot, exits when the material exists) is started on
+      # every `up`; only api/runner (re)starts count as a change.
+      changed_when: sandbox_up.stderr is search('sandbox-(api|runner-1)-1\s+(Started|Recreated|Created)')
+
+    - name: Start the stack at boot
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/n8n-sandbox.service
+        content: |
+          [Unit]
+          Description=n8n sandbox service (docker compose)
+          Requires=docker.service
+          After=docker.service network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          WorkingDirectory={{ sandbox_dir }}
+          ExecStart=/usr/bin/docker compose up -d --remove-orphans
+          ExecStop=/usr/bin/docker compose down
+          TimeoutStartSec=300
+
+          [Install]
+          WantedBy=multi-user.target
+        owner: root
+        group: root
+        mode: "0644"
+      register: sandbox_unit
+
+    - name: Enable the boot unit
+      ansible.builtin.systemd_service:
+        name: n8n-sandbox.service
+        enabled: true
+        daemon_reload: "{{ sandbox_unit is changed }}"
+
+    # --- TLS proxy ----------------------------------------------------------
+    - name: Install nginx
+      ansible.builtin.apt:
+        name: nginx-light
+        install_recommends: false
+        state: present
+
+    - name: Remove the default site
+      ansible.builtin.file:
+        path: /etc/nginx/sites-enabled/default
+        state: absent
+      notify: Reload nginx
+
+    - name: API proxy site
+      ansible.builtin.copy:
+        dest: /etc/nginx/sites-enabled/n8n-sandbox.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by Ansible (n8n-sandbox-ansible/sandbox.yml).
+          server {
+              listen {{ listen_ip }}:8443 ssl;
+              http2 on;
+              server_name {{ tls_names | join(' ') }};
+              server_tokens off;
+
+              ssl_certificate     {{ tls_dir }}/server.crt;
+              ssl_certificate_key {{ tls_dir }}/server.key;
+              ssl_protocols TLSv1.3;
+              ssl_session_tickets off;
+
+              client_max_body_size 64m;
+
+              location / {
+                  proxy_pass http://127.0.0.1:8080;
+                  proxy_http_version 1.1;
+                  proxy_set_header Host $host;
+                  proxy_set_header Connection "";
+                  # exec output is streamed; SANDBOX_RUNNER_MAX_EXEC_TIMEOUT is 15m
+                  proxy_buffering off;
+                  proxy_request_buffering off;
+                  proxy_read_timeout 960s;
+                  proxy_send_timeout 960s;
+              }
+          }
+      notify: Reload nginx
+
+    - name: nginx is enabled and running
+      ansible.builtin.service:
+        name: nginx
+        enabled: true
+        state: started
+
+    - name: Allow the K8s nodes to reach the API proxy
+      community.general.ufw:
+        rule: allow
+        direction: in
+        proto: tcp
+        from_ip: "{{ item }}"
+        to_ip: "{{ listen_ip }}"
+        to_port: "8443"
+        comment: n8n-sandbox api (k8s node)
+      loop: "{{ k8s_nodes }}"
+
+  handlers:
+    - name: Restart sandbox stack
+      ansible.builtin.command:
+        cmd: docker compose up -d --force-recreate --wait --wait-timeout 180
+        chdir: "{{ sandbox_dir }}"
+      changed_when: true
+
+    - name: Reload nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded

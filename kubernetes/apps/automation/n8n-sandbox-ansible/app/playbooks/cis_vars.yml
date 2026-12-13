@@ -1,0 +1,116 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ansible/ansible-lint/main/src/ansiblelint/schemas/vars.json
+# CIS Debian 13 (ansible-lockdown/DEBIAN13-CIS, benchmark 1.0.0) settings for
+# the n8n sandbox VM: Level 1 + Level 2, server profile, Docker host.
+# Every deviation from the benchmark default is listed here with its reason;
+# docs/apps/n8n-sandbox.md carries the same list for the ISMS.
+
+deb13cis_level_1: true
+deb13cis_level_2: true
+# Fresh, disposable VM that is rebuilt from the cloud image + Ansible, so the
+# disruptive remediations (PAM, account locking, home directories) are fine.
+deb13cis_disruption_high: true
+
+# Goss audit downloads extra binaries; Wazuh SCA is the scorer instead.
+setup_audit: false
+run_audit: false
+
+## Section 3 – network
+# DEVIATION 3.3.1.x: Docker routes container traffic, it needs
+# net.ipv4.ip_forward=1. The VM is not a router for other hosts (OPNsense
+# segment, no second interface).
+deb13cis_is_router: true
+# The role's sysctl template (60-netipv4_sysctl.conf.j2) ignores is_router and
+# still writes ip_forward=0, so the three forwarding rules are switched off
+# explicitly. docker.yml sets net.ipv4.ip_forward=1 in 90-docker.conf.
+deb13cis_rule_3_3_1_1: false
+deb13cis_rule_3_3_1_2: false
+deb13cis_rule_3_3_1_3: false
+# DEVIATION 1.1.1.6 (overlay kernel module): Docker's overlay2 storage driver
+# needs it. docker.yml removes the role's earlier blacklist lines and loads it.
+deb13cis_rule_1_1_1_6: false
+# 1.3.1.3 (all AppArmor profiles enforcing) is implemented in cis.yml instead:
+# the role runs a blanket `aa-enforce /etc/apparmor.d/*`, which strips
+# flags=(unconfined) from the ~90 userns-only profiles apparmor 4.x ships
+# (runc, crun, buildah, ...). Those then deny everything; runc could not even
+# load libseccomp, so Docker was unusable.
+deb13cis_rule_1_3_1_3: false
+# No IPv6 in the SANDBOX segment; disable it (3.1.1).
+deb13cis_ipv6_required: false
+
+## Section 2 – time: same two Cloudflare servers as the cluster and the PVE
+## host (cluster.toml ntp_servers), the owner's "one time source" condition.
+deb13cis_time_sync_tool: chrony
+deb13cis_time_pool: []
+deb13cis_time_servers:
+  - name: 162.159.200.1
+    options: iburst
+  - name: 162.159.200.123
+    options: iburst
+
+## Section 4 – host firewall (ufw). Incoming: deny, ssh is opened by the
+## role; the sandbox API port is opened in docker.yml. Outgoing: deny except
+## what the OPNsense SANDBOX rules allow anyway.
+deb13cis_firewall_package: ufw
+deb13cis_ufw_allow_out_ports:
+  - {port: 53, proto: tcp}
+  - {port: 53, proto: udp}
+  - {port: 123, proto: udp}
+  - {port: 443, proto: tcp}
+  - {port: 1514, proto: tcp} # Wazuh agent events
+  - {port: 1515, proto: tcp,} # Wazuh agent enrollment
+
+## Section 5 – access
+# The role only writes AllowUsers when deb13cis_sshd_limited is on.
+deb13cis_sshd_limited: true
+deb13cis_sshd_allow_users: "ansible"
+# The role's default weak-MAC list (benchmark text) still lets hmac-sha1 and
+# non-etm umac-128 through; drop them too, leaving only the SHA-2 MACs.
+deb13cis_sshd_weak_macs:
+  - hmac-md5
+  - hmac-md5-96
+  - hmac-ripemd160
+  - hmac-sha1
+  - hmac-sha1-96
+  - umac-64@openssh.com
+  - umac-128@openssh.com
+  - hmac-md5-etm@openssh.com
+  - hmac-md5-96-etm@openssh.com
+  - hmac-ripemd160-etm@openssh.com
+  - hmac-sha1-etm@openssh.com
+  - hmac-sha1-96-etm@openssh.com
+  - umac-64-etm@openssh.com
+  - umac-128-etm@openssh.com
+# DEVIATION 5.2.4 (sudo without NOPASSWD): the `ansible` automation user has
+# no password and needs passwordless sudo; the role refuses to lock it out.
+# Compensating: key-only SSH (AllowUsers ansible), no password set, every
+# command audited. Same decision as on the PVE host (2026-10-11).
+deb13cis_rule_5_2_4: false
+
+## Section 6 – logging and audit
+deb13cis_syslog: journald
+# DEVIATION 6.1.1.2.x: no systemd-journal-remote server exists (the role's
+# default target is a placeholder address); the Wazuh agent ships the logs.
+deb13cis_rule_6_1_1_2_1: false
+deb13cis_rule_6_1_1_2_2: false
+deb13cis_rule_6_1_1_2_3: false
+deb13cis_rule_6_1_1_2_4: false
+# The role's journald defaults (10M max use, keep 100G free) would keep
+# almost nothing on a 6G /var/log.
+deb13cis_journald_systemmaxuse: 1G
+deb13cis_journald_systemkeepfree: 1G
+deb13cis_journald_runtimemaxuse: 100M
+deb13cis_journald_runtimekeepfree: 200M
+# DEVIATION 6.2.2.2: keep_logs never deletes and, together with the halt
+# actions below, would stop the VM once /var/log/audit (4G) is full.
+# Rotation keeps the usage bounded (as on the PVE host).
+deb13cis_auditd_max_log_file_action: rotate
+deb13cis_auditd_max_log_file_size: 50
+deb13cis_auditd_disk_full_action: halt
+deb13cis_auditd_admin_space_left_action: halt
+
+## Section 1 – boot loader password (1.4.1). The hash comes from the
+## environment (1Password field N8N_SANDBOX_GRUB_PW_HASH); normal boots stay
+## unrestricted, only editing entries needs the password.
+deb13cis_set_boot_pass: "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_GRUB_PW_HASH') | length > 0 }}"
+deb13cis_bootloader_password_hash: "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_GRUB_PW_HASH') }}"
