@@ -4874,6 +4874,27 @@ data:
                    --remove, /etc/security/limits.d/10-coredump-debian.conf]
           when: cis_w4_core_divert_rm.stdout | trim == 'LOCAL'
 
+        - name: Wave 4 | Put root's mail forwarding back into /root/.forward
+          ansible.builtin.copy:
+            dest: /root/.forward
+            content: "|/usr/libexec/proxmox-mail-forward\n"
+            owner: root
+            group: root
+            mode: "0644"
+            force: false
+
+        - name: Wave 4 | Take the alias of root out again
+          ansible.builtin.lineinfile:
+            path: /etc/aliases
+            line: 'root: "|/usr/libexec/proxmox-mail-forward"'
+            state: absent
+          register: cis_w4_alias_rm
+
+        - name: Wave 4 | Rebuild the alias database
+          ansible.builtin.command:
+            argv: [newaliases]
+          when: cis_w4_alias_rm is changed
+
         # cron.allow, the APT https switch, login.defs UMASK and the file modes
         # are not undone: none of them can break the host, and the old values
         # are not worth keeping around.
@@ -5307,6 +5328,54 @@ data:
           loop: "{{ cis_w4_varlog.stdout_lines }}"
           loop_control:
             label: "{{ item }}"
+
+        # ── 7.2.10  root's mail forwarding: ~/.forward -> /etc/aliases ──────────
+        # PVE forwards root's mail with "|/usr/libexec/proxmox-mail-forward" in
+        # /root/.forward; the benchmark allows no .forward. The same pipe as the
+        # alias of root does the same job (postfix runs alias commands without
+        # root rights, which is why PVE ships that binary setuid). Moved only if
+        # the file holds exactly that pipe; anything else is reported and left.
+        # A pve-manager upgrade may write the file again; the next run moves it.
+        - name: CIS 7.2.10 | Read /root/.forward
+          ansible.builtin.slurp:
+            src: /root/.forward
+          register: cis_w4_fwd
+          failed_when: false
+
+        - name: CIS 7.2.10 | Is it PVE's mail forwarding
+          ansible.builtin.set_fact:
+            cis_w4_fwd_pve: >-
+              {{ (cis_w4_fwd.content | default('') | b64decode | trim)
+                 is match('^"?[|][ ]*/usr/libexec/proxmox-mail-forward"?$$') }}
+            cis_w4_fwd_present: "{{ cis_w4_fwd.content is defined }}"
+
+        - name: CIS 7.2.10 | Unknown content in /root/.forward (left in place)
+          ansible.builtin.debug:
+            msg: "{{ cis_w4_fwd.content | b64decode | trim }}"
+          when: cis_w4_fwd_present | bool and not cis_w4_fwd_pve | bool
+
+        - name: CIS 7.2.10 | root's alias carries the forwarding
+          ansible.builtin.lineinfile:
+            path: /etc/aliases
+            regexp: '^root:'
+            line: 'root: "|/usr/libexec/proxmox-mail-forward"'
+            create: true
+            owner: root
+            group: root
+            mode: "0644"
+          register: cis_w4_alias
+          when: cis_w4_fwd_pve | bool or not cis_w4_fwd_present | bool
+
+        - name: CIS 7.2.10 | Rebuild the alias database
+          ansible.builtin.command:
+            argv: [newaliases]
+          when: cis_w4_alias is changed
+
+        - name: CIS 7.2.10 | Remove /root/.forward
+          ansible.builtin.file:
+            path: /root/.forward
+            state: absent
+          when: cis_w4_fwd_pve | bool
 
         # ── 7.2.10 / 7.2.11  dot files of interactive users ─────────────────────
         # Users with a real shell (root, ansible, the admin account). Files: no
