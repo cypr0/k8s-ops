@@ -8,7 +8,7 @@
 Workflow automation (Community edition), added 2026-12-13 to take over the Paperless document pipeline that hermes-agent used to run, and to file receipts from mail into Paperless. Workflows themselves live in n8n's database, not in this repo.
 
 ## Architecture at a glance
-- **Depends on:** CNPG `postgres` cluster (database `n8n`, managed role `n8nusr`), external-secrets (1Password item `n8n`), Envoy Gateway (`envoy-internal`).
+- **Depends on:** CNPG `postgres` cluster (database `n8n`, managed role `n8nusr`), external-secrets (1Password item `n8n`), Envoy Gateway (`envoy-internal`), and for the Assistant the n8n sandbox service on the sandbox VM ([n8n-sandbox.md](n8n-sandbox.md)) plus OpenRouter.
 - **Depended on by:** nothing yet. Workflow callers (Paperless webhook) and targets (Paperless API, Mailu CalDAV, Gotenberg) get their CiliumNetworkPolicy rules with the workflow that needs them.
 
 ## Repo layout
@@ -17,8 +17,10 @@ Workflow automation (Community edition), added 2026-12-13 to take over the Paper
 | `kubernetes/apps/n8n/n8n/app/helmrelease.yaml` | One pod: `app` (n8n) + `runners` (external task runner for the Code node) |
 | `kubernetes/apps/n8n/n8n/app/externalsecret.yaml` | `n8n-secret` (encryption key, DB password from 1Password) and `n8n-runners-secret` (generated runner token) |
 | `kubernetes/apps/n8n/n8n/app/externalsecret-openrouter.yaml` | `n8n-openrouter-secret`: OpenRouter key as `CREDENTIALS_OVERWRITE_DATA` and `OPENROUTER_API_KEY` (mounted `optional: true`) |
+| `kubernetes/apps/n8n/n8n/app/externalsecret-sandbox.yaml` | `n8n-sandbox-secret`: `N8N_SANDBOX_SERVICE_API_KEY` for the sandbox VM (mounted `optional: true`) |
+| `kubernetes/apps/n8n/n8n/app/configmap-sandbox-ca.yaml` | CA of the sandbox VM's TLS proxy, mounted at `/etc/n8n-sandbox/ca.crt` for `NODE_EXTRA_CA_CERTS` |
 | `kubernetes/apps/n8n/n8n/app/httproute.yaml` | `n8n.${SECRET_DOMAIN}` → :5678 on `envoy-internal` |
-| `kubernetes/apps/n8n/n8n/app/ciliumnetworkpolicy.yaml` | Ingress from Envoy, Prometheus, Gatus, kubelet; egress DNS, Postgres, world 80/443 |
+| `kubernetes/apps/n8n/n8n/app/ciliumnetworkpolicy.yaml` | Ingress from Envoy, Prometheus, Gatus, kubelet; egress DNS, Postgres, sandbox VM `192.168.50.10:8443`, world 80/443 |
 | `kubernetes/apps/database/cloudnative-pg/databases/{database,externalsecret}-n8n.yaml` | Database and role password |
 
 ## Secrets
@@ -28,6 +30,13 @@ Workflow automation (Community edition), added 2026-12-13 to take over the Paper
 | `DB_POSTGRESDB_PASSWORD` | 1Password `n8n` / `N8N_POSTGRESQL_PASSWORD` | Same field as the CNPG role secret `n8n-db-role` in `database` |
 | `N8N_RUNNERS_AUTH_TOKEN` | ExternalSecrets `Password` generator (`refreshPolicy: CreatedOnce`) | Internal only; a lost Secret is simply regenerated |
 | `OPENROUTER_API_KEY` | 1Password `n8n` / `OPENROUTER_API_KEY` | A key of its own (not Hermes'), so limit, cost and revocation are separate. Becomes `CREDENTIALS_OVERWRITE_DATA` = `{"openRouterApi":{"apiKey":…}}`: every credential of type *OpenRouter* gets the key at runtime, the field stays empty in the UI and the key never lands in n8n's database. Rotate in 1Password; the pod picks it up on its next restart. |
+
+| `N8N_SANDBOX_SERVICE_API_KEY` | 1Password `n8n` / `N8N_SANDBOX_API_KEY` | Admin key of the sandbox service (its `SANDBOX_API_KEYS`). The same field feeds the n8n-sandbox-ansible job, so rotating it means re-running that job, then restarting n8n. The item also holds the VM-side `N8N_SANDBOX_REGISTRATION_TOKEN` and `N8N_SANDBOX_RUNNER_API_KEY`, which n8n does not use. |
+
+## Assistant (Instance AI)
+- **Model:** `N8N_INSTANCE_AI_MODEL=openrouter/anthropic/claude-sonnet-5.5`, utility calls on `openrouter/anthropic/claude-haiku-5.5`, both through the built-in OpenRouter provider with `OPENROUTER_API_KEY`. A model saved in *Settings → Assistant* wins over the env vars.
+- **Sandbox:** workflow building only works with a sandbox. The n8n sandbox service needs a privileged Docker-in-Docker runner (or Sysbox), neither of which fits Talos, so it runs on its own CIS-hardened VM in the SANDBOX segment: `N8N_SANDBOX_SERVICE_URL=https://192.168.50.10:8443`. Sandboxes are created `ephemeral` (deleted once idle). Code in a sandbox runs as uid 1000 without capabilities, can reach the internet on 443 only (OPNsense rule 530) and cannot reach private networks. Details: [n8n-sandbox.md](n8n-sandbox.md).
+- **Path:** pod → node IP (Cilium masquerade) → OPNsense rule 240 (`Mgmt_K8s_Nodes` → `Sandbox_Host:8443`) → VM ufw (only the 7 node IPs) → nginx TLS → sandbox API on `127.0.0.1:8080`.
 
 ## Routing & access
 - LAN/VPN only. No public DNS record, no Cloudflare Tunnel path.
@@ -44,6 +53,9 @@ None. Workflows, credentials, executions and binary data (`N8N_DEFAULT_BINARY_DA
 
 - **Privacy defaults.** `N8N_AI_ALLOW_MODEL_TRAINING=false` (unset means opted in on non-Enterprise plans) and `N8N_DIAGNOSTICS_ENABLED=false`. OpenRouter's own data policy (no training, ZDR) is set per account at openrouter.ai, not by n8n: the OpenRouter node sends no `provider` routing options.
 
+- **Sandbox CA in a ConfigMap.** The VM's TLS proxy uses a private CA (valid to 2036-12-10); n8n trusts it through `NODE_EXTRA_CA_CERTS`, which Node.js reads only at start. After a VM rebuild, replace `configmap-sandbox-ca.yaml` with the new CA; Reloader restarts the pod.
+
 ## Common operations
 - First login: open `https://n8n.${SECRET_DOMAIN}`, create the owner account, then enable MFA under *Settings → Personal*.
+- Check the sandbox path from the pod: `kubectl exec -n n8n deploy/n8n -c app -- node -e "fetch('https://192.168.50.10:8443/healthz').then(r=>r.text()).then(console.log)"` should print `{"status":"ok"}`.
 - Export workflows for review or backup: `kubectl exec -n n8n deploy/n8n -c app -- n8n export:workflow --all --pretty`.

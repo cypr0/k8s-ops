@@ -1,0 +1,23 @@
+---
+# CA of the sandbox VM's TLS proxy (nginx on 192.168.50.10:8443, created by
+# n8n-sandbox-ansible/sandbox.yml; the key never leaves the VM). Public, so
+# it lives here and not in 1Password. n8n trusts it via NODE_EXTRA_CA_CERTS.
+# Valid until 2036-12-10. If the VM is rebuilt, replace it with the output of
+# the job's "Show the CA certificate" task.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: n8n-sandbox-ca
+data:
+  ca.crt: |-
+    -----BEGIN CERTIFICATE-----
+    MIIBmTCCAUCgAwIBAgIUdcYQgRqH5+ZWChimM5TWict1QcswCgYIKoZIzj0EAwIw
+    GTEXMBUGA1UEAwwObjhuLXNhbmRib3ggQ0EwHhcNMjYxMjEzMjIxNTMzWhcNMzYx
+    MjEwMjIxNTMzWjAZMRcwFQYDVQQDDA5uOG4tc2FuZGJveCBDQTBZMBMGByqGSM49
+    AgEGCCqGSM49AwEHA0IABDraJDhL51NI2J9O8nJUvJnY5fbIC0K4u6qg6WGdkwAo
+    uFdzVErR7gIEwZWs9/OoLnxtJrEdSnKTqhpEhxWoIYOjZjBkMB0GA1UdDgQWBBRI
+    oKQrvoDmZs+5d/kmtz3G/CpYfzAfBgNVHSMEGDAWgBRIoKQrvoDmZs+5d/kmtz3G
+    /CpYfzASBgNVHRMBAf8ECDAGAQH/AgEAMA4GA1UdDwEB/wQEAwIBBjAKBggqhkjO
+    PQQDAgNHADBEAiAWfQo9LEk6td1rsdC+WSX2E7ofBnXtXkpfD94Ul7tSdQIgROLh
+    olutuO1DECqsX+owgrXLAvMmXr0ShjVUM6y2Odc=
+    -----END CERTIFICATE-----

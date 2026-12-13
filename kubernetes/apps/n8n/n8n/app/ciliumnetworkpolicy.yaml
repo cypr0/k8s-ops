@@ -58,6 +58,15 @@ spec:
         - ports:
             - port: "5432"
               protocol: TCP
+    # n8n sandbox service on the sandbox VM (Assistant workflow building).
+    # Leaves the node masqueraded to the node IP; the VM's ufw and OPNsense
+    # rule 240 only admit the K8s nodes on 8443.
+    - toCIDR:
+        - 192.168.50.10/32
+      toPorts:
+        - ports:
+            - port: "8443"
+              protocol: TCP
     # External APIs used by workflows (OpenRouter, ...), templates and
     # community-node installs. In-cluster targets (Paperless, Mailu,
     # Gotenberg) get their own rules with the workflows that need them.
