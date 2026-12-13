@@ -371,76 +371,13 @@ data:
         alerts:
           - type: pushover
 
-      # ── Hermes Agent ─────────────────────────────────────────────────────
-      - name: Hermes Agent (Webhook)
-        group: Hermes Agent
-        url: "tcp://hermes-agent.hermes-agent.svc.cluster.local:8644"
-        interval: 1m
-        # No general-purpose HTTP health path -- the Service only exposes a
-        # specific webhook route (paperless-ngx's "document added" callback),
-        # not a plain health endpoint. TCP connect is the safest check here.
-        conditions:
-          - "[CONNECTED] == true"
-        alerts:
-          - type: pushover
-
-      - name: Hermes Agent (Desktop Backend)
-        group: Hermes Agent
-        url: "http://hermes-agent.hermes-agent.svc.cluster.local:9119/api/status"
-        interval: 1m
-        # /api/status is the backend's public liveness probe. The second
-        # condition is the point of this check: the backend is reachable from
-        # the LAN, so it must never answer with its auth gate down.
-        conditions:
-          - "[STATUS] == 200"
-          - "[BODY].auth_required == true"
-        alerts:
-          - type: pushover
-
+      # ── Firecrawl (hermes-agent namespace; Open WebUI web search) ──────
       - name: Firecrawl (Scrape API)
-        group: Hermes Agent
+        group: AI
         url: "http://firecrawl-api.hermes-agent.svc.cluster.local:3002/v0/health/readiness"
         interval: 1m
         # Same path this app's own readiness probe uses.
         conditions:
           - "[STATUS] == 200"
-        alerts:
-          - type: pushover
-
-      - name: Nextcloud MCP
-        group: Hermes Agent
-        url: "tcp://nextcloud-mcp.hermes-agent.svc.cluster.local:8000"
-        interval: 1m
-        # Streamable-HTTP MCP server at /mcp only, not a plain-GET-able
-        # health route. Matches this app's own tcpSocket probes.
-        conditions:
-          - "[CONNECTED] == true"
-        alerts:
-          - type: pushover
-
-      - name: Paperless MCP
-        group: Hermes Agent
-        url: "tcp://paperless-mcp.hermes-agent.svc.cluster.local:8000"
-        interval: 1m
-        conditions:
-          - "[CONNECTED] == true"
-        alerts:
-          - type: pushover
-
-      - name: Mailu MCP
-        group: Hermes Agent
-        url: "tcp://mailu-mcp.hermes-agent.svc.cluster.local:8000"
-        interval: 1m
-        conditions:
-          - "[CONNECTED] == true"
-        alerts:
-          - type: pushover
-
-      - name: Immich MCP
-        group: Hermes Agent
-        url: "tcp://immich-mcp.hermes-agent.svc.cluster.local:8000"
-        interval: 1m
-        conditions:
-          - "[CONNECTED] == true"
         alerts:
           - type: pushover

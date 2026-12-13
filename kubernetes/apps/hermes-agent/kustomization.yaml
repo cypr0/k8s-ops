@@ -9,12 +9,4 @@ components:
 resources:
   - ./namespace.yaml
   - ./hermes-agent/ks.yaml
-  - ./paperless-mcp/ks.yaml
-  - ./nextcloud-mcp/ks.yaml
   - ./firecrawl/ks.yaml
-  - ./mailu-mcp/ks.yaml
-  - ./immich-mcp/ks.yaml
-  - ./wazuh-mcp/ks.yaml
-  - ./proxmox-mcp/ks.yaml
-  - ./opnsense-mcp/ks.yaml
-  - ./portfolio-mcp/ks.yaml

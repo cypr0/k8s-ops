@@ -142,20 +142,13 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
-    # Hermes Agent namespace health checks (webhook, desktop backend,
-    # firecrawl, MCP servers)
+    # Firecrawl health check (hermes-agent namespace)
     - toEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": hermes-agent
       toPorts:
         - ports:
-            - port: "8644"
-              protocol: TCP
-            - port: "9119"
-              protocol: TCP
             - port: "3002"
-              protocol: TCP
-            - port: "8000"
               protocol: TCP
     # Wazuh namespace health checks (dashboard :5601, indexer :9200, and the
     # manager's agent listener :1514 — the port every Wazuh agent depends on)

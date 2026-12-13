@@ -103,11 +103,6 @@ TOOL_ACCESS_GRANTS: dict[str, list[tuple[str, str]]] = {
     # Still adults-only for now: the API key sees a whole personal photo
     # library, which is not the same question as whether it can damage it.
     "immich_photos": [("group_name", ADULTS_GROUP)],
-    # Hands a task to hermes-agent, which runs with a read-only Kubernetes
-    # terminal and its own full-access MCP servers -- so this tool is a
-    # gateway to everything above plus more, regardless of how small its
-    # own method surface looks.
-    "hermes_agent": [("group_name", ADULTS_GROUP)],
 }
 
 

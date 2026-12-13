@@ -9,7 +9,7 @@ Kyverno is this cluster's policy engine for the CIS Kubernetes Benchmark v2.0.1 
 
 ## Architecture at a glance
 - **Depends on:** kube-apiserver (calls its admission webhooks on port 9443), CoreDNS (`kube-system/kube-dns`) for its own DNS egress. No database, cache, or object storage — fully stateless, all state (PolicyReports) lives in the Kubernetes API.
-- **Depended on by:** in principle every pod-creating workload in the cluster, since the admission webhooks match `Pod` cluster-wide — but `features.forceFailurePolicyIgnore.enabled: true` makes every webhook fail open, so nothing actually breaks if Kyverno is down. Referenced by name in `docs/apps/fluent-bit.md`, `docs/apps/nextcloud-mcp.md`, and `docs/apps/flux-operator.md`, each pointing at a specific policy exemption or allow-list entry described below.
+- **Depended on by:** in principle every pod-creating workload in the cluster, since the admission webhooks match `Pod` cluster-wide — but `features.forceFailurePolicyIgnore.enabled: true` makes every webhook fail open, so nothing actually breaks if Kyverno is down. Referenced by name in `docs/apps/fluent-bit.md` and `docs/apps/flux-operator.md`, each pointing at a specific policy exemption or allow-list entry described below.
 
 ## Repo layout
 | File | Purpose |

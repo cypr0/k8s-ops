@@ -8,7 +8,6 @@ resources:
   - ./externalsecret-paperless-token.yaml
   - ./externalsecret-nextcloud-token.yaml
   - ./externalsecret-mailu-credentials.yaml
-  - ./externalsecret-hermes-token.yaml
   - ./externalsecret-immich-token.yaml
   - ./helmrelease.yaml
   - ./httproute.yaml

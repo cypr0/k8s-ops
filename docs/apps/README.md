@@ -38,7 +38,6 @@ check here before assuming a gap means "not interesting."
 | Fluent Bit | monitoring | [fluent-bit.md](fluent-bit.md) |
 | Flux Instance | flux-system | [flux-instance.md](flux-instance.md) |
 | flux-operator | flux-system | [flux-operator.md](flux-operator.md) |
-| flux-operator-mcp | flux-system | [flux-operator-mcp.md](flux-operator-mcp.md) |
 | Gatus | monitoring | [gatus.md](gatus.md) |
 | GitLab | gitlab | [gitlab.md](gitlab.md) |
 | GitLab Runner | gitlab-runner | [gitlab-runner.md](gitlab-runner.md) |
@@ -54,22 +53,16 @@ check here before assuming a gap means "not interesting."
 | Kyverno | kyverno | [kyverno.md](kyverno.md) |
 | Loki | monitoring | [loki.md](loki.md) |
 | Mailu | mail | [mailu.md](mailu.md) |
-| mailu-mcp | hermes-agent | [mailu-mcp.md](mailu-mcp.md) |
 | Metrics Server | kube-system | [metrics-server.md](metrics-server.md) |
 | Nextcloud | nextcloud | [nextcloud.md](nextcloud.md) |
 | nextcloud-exporter | nextcloud | [nextcloud-exporter.md](nextcloud-exporter.md) |
-| nextcloud-mcp | hermes-agent | [nextcloud-mcp.md](nextcloud-mcp.md) |
 | OIDC RBAC | security | [oidc-rbac.md](oidc-rbac.md) |
 | Open Terminal | open-webui | [open-terminal.md](open-terminal.md) |
 | Open WebUI | open-webui | [open-webui.md](open-webui.md) |
-| opnsense-mcp | hermes-agent | [opnsense-mcp.md](opnsense-mcp.md) |
 | paperless-exporter | paperless | [paperless-exporter.md](paperless-exporter.md) |
-| paperless-mcp | hermes-agent | [paperless-mcp.md](paperless-mcp.md) |
 | paperless-ngx | paperless | [paperless-ngx.md](paperless-ngx.md) |
 | plugin-barman-cloud | database | [plugin-barman-cloud.md](plugin-barman-cloud.md) |
-| portfolio-mcp | hermes-agent | [portfolio-mcp.md](portfolio-mcp.md) |
 | Proxmox Ansible | automation | [proxmox-ansible.md](proxmox-ansible.md) |
-| proxmox-mcp | hermes-agent | [proxmox-mcp.md](proxmox-mcp.md) |
 | Reloader | kube-system | [reloader.md](reloader.md) |
 | retry | velero | [retry.md](retry.md) |
 | Spegel | kube-system | [spegel.md](spegel.md) |
@@ -78,5 +71,4 @@ check here before assuming a gap means "not interesting."
 | Trivy Operator | trivy-system | [trivy.md](trivy.md) |
 | velero | velero | [velero.md](velero.md) |
 | Wazuh | wazuh | [wazuh.md](wazuh.md) |
-| wazuh-mcp | hermes-agent | [wazuh-mcp.md](wazuh-mcp.md) |
 | Whiteboard | nextcloud | [whiteboard.md](whiteboard.md) |

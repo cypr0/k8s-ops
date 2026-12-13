@@ -39,10 +39,6 @@ spec:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": wazuh
             app: wazuh-ioc-feeds
-        # hermes-agent's read-only SOC MCP server (user hermes-soc, role readonly).
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": hermes-agent
-            app.kubernetes.io/name: wazuh-mcp
         # ../config/job-setup.yaml, step isms-access (Wazuh API RBAC).
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": wazuh
@@ -131,10 +127,6 @@ spec:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": monitoring
             app.kubernetes.io/name: gatus
-        # hermes-agent's read-only SOC MCP server (internal user hermes-soc).
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": hermes-agent
-            app.kubernetes.io/name: wazuh-mcp
         # ISMS collector (internal user isms-collector: search on
         # wazuh-alerts-* and wazuh-states-vulnerabilities-* with DLS/FLS, see
         # ../config/job-setup.yaml).

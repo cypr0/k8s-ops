@@ -1,14 +1,17 @@
 ---
+# HERMES_HOME. Renamed from hermes-agent-data on 2026-12-13 when the agent
+# went back to a vanilla install (no profiles, no cron jobs, no MCP servers):
+# a new name gives a clean home, and Flux prunes the old claim. Velero's
+# backups of the hermes-agent namespace still hold the old volume.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: hermes-agent-data
+  name: hermes-agent-home
   labels:
     app.kubernetes.io/name: hermes-agent
 spec:
-  # Single replica only (HERMES_HOME holds mutable state -- config, WhatsApp
-  # session, memory) -- ReadWriteOnce is enough, no need for RWX/zfs-nfs's
-  # multi-attach.
+  # Single replica only (HERMES_HOME holds mutable state: sessions, memory,
+  # skills) -- ReadWriteOnce is enough.
   accessModes:
     - ReadWriteOnce
   storageClassName: zfs-nfs

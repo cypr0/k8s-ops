@@ -129,26 +129,10 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
-    # mailu-mcp (kubernetes/apps/hermes-agent/mailu-mcp/), replacing the
-    # former sogo-mcp: IMAP (read-only mailbox tools) + CalDAV (front's
-    # /webdav/ path, proxying Radicale) for both the owner's and Ann's
-    # mailboxes. Same in-cluster-via-public-hostname reasoning as the
-    # paperless-ngx rule above.
-    - fromEndpoints:
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": hermes-agent
-            app.kubernetes.io/name: mailu-mcp
-      toPorts:
-        - ports:
-            - port: "993"
-              protocol: TCP
-            - port: "443"
-              protocol: TCP
     # The mailu_full Open WebUI Tool (kubernetes/apps/open-webui/open-webui/
-    # app/tools/mailu_full.py) -- a byte-identical mirror of the file
-    # mailu-mcp runs, so the same IMAP + CalDAV/CardDAV ports, reached the
-    # same way. Kept as its own rule rather than folded into the mailu-mcp
-    # one above so revoking either caller is a single-block deletion.
+    # app/tools/mailu_full.py): IMAP (mailbox tools) + CalDAV/CardDAV
+    # (front's /webdav/ path, proxying Radicale). Same in-cluster-via-
+    # public-hostname reasoning as the paperless-ngx rule above.
     - fromEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": open-webui
@@ -162,7 +146,7 @@ spec:
     # Authentik, Immich and Nextcloud's outbound notification mail, all
     # migrated off the old external mail server onto this shared "noreply"
     # mailbox (authenticated submission port). Same in-cluster-via-
-    # public-hostname reasoning as the paperless-ngx/mailu-mcp rules above.
+    # public-hostname reasoning as the paperless-ngx rule above.
     - fromEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": security

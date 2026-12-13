@@ -7,7 +7,7 @@
 ## What it does here
 The cluster's chat UI in front of OpenRouter-hosted LLMs, with OIDC SSO via Authentik, a pgvector-backed RAG pipeline (dedicated Tika instance for document text extraction), Firecrawl-backed web search, **five bundled "Tools"** (Python files under `tools/`) reaching this cluster's Paperless-ngx, Nextcloud, Mailu/Radicale, Immich and `hermes-agent`, and a **GitOps-managed workspace** (`workspace/`) that declares Open WebUI groups and workspace models — currently a locked-down "Lern-Buddy" model for the household's children. Local Ollama inference was deprovisioned — CPU-only inference on this cluster's worker VMs throttled to ~2 tok/s — so all chat now routes through OpenRouter (`kubernetes/apps/open-webui/open-webui/app/helmrelease.yaml:47-51`).
 
-Four of the five tool source files are mirrored (not shared at runtime) into `kubernetes/apps/hermes-agent/{paperless,nextcloud,mailu,immich}-mcp/app/` to also serve as standalone MCP servers for `hermes-agent`. `hermes_agent.py` has no mirror — it points *at* hermes-agent, so a mirror would be a loop.
+The four tool source files used to be mirrored into standalone MCP servers for `hermes-agent` (`kubernetes/apps/hermes-agent/{paperless,nextcloud,mailu,immich}-mcp/`); those were removed on 2026-12-13, so the copies here are the only ones. References to "mirrors" and to hermes-agent in the module docstrings are history.
 
 ## Architecture at a glance
 - **Depends on:**
@@ -17,9 +17,9 @@ Four of the five tool source files are mirrored (not shared at runtime) into `ku
   - Firecrawl (`hermes-agent` namespace, Service `firecrawl-api:3002`) — web-search backend, replacing a flaky searxng sidecar (`kubernetes/apps/open-webui/open-webui/app/helmrelease.yaml:53-67`)
   - Tika (namespace `open-webui`, separate app dir `kubernetes/apps/open-webui/tika/`) — dedicated `apache/tika` instance for RAG document text extraction (`CONTENT_EXTRACTION_ENGINE: tika`)
   - Open Terminal (namespace `open-webui`, separate app dir `kubernetes/apps/open-webui/open-terminal/`) — multi-user shell sandbox; this app's backend proxies user terminal requests to it on `:8000` (`kubernetes/apps/open-webui/open-webui/app/ciliumnetworkpolicy.yaml:82-91`)
-  - Paperless-ngx REST API, Nextcloud WebDAV/OCS API, Mailu (IMAP :993 + Radicale CalDAV/CardDAV via `front` :443), Immich REST API (:2283) and hermes-agent's webhook platform (:8644) — reached only when a user invokes the corresponding bundled Tool (see [Tools](#tools))
-  - ExternalSecret → 1Password items `openwebui`, `openrouter`, `dragonfly`, `nextcloud`, `paperless`, `mailu-philipp`, `mailu-anna`, `hermes-agent`, `immich`
-- **Depended on by:** none at the infrastructure level — this is a leaf, user-facing app. Four of its Tool source files are manually mirrored (not a live runtime dependency) into `hermes-agent`'s `paperless-mcp`, `nextcloud-mcp`, `mailu-mcp` and `immich-mcp` standalone MCP servers, kept in sync by hand (see `docs/apps/paperless-mcp.md`, `docs/apps/nextcloud-mcp.md`, `docs/apps/mailu-mcp.md`, `docs/apps/immich-mcp.md`). For `mailu_full.py` the mirror runs the *other* way round: it was written for `mailu-mcp` first and only later grew an Open WebUI counterpart.
+  - Paperless-ngx REST API, Nextcloud WebDAV/OCS API, Mailu (IMAP :993 + Radicale CalDAV/CardDAV via `front` :443), Immich REST API (:2283) — reached only when a user invokes the corresponding bundled Tool (see [Tools](#tools))
+  - ExternalSecret → 1Password items `openwebui`, `openrouter`, `dragonfly`, `nextcloud`, `paperless`, `mailu-philipp`, `mailu-anna`, `immich`
+- **Depended on by:** none at the infrastructure level — this is a leaf, user-facing app.
 
 ## Repo layout
 | File | Purpose |
@@ -30,7 +30,6 @@ Four of the five tool source files are mirrored (not shared at runtime) into `ku
 | `kubernetes/apps/open-webui/open-webui/app/externalsecret-paperless-token.yaml` | Paperless API token for the `paperless_full` Tool |
 | `kubernetes/apps/open-webui/open-webui/app/externalsecret-nextcloud-token.yaml` | Nextcloud admin credentials for the `nextcloud_full` Tool |
 | `kubernetes/apps/open-webui/open-webui/app/externalsecret-mailu-credentials.yaml` | Both mailboxes' real Mailu credentials for the `mailu_full` Tool |
-| `kubernetes/apps/open-webui/open-webui/app/externalsecret-hermes-token.yaml` | hermes-agent webhook shared secret for the `hermes_agent` Tool |
 | `kubernetes/apps/open-webui/open-webui/app/externalsecret-immich-token.yaml` | Immich API key for the `immich_photos` Tool — **the one credential that must be created by hand**, see [Secrets](#secrets) |
 | `kubernetes/apps/open-webui/open-webui/app/httproute.yaml` | Gateway routing (`envoy-internal` only) |
 | `kubernetes/apps/open-webui/open-webui/app/ciliumnetworkpolicy.yaml` | Network policy for both `open-webui` and its co-located `tika` deployment |
@@ -42,16 +41,10 @@ Four of the five tool source files are mirrored (not shared at runtime) into `ku
 | `kubernetes/apps/open-webui/open-webui/app/tools/nextcloud_full.py` | Open WebUI Tool: full Nextcloud Client API access (22 methods) |
 | `kubernetes/apps/open-webui/open-webui/app/tools/mailu_full.py` | Open WebUI Tool: Mailu IMAP (read-only) + Radicale CalDAV/CardDAV (read/write) (13 methods) |
 | `kubernetes/apps/open-webui/open-webui/app/tools/immich_photos.py` | Open WebUI Tool: Immich photo search/albums/people, read-mostly (14 methods) |
-| `kubernetes/apps/open-webui/open-webui/app/tools/hermes_agent.py` | Open WebUI Tool: hand a task to hermes-agent, fire-and-forget (3 methods) |
 | `kubernetes/apps/open-webui/open-webui/app/workspace/` | GitOps-managed groups + workspace models (see [Workspace](#workspace-groups-and-models)) |
 | `kubernetes/apps/open-webui/open-webui/app/workspace/workspace.yaml` | The declaration: group permission sets, the Lern-Buddy model and its system prompt |
 | `kubernetes/apps/open-webui/open-webui/app/workspace/sync_workspace.py` | The sync script the workspace Job runs |
 | `kubernetes/apps/open-webui/open-webui/app/workspace/job-sync-workspace.yaml` | Post-reconcile Job that writes groups/models into the Open WebUI DB |
-
-## Hermes agents as models
-`workspace/workspace.yaml` → `openai_connections` declares ten connections to hermes-agent's API server: the Chief of Staff (`/v1`) and one per specialist profile (`/p/<profile>/v1`), all with prefix `hermes`. `sync_workspace.py` (`_sync_openai_connections`) adds them by URL to the per-key config rows `openai.api_base_urls` / `api_keys` / `api_configs` (Open WebUI ≥ 0.13 stores config per key; the OpenAI router reads them on every request, so no restart is needed). It never touches connections it doesn't list (OpenRouter and other admin-UI connections). The key comes from `open-webui-hermes-secret` / `HERMES_API_SERVER_KEY`.
-
-**Visibility:** a connection model with no row in the `models` table is shown to admins only (`utils/models.py` `get_filtered_models`). The Hermes models deliberately have none, because they act on the owner's mail, finances and infrastructure. Don't add a `models[]` entry or access grant for them casually.
 
 ## Secrets
 | ExternalSecret | 1Password item / field(s) | Consumer |
@@ -59,8 +52,7 @@ Four of the five tool source files are mirrored (not shared at runtime) into `ku
 | `open-webui` (`externalsecret.yaml`) | item `openwebui`: `OPENWEBUI_DB_PASS` (→ `DATABASE_URL`, `PGVECTOR_DB_URL`), `OPENWEBUI_OIDC_CLIENT_ID`/`OPENWEBUI_OIDC_CLIENT_SECRET`, `OPENWEBUI_SECRET_KEY`; item `openrouter`: `OPENROUTER_OPENWEBUI_API_KEY` (→ `OPENAI_API_KEY`); item `dragonfly`: `DRAGONFLY_PASSWORD` (→ `REDIS_URL`, `WEBSOCKET_REDIS_URL`) | `envFrom` secret `open-webui-secret` on the `app` container; also `envFrom` on the tool-sync Job (`tools/job-sync-tools.yaml`) for `DATABASE_URL`/`WEBUI_SECRET_KEY` |
 | `open-webui-paperless-token` (`externalsecret-paperless-token.yaml`) | item `paperless`: `PAPERLESS_API_TOKEN` — same item/field `kubernetes/apps/paperless/paperless-ngx/app/externalsecret.yaml` reads | `envFrom` secret `open-webui-paperless-secret`; auto-fills `tools/paperless_full.py`'s `Valves.API_TOKEN` default |
 | `open-webui-nextcloud-token` (`externalsecret-nextcloud-token.yaml`) | item `nextcloud`: `NEXTCLOUD_ADMIN_USERNAME`/`NEXTCLOUD_ADMIN_PASSWORD` — same item/fields `kubernetes/apps/nextcloud/nextcloud/app/externalsecret.yaml` reads, templated here as `NEXTCLOUD_USERNAME`/`NEXTCLOUD_PASSWORD` | `envFrom` secret `open-webui-nextcloud-secret`; auto-fills `tools/nextcloud_full.py`'s `Valves` |
-| `open-webui-mailu-credentials` (`externalsecret-mailu-credentials.yaml`) | items `mailu-philipp` / `mailu-anna`, fields `username`/`password` — the same two items `kubernetes/apps/hermes-agent/mailu-mcp/app/externalsecret.yaml` reads | `envFrom` secret `open-webui-mailu-secret`; auto-fills `tools/mailu_full.py`'s per-mailbox `Valves` |
-| `open-webui-hermes-token` (`externalsecret-hermes-token.yaml`) | item `hermes-agent`: `HERMES_WEBHOOK_SHARED_SECRET` — the same field hermes-agent's own ExternalSecret reads, templated here as `HERMES_WEBHOOK_SECRET` | `envFrom` secret `open-webui-hermes-secret`; auto-fills `tools/hermes_agent.py`'s `Valves` |
+| `open-webui-mailu-credentials` (`externalsecret-mailu-credentials.yaml`) | items `mailu-philipp` / `mailu-anna`, fields `username`/`password` | `envFrom` secret `open-webui-mailu-secret`; auto-fills `tools/mailu_full.py`'s per-mailbox `Valves` |
 | `open-webui-immich-token` (`externalsecret-immich-token.yaml`) | item `immich`: `IMMICH_API_KEY` — **a field that does not exist until someone creates it**, see below | `envFrom` secret `open-webui-immich-secret`, wired `optional: true`; auto-fills `tools/immich_photos.py`'s `Valves` |
 
 **The Immich key is the one prerequisite this app cannot provision for itself.** Immich has no service-account concept: API keys are minted only by a signed-in user under *Account Settings → API Keys*, and that instance is OIDC-only with `passwordLogin.enabled: false`. Create one as the user whose photos the tool should see, scope it to `asset.read`/`asset.view`/`asset.update`/`album.read`/`album.create`/`album.update`/`person.read`/`server.about`, and add it as a new `IMMICH_API_KEY` field on the **existing** 1Password `immich` item. Its `envFrom` entry is marked `optional: true` on purpose (`helmrelease.yaml`): without that, a missing field would leave the Secret uncreated and the pod stuck in `CreateContainerConfigError` — the whole chat UI down because one of five tools has no credential. With it, the pod starts and `immich_photos` reports "No Immich API key configured" when used. `kubernetes/apps/hermes-agent/immich-mcp/` reads the same field and has no such fallback, because that pod has no other job.
@@ -75,8 +67,8 @@ Two more ExternalSecrets outside this app's directory read the same `openwebui` 
 - **SSO:** OIDC via Authentik, `OAUTH_PROVIDER_NAME: Authentik`, issuer `https://id.${SECRET_DOMAIN}/application/o/open-webui/.well-known/openid-configuration`. Password login is disabled (`ENABLE_LOGIN_FORM: "false"`, `ENABLE_SIGNUP: "false"`); the app is OIDC-only. Group claims are enabled (`OAUTH_GROUP_CLAIM: groups`, `ENABLE_OAUTH_GROUP_MANAGEMENT`/`ENABLE_OAUTH_GROUP_CREATION: "true"`) via a custom scope mapping — blueprint `kubernetes/apps/security/authentik/app/blueprints/05-open-webui-oidc.yaml`.
 - **CiliumNetworkPolicy** (`ciliumnetworkpolicy.yaml`, two policies — one for `open-webui`, one for the co-located `tika`):
   - Ingress allowed only from `envoy` pods (namespace `network`, port 8090) and Gatus health checks (namespace `monitoring`).
-  - Egress allowed to: CoreDNS, Postgres/Redis in the `database` namespace, the in-namespace `tika` Service, Paperless (namespace `paperless`, port 80), Nextcloud (namespace `nextcloud`, port 80 post-DNAT), Immich (namespace `immich`, port 2283), Mailu (namespace `mail`, ports 993 + 443), hermes-agent (namespace `hermes-agent`, port 8644), Open Terminal (namespace `open-webui`, port 8000), Authentik via `envoy` on port 10443 (OIDC), Firecrawl's `api` Service (namespace `hermes-agent`, port 3002), and unrestricted `world` egress on 80/443 for OpenRouter **and for Open WebUI's own on-demand `pip install` of a Tool's `requirements:` frontmatter** (see [Known quirks](#known-quirks)).
-  - The matching ingress rules live in the target apps' own policies: `kubernetes/apps/immich/immich/app/ciliumnetworkpolicy.yaml`, `kubernetes/apps/mail/mailu/app/ciliumnetworkpolicy.yaml` and `kubernetes/apps/hermes-agent/hermes-agent/app/ciliumnetworkpolicy.yaml` each grew a block for this app.
+  - Egress allowed to: CoreDNS, Postgres/Redis in the `database` namespace, the in-namespace `tika` Service, Paperless (namespace `paperless`, port 80), Nextcloud (namespace `nextcloud`, port 80 post-DNAT), Immich (namespace `immich`, port 2283), Mailu (namespace `mail`, ports 993 + 443), Open Terminal (namespace `open-webui`, port 8000), Authentik via `envoy` on port 10443 (OIDC), Firecrawl's `api` Service (namespace `hermes-agent`, port 3002), and unrestricted `world` egress on 80/443 for OpenRouter **and for Open WebUI's own on-demand `pip install` of a Tool's `requirements:` frontmatter** (see [Known quirks](#known-quirks)).
+  - The matching ingress rules live in the target apps' own policies: `kubernetes/apps/immich/immich/app/ciliumnetworkpolicy.yaml`, and `kubernetes/apps/mail/mailu/app/ciliumnetworkpolicy.yaml` each grew a block for this app.
 - **Client IP is set by Envoy, not by the client (since 2026-10-17).** The route's `RequestHeaderModifier` overwrites `X-Forwarded-For` and `X-Real-IP` with `%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%`. The image's `start.sh` runs uvicorn with `--forwarded-allow-ips '*'`, which takes the leftmost XFF entry. Without the overwrite, a LAN client chose the IP behind the per-IP MFA limiter (`routers/mfa.py`), the audit `source_ip` and the MFA security events. The sign-in limiter is keyed by email and was never affected. Background: `docs/apps/envoy-gateway.md` (Client IP).
 
 ## Tools
@@ -88,7 +80,6 @@ Five Python files under `tools/`, synced into the DB by `tools/job-sync-tools.ya
 | `nextcloud_full` | Nextcloud WebDAV + OCS | Full, incl. destructive, as the **real super-admin** |
 | `mailu_full` | Mailu IMAP + Radicale CalDAV/CardDAV | Mail **read-only**; calendar and contacts read/write — and Radicale has **no trash**, so those deletes are final |
 | `immich_photos` | Immich REST API | Read-mostly: create album, add to album, favorite/description/rating. **No delete, and `raw_request` refuses the `DELETE` verb** |
-| `hermes_agent` | hermes-agent webhook `:8644` | Hands over a task; fire-and-forget |
 
 ### Why they are shaped the way they are (token budget)
 Every enabled tool's method signatures and docstrings are compiled into JSON schemas and injected into the model's context **on every chat turn**. `paperless_full` v1 spelled out one typed method per API operation — 139 of them — and `nextcloud_full` v1 had 85. Measured with Open WebUI's own `get_tool_specs()`:
