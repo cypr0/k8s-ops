@@ -69,6 +69,8 @@ Benchmark 1.0.0 via DEBIAN13-CIS 1.1.1, Level 1 + 2, `disruption_high`. Everythi
 | 5.2.4 sudo password | `ansible` has NOPASSWD sudo | Automation user without a password. Key-only SSH, `AllowUsers ansible`, every sudo call audited. Same decision as the PVE host |
 | 6.1.1.2.x journal-remote | off | No journal-remote server; logs reach Wazuh through the agent |
 | 6.2.2.2 audit log retention | `max_log_file_action = rotate` (50 MB) | `keep_logs` would fill `/var/log/audit` and then halt; disk-full and admin-space-left still halt |
+| 2.1.19 web server | nginx stays installed | It is the TLS proxy for the sandbox API. Without the exception the role removes it every night and `sandbox.yml` reinstalls it minutes later (TLS outage in between) |
+| 7.1.11 world-writable files | reported, not changed (`deb13cis_no_world_write_adjust: false`) | The role's scan walks every local mount, including Docker storage and container overlays, and would rewrite files inside the runner's volume. Sticky bits on world-writable directories are still set |
 | 1.3.1.3 AppArmor enforcing | implemented in `cis.yml`, not by the role | The role's blanket `aa-enforce /etc/apparmor.d/*` breaks Docker (see Known quirks). Result: 0 profiles in complain mode, shipped unconfined profiles stay unconfined |
 
 Beyond the role, `cis.yml`:
