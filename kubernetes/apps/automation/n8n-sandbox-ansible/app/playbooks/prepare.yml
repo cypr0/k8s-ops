@@ -34,7 +34,6 @@
         name:
           - qemu-guest-agent
           - lvm2
-          - rsync
         state: present
         update_cache: true
         cache_valid_time: 3600
@@ -69,6 +68,12 @@
           register: disk_fs
           changed_when: false
           failed_when: (disk_fs.stdout | trim) not in ["", "LVM2_member"]
+
+        # Only for the copy below; CIS 2.1.13 removes it again afterwards.
+        - name: rsync for the one-time copy
+          ansible.builtin.apt:
+            name: rsync
+            state: present
 
         - name: Volume group
           community.general.lvg:
