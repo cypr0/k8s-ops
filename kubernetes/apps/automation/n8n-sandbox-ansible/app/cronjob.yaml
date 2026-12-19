@@ -36,7 +36,7 @@ spec:
             - name: ansible
               # Plain Alpine with Alpine's ansible package (one interpreter;
               # see proxmox-ansible for why not python:*-alpine).
-              image: alpine:3.25.0
+              image: alpine:3.25.1
               command:
                 - "/bin/sh"
                 - "/scripts/run.sh"
