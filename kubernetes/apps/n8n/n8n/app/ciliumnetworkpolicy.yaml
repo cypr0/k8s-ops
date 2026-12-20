@@ -18,6 +18,15 @@ spec:
         - ports:
             - port: "5678"
               protocol: TCP
+    # Paperless workflow webhook (document added) -> document pipeline.
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": paperless
+            app.kubernetes.io/name: paperless
+      toPorts:
+        - ports:
+            - port: "5678"
+              protocol: TCP
     # /metrics (serviceMonitor) and the Gatus readiness check.
     - fromEndpoints:
         - matchLabels:
@@ -66,6 +75,15 @@ spec:
       toPorts:
         - ports:
             - port: "8443"
+              protocol: TCP
+    # Paperless REST API for the document pipeline (workflows/).
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": paperless
+            app.kubernetes.io/name: paperless
+      toPorts:
+        - ports:
+            - port: "80"
               protocol: TCP
     # External APIs used by workflows (OpenRouter, ...), templates and
     # community-node installs. In-cluster targets (Paperless, Mailu,

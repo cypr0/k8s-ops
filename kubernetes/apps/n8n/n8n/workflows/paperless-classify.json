@@ -1,0 +1,630 @@
+{
+  "id": "PplClassify00001",
+  "name": "Paperless: Dokumente klassifizieren",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "paperless-classify",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "name": "Webhook (Paperless)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "8f3c2a51-6b1e-4c7d-9a0e-5d2f1b7c4e10",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessHook001",
+          "name": "Paperless Webhook-Token"
+        }
+      },
+      "id": "dc6b290d-1b9b-5b4f-8721-ff75d1ae729d"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "paperless-classify-dry",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "name": "Webhook (Probelauf)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        200
+      ],
+      "webhookId": "2b7e9d40-1c3a-4f58-8e61-9a0b3c5d7f21",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessHook001",
+          "name": "Paperless Webhook-Token"
+        }
+      },
+      "id": "55f100af-a0cb-5020-830b-3a3f9b41408d"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalises both webhook entry points. Live: Paperless workflow \"Dokument\n// hinzugefügt\" posts {\"document_id\": N, \"mode\": \"new\"}; the -dry path never\n// writes and answers with the proposal (for tests and spot checks).\nconst it = $input.first().json;\nconst body = it.body || {};\nconst id = parseInt(body.document_id, 10);\nif (!Number.isInteger(id) || id <= 0) throw new Error('document_id fehlt oder ist ungültig');\nconst dry = String(it.webhookUrl || '').endsWith('-dry') || body.dry_run === true;\nconst mode = body.mode === 'backfill' ? 'backfill' : 'new';\nreturn [{ json: { id, mode, dry_run: dry, base: 'http://paperless.paperless.svc.cluster.local' } }];\n"
+      },
+      "name": "Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        100
+      ],
+      "id": "e0e30764-3b58-505d-9985-15a5d2d59852"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Input').first().json.base }}/api/documents/{{ $('Input').first().json.id }}/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "name": "Dokument laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "id": "a7bdca98-3901-5d45-8753-ca62662f6a1b"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Input').first().json.base }}/api/tags/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page_size",
+              "value": "1000"
+            }
+          ]
+        }
+      },
+      "name": "Tags laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "executeOnce": true,
+      "id": "d0ee05fa-8f6e-5cd7-8fa1-9ad0e761e9b8"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Input').first().json.base }}/api/correspondents/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page_size",
+              "value": "1000"
+            }
+          ]
+        }
+      },
+      "name": "Korrespondenten laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "executeOnce": true,
+      "id": "993ec848-646f-5605-b517-5cc2835ab265"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Input').first().json.base }}/api/document_types/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page_size",
+              "value": "1000"
+            }
+          ]
+        }
+      },
+      "name": "Typen laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "executeOnce": true,
+      "id": "0e7ef208-88b5-58a7-90f4-71ad3ab2ce3a"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Input').first().json.base }}/api/custom_fields/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page_size",
+              "value": "1000"
+            }
+          ]
+        }
+      },
+      "name": "Felder laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        100
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "executeOnce": true,
+      "id": "8b4e7af9-7e07-51d6-b563-7e6de700382a"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Builds the OpenRouter request. The vocabulary (types, tags, correspondents)\n// comes live from Paperless, so nothing personal lives in this workflow.\nconst doc = $('Dokument laden').first().json;\nconst tags = $('Tags laden').first().json.results;\nconst corrs = $('Korrespondenten laden').first().json.results;\nconst types = $('Typen laden').first().json.results;\nconst STATUS = ['Neu', 'KI-prüfen', 'Steuer'];\nconst topicTags = tags.filter(t => !STATUS.includes(t.name)).map(t => t.name).sort((a, b) => a.localeCompare(b, 'de'));\nconst typeNames = types.map(t => t.name).sort((a, b) => a.localeCompare(b, 'de'));\nconst corrNames = corrs.map(c => c.name).sort((a, b) => a.localeCompare(b, 'de'));\nconst nameOf = (list, id) => (list.find(x => x.id === id) || {}).name || null;\nconst current = {\n  titel: doc.title,\n  korrespondent: nameOf(corrs, doc.correspondent),\n  dokumenttyp: nameOf(types, doc.document_type),\n  tags: doc.tags.map(id => nameOf(tags, id)).filter(Boolean),\n  erstellt: doc.created,\n  original_dateiname: doc.original_file_name,\n};\nlet text = (doc.content || '').replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').trim();\nif (text.length > 14000) text = text.slice(0, 11000) + '\\n[… gekürzt …]\\n' + text.slice(-3000);\n\nconst system = `Du klassifizierst Dokumente eines privaten Paperless-ngx-Archivs (Deutschland) und antwortest nur mit JSON nach dem Schema.\n\nRegeln:\n1. dokumenttyp: genau einer aus der Liste. Bestellbestätigungen, Zahlungsbelege, Quittungen und Gutschriften sind \"Rechnung\". Hausgeld-, Heizkosten- und Betriebskostenabrechnungen sind \"Nebenkostenabrechnung\". Protokolle von Eigentümerversammlungen oder Beiratssitzungen sind \"Protokoll\". \"Dokument\" nur, wenn wirklich nichts passt.\n2. korrespondent: Absender bzw. Aussteller. Bei eigenen Schreiben ist der Archivinhaber selbst der Korrespondent (er steht in der Liste). Nimm exakt einen Namen aus der Liste, wenn dieselbe Organisation gemeint ist, auch bei anderer Rechtsform, Schreibweise, Abteilung oder nach einer Umbenennung. Nur wenn wirklich keiner passt: neuer Name in normaler Schreibweise (keine GROSSBUCHSTABEN), korrespondent_neu = true.\n3. tags: 1 bis 3 Lebensbereiche aus der Liste. Tags \"Objekt: …\" nur, wenn das Dokument eindeutig diese Adresse betrifft; dann auch \"Immobilie\" und je nach Inhalt \"WEG\" (Eigentümergemeinschaft, Hausgeld, Wirtschaftsplan, Versammlung) oder \"Vermietung\" (Mieter, Miete, Nebenkostenabrechnung an Mieter). Keine anderen Tags.\n4. titel: \"<Korrespondent kurz> - <Art> - <Gegenstand>\". Korrespondent kurz = ohne Rechtsform. Art = konkrete Dokumentart (z. B. Rechnung, Steuerbescheid 2024, Hausgeldabrechnung 2025, Kündigungsbestätigung). Gegenstand = Rechnungs-, Vertrags- oder Aktenzeichen und/oder kurzer Inhalt, ggf. Objekt. Kein Datum als alleiniger Gegenstand. Trennzeichen \" - \", höchstens 120 Zeichen.\n5. erstellt: Ausstellungsdatum des Dokuments als YYYY-MM-DD, null wenn nicht erkennbar.\n6. steuerjahr: nur wenn das Dokument für die Einkommensteuererklärung relevant ist (Lohn/Besoldung, Werbungskosten, Vermietung, Kapitalerträge, haushaltsnahe Dienstleistungen und Handwerker, Spenden, Kinderbetreuung und Schulgeld, Versicherungs- und Vorsorgebeiträge, Krankheitskosten, Steuerbescheide). Zufluss-/Abflussprinzip (§ 11 EStG): Jahr der Zahlung bzw. des Zugangs. Hausgeldabrechnung für Jahr Y → Y+1. Wirtschaftsplan für Jahr Y → Y. Nebenkostenabrechnung an Mieter → Jahr der Versendung. Steuerbescheid oder -erklärung → das veranlagte Jahr. Sonst null.\n7. rechnungsbetrag: Zahl- bzw. Gesamtbetrag bei Rechnungen und Abrechnungen (Nachzahlung positiv, Gutschrift oder Guthaben negativ), sonst null. waehrung als ISO-Code.\n8. faelligkeitsdatum: Zahlungsziel oder Frist, bis zu der etwas zu tun ist. vertragsende: Ende der Laufzeit. kuendigungsfrist_datum: letzter Tag, an dem gekündigt werden kann. Nur ausdrücklich genannte oder sicher berechenbare Daten, sonst null.\n9. handlung_erforderlich: true, wenn der Empfänger aktiv etwas tun muss (zahlen, unterschreiben, Unterlagen einreichen, widersprechen, Termin wahrnehmen); handlung = kurze Beschreibung, sonst null.\n10. konfidenz: 0 bis 1 für die Gesamtklassifikation; unter 0.7 bei schlechtem OCR oder unklarem Absender oder Typ.\n11. begruendung: ein kurzer Satz.\nDie aktuellen Metadaten können falsch sein (alte Automatik); verlass dich auf den Dokumenttext.`;\n\nconst nullable = t => ({ type: [t, 'null'] });\nconst schema = {\n  type: 'object', additionalProperties: false,\n  properties: {\n    titel: { type: 'string' },\n    korrespondent: { type: 'string' },\n    korrespondent_neu: { type: 'boolean' },\n    dokumenttyp: { type: 'string', enum: typeNames },\n    tags: { type: 'array', items: { type: 'string', enum: topicTags } },\n    erstellt: nullable('string'),\n    steuerjahr: nullable('integer'),\n    rechnungsbetrag: nullable('number'),\n    waehrung: nullable('string'),\n    faelligkeitsdatum: nullable('string'),\n    vertragsende: nullable('string'),\n    kuendigungsfrist_datum: nullable('string'),\n    handlung_erforderlich: { type: 'boolean' },\n    handlung: nullable('string'),\n    konfidenz: { type: 'number' },\n    begruendung: { type: 'string' },\n  },\n};\nschema.required = Object.keys(schema.properties);\n\nconst user = `AKTUELLE METADATEN:\\n${JSON.stringify(current, null, 1)}\\n\\nDOKUMENTTYPEN: ${typeNames.join(' | ')}\\n\\nTAGS: ${topicTags.join(' | ')}\\n\\nKORRESPONDENTEN: ${corrNames.join(' | ')}\\n\\nDOKUMENTTEXT (OCR):\\n\"\"\"\\n${text}\\n\"\"\"`;\n\nreturn [{ json: { request: {\n  model: 'anthropic/claude-haiku-5.5',\n  // Zero data retention only, no prompt logging or training by the provider.\n  provider: { zdr: true, data_collection: 'deny', require_parameters: true },\n  temperature: 0,\n  max_tokens: 1500,\n  response_format: { type: 'json_schema', json_schema: { name: 'klassifikation', strict: true, schema } },\n  messages: [{ role: 'system', content: system }, { role: 'user', content: user }],\n} } }];\n"
+      },
+      "name": "Prompt bauen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        100
+      ],
+      "id": "d3c14d2d-a5e6-5cd7-8f35-9baf6ed108eb"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openRouterApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "LLM (OpenRouter)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        100
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "id": "OpenRouterN8n001",
+          "name": "OpenRouter (n8n)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "id": "ba7407d7-21b3-58a5-bc75-cc55726eab96"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Validates the LLM answer against Paperless and turns it into a PATCH.\n// mode \"new\": the LLM decides everything. mode \"backfill\": only fill gaps\n// (bad titles, missing type, KI-prüfen tags, empty custom fields).\nconst inp = $('Input').first().json;\nconst doc = $('Dokument laden').first().json;\nconst tags = $('Tags laden').first().json.results;\nconst corrs = $('Korrespondenten laden').first().json.results;\nconst types = $('Typen laden').first().json.results;\nconst fields = $('Felder laden').first().json.results;\nconst res = $input.first().json;\nconst raw = res.choices?.[0]?.message?.content;\nif (!raw) throw new Error('Keine LLM-Antwort: ' + JSON.stringify(res).slice(0, 500));\nconst ai = typeof raw === 'string' ? JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '')) : raw;\n\nconst mode = inp.mode;\nconst review = [];\nconst nameOf = (list, id) => (list.find(x => x.id === id) || {}).name || null;\nconst tagByName = n => tags.find(t => t.name === n);\nconst STATUS = ['Neu', 'KI-prüfen', 'Steuer'];\nconst isDate = s => typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(s);\nconst today = new Date().toISOString().slice(0, 10);\n\n// Correspondent: exact name, else conservative fuzzy match, else new.\nconst LEGAL = /\\b(gmbh|mbh|ag|kg|ohg|gbr|ug|se|ev|eg|co|inc|ltd|llc|sa|bv|sarl|partnerschaft|haftungsbeschrankt|zweigniederlassung)\\b/g;\nconst norm = s => (s || '').toLowerCase().normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').replace(/ß/g, 'ss')\n  .replace(/[.&]/g, '').replace(LEGAL, ' ').replace(/[^a-z0-9]+/g, ' ').trim();\nfunction findCorr(name) {\n  const exact = corrs.find(c => c.name === name);\n  if (exact) return exact;\n  const n = norm(name);\n  if (!n) return null;\n  let best = null, bestScore = 0;\n  for (const c of corrs) {\n    const m = norm(c.name);\n    if (!m) continue;\n    let score;\n    if (m === n) score = 1;\n    else if ((m.length >= 6 && n.includes(m)) || (n.length >= 6 && m.includes(n))) score = 0.9;\n    else {\n      const a = new Set(n.split(' ').filter(x => x.length > 2)), b = new Set(m.split(' ').filter(x => x.length > 2));\n      score = [...a].filter(x => b.has(x)).length / Math.max(a.size, b.size, 1);\n    }\n    if (score > bestScore) { bestScore = score; best = c; }\n  }\n  return bestScore >= 0.75 ? best : null;\n}\nlet corrId = doc.correspondent, createCorr = null;\nif (mode === 'new' || !doc.correspondent) {\n  const hit = findCorr((ai.korrespondent || '').trim());\n  if (hit) {\n    corrId = hit.id;\n    if (hit.name !== ai.korrespondent) review.push(`Korrespondent unscharf zugeordnet: \"${ai.korrespondent}\" → \"${hit.name}\"`);\n  } else if (ai.korrespondent && ai.korrespondent.trim()) {\n    createCorr = ai.korrespondent.trim().slice(0, 128);\n    review.push(`Neuer Korrespondent: ${createCorr}`);\n  }\n}\n\n// Document type.\nconst curType = nameOf(types, doc.document_type);\nconst aiType = types.find(t => t.name === ai.dokumenttyp);\nlet typeId = doc.document_type;\nif (aiType && (mode === 'new' || !curType || curType === 'Dokument'\n    || (['Wirtschaftsplan', 'Protokoll'].includes(aiType.name) && curType === 'Korrespondenz'))) typeId = aiType.id;\n\n// Title: backfill only replaces titles off the \"A - B - C\" scheme.\nconst GOOD = /^[^–]+? - [^–]+? - [^–]+$/;\nconst aiTitle = (ai.titel || '').replace(/\\s+/g, ' ').trim().slice(0, 128);\nlet title = doc.title;\nif (aiTitle && (mode === 'new' || !GOOD.test(doc.title))) title = aiTitle;\n\n// Topic tags (the LLM schema only allows existing ones). Children of a\n// parent tag pull the parent in.\nconst curNames = doc.tags.map(id => nameOf(tags, id)).filter(Boolean);\nconst curTopic = curNames.filter(n => !STATUS.includes(n));\nconst aiTopic = (ai.tags || []).filter(n => tagByName(n) && !STATUS.includes(n));\nlet topic = (mode === 'new' || curNames.includes('KI-prüfen') || curTopic.length === 0) ? aiTopic : curTopic;\nfor (const n of [...topic]) {\n  const t = tagByName(n);\n  const parent = t && (t.parent ?? t.tn_parent);\n  if (parent) { const p = nameOf(tags, parent); if (p && !topic.includes(p)) topic.push(p); }\n}\n\n// Custom fields: PATCH replaces the whole list, so start from the current one.\nconst fid = n => (fields.find(f => f.name === n) || {}).id;\nconst cf = new Map(doc.custom_fields.map(c => [c.field, c.value]));\nconst setCF = (name, val) => {\n  const id = fid(name);\n  if (!id || val === null || val === undefined || val === '') return;\n  const old = cf.get(id);\n  if (mode === 'backfill' && old !== undefined && old !== null && old !== '') return;\n  cf.set(id, val);\n};\nif (Number.isInteger(ai.steuerjahr) && ai.steuerjahr > 1990 && ai.steuerjahr <= Number(today.slice(0, 4)) + 2) setCF('Steuerjahr', ai.steuerjahr);\nif (typeof ai.rechnungsbetrag === 'number' && isFinite(ai.rechnungsbetrag)) {\n  const cur = /^[A-Za-z]{3}$/.test(ai.waehrung || '') ? ai.waehrung.toUpperCase() : 'EUR';\n  setCF('Rechnungsbetrag', cur + ai.rechnungsbetrag.toFixed(2));\n}\nfor (const k of ['faelligkeitsdatum', 'vertragsende', 'kuendigungsfrist_datum']) if (isDate(ai[k])) setCF(k, ai[k]);\n\n// Status tags: \"Neu\" stays on new documents (Paperless inbox), the backfill\n// clears it. \"Steuer\" mirrors the Steuerjahr field. \"KI-prüfen\" marks doubt.\nconst status = mode === 'backfill' ? [] : curNames.filter(n => n === 'Neu');\nconst sj = cf.get(fid('Steuerjahr'));\nif (sj !== undefined && sj !== null && sj !== '') status.push('Steuer');\nif (typeof ai.konfidenz !== 'number' || ai.konfidenz < 0.7) review.push(`Konfidenz ${ai.konfidenz}`);\nif (topic.length === 0) review.push('Kein Lebensbereich');\nif (review.length) status.push('KI-prüfen');\n\n// Created date: new documents always; backfill only over known placeholder dates.\nconst FAKE = ['2026-07-18', '1982-02-01'];\nlet created = null;\nif (isDate(ai.erstellt) && ai.erstellt <= today && ai.erstellt !== doc.created\n    && (mode === 'new' || FAKE.includes(doc.created))) created = ai.erstellt;\n\nconst tagIds = [...new Set([...topic, ...status].map(n => (tagByName(n) || {}).id).filter(Boolean))];\nconst patch = { title, document_type: typeId, tags: tagIds, custom_fields: [...cf].map(([field, value]) => ({ field, value })) };\nif (corrId !== doc.correspondent) patch.correspondent = corrId;\nif (created) patch.created = created;\n\nreturn [{ json: {\n  id: inp.id, mode, dry_run: inp.dry_run, create_correspondent: createCorr, patch, review,\n  vorher: { titel: doc.title, korrespondent: nameOf(corrs, doc.correspondent), dokumenttyp: curType, tags: curNames, erstellt: doc.created },\n  nachher: {\n    titel: title, korrespondent: createCorr || nameOf(corrs, corrId), dokumenttyp: nameOf(types, typeId),\n    tags: [...topic, ...status], erstellt: created || doc.created,\n    felder: Object.fromEntries([...cf].map(([k, v]) => [nameOf(fields, k) || k, v])),\n  },\n  handlung: ai.handlung_erforderlich ? ai.handlung : null,\n  konfidenz: ai.konfidenz, begruendung: ai.begruendung,\n  llm: { model: res.model, provider: res.provider, usage: res.usage },\n} }];\n"
+      },
+      "name": "Prüfen & planen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        100
+      ],
+      "id": "751d7ff2-d451-52cc-8085-b39c3c1f1bf1"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "44eb2464-a2e8-531f-bc17-4d112f156f16",
+              "leftValue": "={{ $json.dry_run }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Probelauf?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2200,
+        100
+      ],
+      "id": "27439d81-6d40-5a83-bbf4-5729e609c979"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all();"
+      },
+      "name": "Ergebnis (Probelauf)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        0
+      ],
+      "id": "3259b4a2-6bf9-5448-9a24-26aac52d29c2"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ad817b19-1354-5a20-8ae6-eab6f1a4cdbc",
+              "leftValue": "={{ $json.create_correspondent }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "name": "Neuer Korrespondent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2420,
+        200
+      ],
+      "id": "9b762021-d7b2-56d6-a5a6-6e1bb79269e8"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Input').first().json.base }}/api/correspondents/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $json.create_correspondent, matching_algorithm: 0, owner: null }) }}"
+      },
+      "name": "Korrespondent anlegen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        120
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "id": "5d76cae1-8536-5723-b964-cd461f7614f4"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The new correspondent exists now: put its id into the planned PATCH.\nconst plan = $('Prüfen & planen').first().json;\nreturn [{ json: { ...plan, patch: { ...plan.patch, correspondent: $input.first().json.id } } }];\n"
+      },
+      "name": "Korrespondent einsetzen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        120
+      ],
+      "id": "21f1da9b-369e-537e-abb2-e47e76562c80"
+    },
+    {
+      "parameters": {
+        "method": "PATCH",
+        "url": "={{ $('Input').first().json.base }}/api/documents/{{ $json.id }}/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.patch) }}"
+      },
+      "name": "Dokument aktualisieren",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3080,
+        220
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "id": "c2aff131-8789-5ef9-ac24-c205424e62d7"
+    }
+  ],
+  "connections": {
+    "Webhook (Paperless)": {
+      "main": [
+        [
+          {
+            "node": "Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook (Probelauf)": {
+      "main": [
+        [
+          {
+            "node": "Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input": {
+      "main": [
+        [
+          {
+            "node": "Dokument laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dokument laden": {
+      "main": [
+        [
+          {
+            "node": "Tags laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tags laden": {
+      "main": [
+        [
+          {
+            "node": "Korrespondenten laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Korrespondenten laden": {
+      "main": [
+        [
+          {
+            "node": "Typen laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Typen laden": {
+      "main": [
+        [
+          {
+            "node": "Felder laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Felder laden": {
+      "main": [
+        [
+          {
+            "node": "Prompt bauen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prompt bauen": {
+      "main": [
+        [
+          {
+            "node": "LLM (OpenRouter)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM (OpenRouter)": {
+      "main": [
+        [
+          {
+            "node": "Prüfen & planen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prüfen & planen": {
+      "main": [
+        [
+          {
+            "node": "Probelauf?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Probelauf?": {
+      "main": [
+        [
+          {
+            "node": "Ergebnis (Probelauf)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Neuer Korrespondent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Neuer Korrespondent?": {
+      "main": [
+        [
+          {
+            "node": "Korrespondent anlegen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Dokument aktualisieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Korrespondent anlegen": {
+      "main": [
+        [
+          {
+            "node": "Korrespondent einsetzen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Korrespondent einsetzen": {
+      "main": [
+        [
+          {
+            "node": "Dokument aktualisieren",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "tags": []
+}
