@@ -21,15 +21,23 @@ spec:
       annotations:
         reloader.stakater.com/auto: "true"
         secret.reloader.stakater.com/reload: immich-secret
-      # Runs as root: the media PVC is NFS-backed via csi-driver-nfs, which
-      # doesn't enforce fsGroup (same reasoning/fix as open-webui's PVC —
-      # see docs/apps/open-webui.md) — a non-root UID can't reliably write to
-      # a freshly-provisioned NFS export without it.
+      # Runs as root: the media PVC is NFS-backed via csi-driver-nfs (same
+      # reasoning/fix as open-webui's PVC — see docs/apps/open-webui.md) — a
+      # non-root UID can't reliably write to a freshly-provisioned NFS export.
+      #
+      # fsGroupChangePolicy: the nfs.csi.k8s.io CSIDriver has
+      # fsGroupPolicy: File, so with fsGroup set the kubelet re-chowns EVERY
+      # file on the 500Gi media volume before the containers start. That took
+      # longer than Helm's 5m upgrade timeout (v3.4.3 bump, 2026-12-20: pod
+      # stuck in ContainerCreating, "Setting volume ownership … taking longer
+      # than expected", upgrade failed 3x and rolled back). OnRootMismatch
+      # skips the walk when the volume root already has the right group.
       securityContext:
         runAsNonRoot: false
         runAsUser: 0
         runAsGroup: 0
         fsGroup: 0
+        fsGroupChangePolicy: OnRootMismatch
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
