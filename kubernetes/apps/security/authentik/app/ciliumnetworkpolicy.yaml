@@ -72,6 +72,11 @@ spec:
 # creates the Deployment itself, so the pods carry authentik's outpost labels
 # rather than app.kubernetes.io/name: authentik and the policy above does not
 # select them.
+# Pod labels differ from the labels on authentik's other outpost objects:
+# Deployment/Service metadata say app.kubernetes.io/name: authentik-ldap,
+# the pods (and the Service selector) say authentik-outpost-ldap. Checked
+# live on 2026-12-20; selecting on authentik-ldap matched nothing and left
+# the pod without any policy.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -80,7 +85,7 @@ metadata:
 spec:
   endpointSelector:
     matchLabels:
-      app.kubernetes.io/name: authentik-ldap
+      app.kubernetes.io/name: authentik-outpost-ldap
       goauthentik.io/outpost-name: opnsense-ldap
   ingress:
     # LDAPS only, from the firewall's LAN address (the client) and the admin
