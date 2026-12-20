@@ -86,7 +86,7 @@ spec:
   values:
     global:
       deploymentAnnotations:
-        secret.reloader.stakater.com/reload: "authentik-secret,authentik-grafana-oidc,authentik-paperless-oidc,authentik-open-webui-oidc,authentik-nextcloud-oidc,authentik-immich-oidc,authentik-gitlab-oidc,authentik-pushover"
+        secret.reloader.stakater.com/reload: "authentik-secret,authentik-grafana-oidc,authentik-paperless-oidc,authentik-open-webui-oidc,authentik-nextcloud-oidc,authentik-immich-oidc,authentik-gitlab-oidc,authentik-pushover,authentik-opnsense-ldap"
       deploymentStrategy:
         type: RollingUpdate
       podSecurityContext:
@@ -122,6 +122,9 @@ spec:
             optional: true
         - secretRef:
             name: authentik-pushover
+            optional: true
+        - secretRef:
+            name: authentik-opnsense-ldap
             optional: true
       volumes:
         - name: authentik-templates
@@ -240,6 +243,19 @@ spec:
       podDisruptionBudget:
         enabled: true
         minAvailable: 1
+      # LDAPS certificate for the OPNsense LDAP outpost: certificate discovery
+      # (cert_discovery_dir /certs, worker only) imports it as keypair
+      # "ldap-tls" from the folder name. Optional so a not-yet-issued
+      # certificate cannot hold the pod in ContainerCreating.
+      volumes:
+        - name: ldap-tls
+          secret:
+            secretName: authentik-ldap-tls
+            optional: true
+      volumeMounts:
+        - name: ldap-tls
+          mountPath: /certs/ldap-tls
+          readOnly: true
     geoip:
       # Was temporarily disabled 2026-08-16 after the sidecar's geoipupdate
       # container crash-looped on "429 LIMIT_EXCEEDED: Daily GeoIP database

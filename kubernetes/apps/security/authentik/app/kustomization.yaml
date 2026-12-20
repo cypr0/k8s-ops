@@ -15,6 +15,8 @@ resources:
   - ./externalsecret-wazuh-oidc.yaml
   - ./externalsecret-gitlab-oidc.yaml
   - ./externalsecret-pushover.yaml
+  - ./externalsecret-opnsense-ldap.yaml
+  - ./certificate-ldap.yaml
   - ./helmrepository.yaml
   - ./helmrelease.yaml
   - ./httproute.yaml
@@ -40,5 +42,6 @@ configMapGenerator:
       - blueprints/09-wazuh-oidc.yaml
       - blueprints/11-gitlab-oidc.yaml
       - blueprints/12-cisotop-family.yaml
+      - blueprints/13-opnsense-ldap.yaml
     options:
       disableNameSuffixHash: true

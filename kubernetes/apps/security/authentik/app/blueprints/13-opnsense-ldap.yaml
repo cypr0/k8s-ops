@@ -1,0 +1,289 @@
+---
+# OPNsense (secsrv) admin login over LDAPS against a dedicated LDAP outpost,
+# so people no longer need accounts in the firewall's local user database.
+# root stays local on the firewall as break-glass (OPNsense tries the
+# authentik server first, then "Local Database").
+#
+#   bind flow   identification -> password -> TOTP -> login. A flow of its
+#               own because cisotop-authentication carries a Turnstile
+#               captcha stage, which the LDAP outpost cannot answer.
+#   provider    code-based MFA: people bind with "<password>;<TOTP code>".
+#               WebAuthn cannot work over LDAP, hence TOTP/static only and
+#               not_configured_action: deny (no TOTP device, no login).
+#   outpost     managed by authentik in this namespace (Deployment and
+#               Service "ak-outpost-opnsense-ldap"), Service type
+#               LoadBalancer on 192.168.10.113, eTP Local so the CNP sees
+#               the firewall's real address. LDAPS uses the cert-manager
+#               certificate that the worker imports from /certs/ldap-tls
+#               (certificate-ldap.yaml, worker volume in helmrelease.yaml).
+#               The keypair only exists once cert-manager has issued it and
+#               the worker has picked it up; if this blueprint was applied
+#               before that (a fresh cluster), the provider is left without
+#               a certificate and the blueprint has to be applied once more
+#               (System > Blueprints > OPNsense LDAP > Apply).
+#   bind user   opnsense-ldap-bind, a service account OPNsense binds as to
+#               look users up (search_full_directory on the provider). Its
+#               app password comes from 1Password (item opnsense-ldap, field
+#               OPNSENSE_LDAP_BIND_TOKEN) and must be letters and digits only:
+#               with code-based MFA on, a trailing ";123456" is read as a
+#               TOTP code. It is exempt from the MFA stage (no authenticator)
+#               and is NOT in opnsense-admins, so it cannot log in to the
+#               firewall itself.
+#   group       opnsense-admins: who may bind. OPNsense syncs it to its local
+#               group of the same name, which holds the admin privilege.
+#               Membership is maintained in the Authentik UI (public repo).
+#
+# DNs for the OPNsense side:
+#   base         dc=ldap,dc=goauthentik,dc=io
+#   bind user    cn=opnsense-ldap-bind,ou=users,dc=ldap,dc=goauthentik,dc=io
+#   group        cn=opnsense-admins,ou=groups,dc=ldap,dc=goauthentik,dc=io
+version: 1
+metadata:
+  name: OPNsense LDAP
+  labels:
+    app: opnsense
+
+entries:
+  # ── Bind flow ───────────────────────────────────────────────────────────
+  - model: authentik_flows.flow
+    id: ldap-bind-flow
+    identifiers:
+      slug: cisotop-ldap-bind
+    attrs:
+      name: LDAP bind
+      title: LDAP bind
+      designation: authentication
+
+  - model: authentik_stages_identification.identificationstage
+    id: ldap-identification
+    identifiers:
+      name: cisotop-ldap-identification
+    attrs:
+      user_fields:
+        - username
+      pretend_user_exists: true
+      show_matched_user: false
+
+  - model: authentik_stages_password.passwordstage
+    id: ldap-password
+    identifiers:
+      name: cisotop-ldap-password
+    attrs:
+      # TokenBackend = app passwords; the bind service account uses one.
+      backends:
+        - authentik.core.auth.InbuiltBackend
+        - authentik.core.auth.TokenBackend
+      failed_attempts_before_cancel: 5
+
+  - model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+    id: ldap-mfa
+    identifiers:
+      name: cisotop-ldap-mfa
+    attrs:
+      device_classes:
+        - totp
+        - static
+      not_configured_action: deny
+      last_auth_threshold: seconds=0
+
+  - model: authentik_stages_user_login.userloginstage
+    id: ldap-login
+    identifiers:
+      name: cisotop-ldap-login
+    attrs:
+      # No bind caching: every bind runs the flow (bind_mode: direct).
+      session_duration: seconds=0
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf ldap-bind-flow
+      stage: !KeyOf ldap-identification
+      order: 10
+    attrs: {}
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf ldap-bind-flow
+      stage: !KeyOf ldap-password
+      order: 20
+    attrs: {}
+
+  # Evaluated when the stage is reached (not at plan time), because only
+  # then is the binding user known.
+  - model: authentik_flows.flowstagebinding
+    id: ldap-bind-flow-binding-mfa
+    identifiers:
+      target: !KeyOf ldap-bind-flow
+      stage: !KeyOf ldap-mfa
+      order: 30
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+
+  - model: authentik_policies_expression.expressionpolicy
+    id: ldap-mfa-people-only
+    identifiers:
+      name: cisotop-ldap-mfa-people-only
+    attrs:
+      # True = run the MFA stage. Only service accounts skip it; an unknown
+      # user still gets the stage (and fails there).
+      expression: |
+        pending = request.context.get("pending_user")
+        return pending is None or pending.type not in (
+            "service_account",
+            "internal_service_account",
+        )
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf ldap-bind-flow-binding-mfa
+      order: 0
+    attrs:
+      policy: !KeyOf ldap-mfa-people-only
+      enabled: true
+      negate: false
+      timeout: 30
+
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf ldap-bind-flow
+      stage: !KeyOf ldap-login
+      order: 40
+    attrs: {}
+
+  # ── Group and bind service account ──────────────────────────────────────
+  - model: authentik_core.group
+    id: opnsense-admins-group
+    identifiers:
+      name: opnsense-admins
+    attrs:
+      attributes:
+        description: OPNsense-Administratoren (secsrv), per LDAP synchronisiert
+
+  - model: authentik_core.user
+    id: opnsense-ldap-bind-user
+    identifiers:
+      username: opnsense-ldap-bind
+    attrs:
+      name: OPNsense LDAP bind
+      type: service_account
+      is_active: true
+
+  # Skipped until the secret is wired in (ExternalSecret
+  # authentik-opnsense-ldap), so a missing 1Password field cannot fail the
+  # whole blueprint.
+  - model: authentik_core.token
+    conditions:
+      - !Env
+        - OPNSENSE_LDAP_BIND_TOKEN
+        - ""
+    identifiers:
+      identifier: opnsense-ldap-bind
+    attrs:
+      user: !KeyOf opnsense-ldap-bind-user
+      intent: app_password
+      expiring: false
+      key: !Env
+        - OPNSENSE_LDAP_BIND_TOKEN
+        - ""
+      description: OPNsense LDAP bind (1Password opnsense-ldap)
+
+  # ── Provider, application, access ───────────────────────────────────────
+  - model: authentik_providers_ldap.ldapprovider
+    id: opnsense-ldap-provider
+    identifiers:
+      name: opnsense-ldap
+    attrs:
+      authorization_flow: !KeyOf ldap-bind-flow
+      invalidation_flow: !Find
+        - authentik_flows.flow
+        - - slug
+          - default-invalidation-flow
+      base_dn: dc=ldap,dc=goauthentik,dc=io
+      bind_mode: direct
+      search_mode: direct
+      mfa_support: true
+      certificate: !Find
+        - authentik_crypto.certificatekeypair
+        - - name
+          - ldap-tls
+      tls_server_name: ldap.${SECRET_DOMAIN}
+    permissions:
+      - permission: search_full_directory
+        user: !KeyOf opnsense-ldap-bind-user
+
+  - model: authentik_core.application
+    id: opnsense-app
+    identifiers:
+      slug: opnsense
+    attrs:
+      name: OPNsense
+      group: Infrastructure
+      provider: !KeyOf opnsense-ldap-provider
+      meta_launch_url: https://secsrv.${SECRET_DOMAIN}
+      # Either binding admits: people in opnsense-admins, or the bind user.
+      policy_engine_mode: any
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf opnsense-app
+      order: 10
+    attrs:
+      group: !KeyOf opnsense-admins-group
+      enabled: true
+      negate: false
+      timeout: 30
+
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf opnsense-app
+      order: 20
+    attrs:
+      user: !KeyOf opnsense-ldap-bind-user
+      enabled: true
+      negate: false
+      timeout: 30
+
+  # ── Outpost ─────────────────────────────────────────────────────────────
+  # The Service carries the outpost's three ports (389 -> 3389, 636 -> 6636,
+  # 9300 metrics); the CNP authentik-outpost-ldap lets only LDAPS from the
+  # firewall (and the admin VPN address) in. loadBalancerIP rather than the
+  # lbipam annotation: authentik re-applies these patches to the live object
+  # on every reconcile, and a patch that adds the whole annotations map
+  # would fight anything else that annotates the Service.
+  - model: authentik_outposts.outpost
+    id: opnsense-ldap-outpost
+    identifiers:
+      name: opnsense-ldap
+    attrs:
+      type: ldap
+      providers:
+        - !KeyOf opnsense-ldap-provider
+      service_connection: !Find
+        - authentik_outposts.kubernetesserviceconnection
+        - - local
+          - true
+      config:
+        authentik_host: http://authentik-server.security.svc.cluster.local
+        authentik_host_insecure: false
+        log_level: info
+        kubernetes_namespace: security
+        kubernetes_replicas: 1
+        kubernetes_service_type: LoadBalancer
+        kubernetes_json_patches:
+          service:
+            - op: add
+              path: /spec/loadBalancerIP
+              value: 192.168.10.113
+            - op: add
+              path: /spec/externalTrafficPolicy
+              value: Local
+          deployment:
+            - op: add
+              path: /spec/template/spec/containers/0/resources
+              value:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 256Mi
