@@ -107,9 +107,19 @@ spec:
         - ports:
             - port: "3000"
               protocol: TCP
+    # Nextcloud WebDAV (DATEV filing workflow). The Service maps 8080 to the
+    # nginx container's :80, and Cilium enforces the post-DNAT port.
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": nextcloud
+            app.kubernetes.io/name: nextcloud
+      toPorts:
+        - ports:
+            - port: "80"
+              protocol: TCP
     # External APIs used by workflows (OpenRouter, ...), templates and
     # community-node installs. In-cluster targets (Paperless, Mailu,
-    # Gotenberg) get their own rules with the workflows that need them.
+    # Gotenberg, Nextcloud) get their own rules with the workflows that need them.
     - toEntities:
         - world
       toPorts:

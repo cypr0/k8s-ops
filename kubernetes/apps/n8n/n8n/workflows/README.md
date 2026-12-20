@@ -35,6 +35,16 @@ Classifies Paperless documents with an LLM and writes the result back.
 - `mode: backfill` only fills gaps: titles that are not
   `A - B - C`, a missing type or the type "Dokument", and documents tagged
   KI-prüfen. It never overwrites custom fields and clears the inbox tag "Neu".
+- `mode: datev` only fills an empty "DATEV-Kategorie" (select field, one
+  option per folder of DATEV "Meine Steuern" plus "Nicht steuerrelevant") on
+  documents that already have a Steuerjahr. New documents get it with the
+  rest of the classification.
+- The Code node "Input" holds which `Objekt: …` tags are rented out and which
+  are lived in (`objekte`); it is empty here, fill it in before importing.
+  The LLM gets the lists, and "Prüfen & planen" corrects its two typical
+  mix-ups: a lived-in object's statement filed under Vermietungen (it
+  belongs to Handwerker- und haushaltsnahe Dienstleistungen) and a rented
+  object's paper left in Unsortiert.
 - Credentials: `PaperlessApi0001` (header auth, token of the Paperless user
   `n8n`, group "Standard User"), `PaperlessHook001` (webhook header
   secret, also stored in the Paperless workflow) and `OpenRouterN8n001`
@@ -79,6 +89,41 @@ puts deadlines and appointments into the mailbox owner's calendar.
   Mailu app token per inbox, created for n8n alone and limited to the pod
   network (`10.42.0.0/16`); revoke it in Mailu to cut n8n off.
 
+## datev-ablage.json
+
+Copies the tax documents from Paperless into Nextcloud, one folder tree per
+tax year that mirrors DATEV "Meine Steuern", so the files can be uploaded
+there folder by folder: `Steuer/<Jahr>/<DATEV-Ordner>/<Titel> [<id>].pdf`,
+rented objects under `Vermietungen/<Objekt>`, "Weitere Einnahmen: X" under
+`Weitere Einnahmen/X`.
+
+- Triggers: nightly at 03:15 (current and previous tax year) and
+  `POST /webhook/datev-ablage` (`X-Webhook-Token` header) with an optional
+  body `{"jahre": [2025], "dry_run": true, "neu": true}`. `dry_run` only
+  answers with what would change; `neu` uploads everything again.
+- Source: Paperless documents by the custom fields Steuerjahr and
+  DATEV-Kategorie (filled by paperless-classify). No category yet means
+  `Unsortiert`; "Nicht steuerrelevant" is not filed.
+- A manifest per year (`Steuer/<Jahr>/.n8n-ablage.json`) lists the files
+  the workflow placed. It uploads new and changed documents (Paperless
+  `modified`), deletes its own copies whose document moved, was renamed or
+  lost its Steuerjahr (into the Nextcloud trash), and never touches files
+  that are not in the manifest. The manifest is written last, so a failed
+  run is simply repeated the next night.
+- The Code node "Konfiguration" holds the Nextcloud user id and the folder
+  name per `Objekt: …` tag (DATEV's object name may differ from the tag);
+  placeholders here, fill them in before importing.
+- Folders are created with the Nextcloud node (the HTTP Request node has no
+  `MKCOL`); everything else is plain WebDAV through the in-cluster Service.
+  Nextcloud accepts the Service host name because `overwritehost` is set.
+- Successful executions are not saved (`saveDataSuccessExecution: none`):
+  with `N8N_DEFAULT_BINARY_DATA_MODE: database` every copied PDF would
+  otherwise land in Postgres for two weeks.
+- Credentials: `NcDatevBasic0001` (HTTP basic auth) and `NcDatevApi000001`
+  (Nextcloud API, `webDavUrl` = `…/remote.php/dav/files/<user id>`) hold
+  the same Nextcloud app password "n8n DATEV-Ablage"; revoke it under
+  Settings → Security to cut n8n off.
+
 ## Gotchas
 
 - claude-haiku-5.5 rejects `temperature`; with `provider.require_parameters`
@@ -97,3 +142,9 @@ puts deadlines and appointments into the mailbox owner's calendar.
 - n8n has no IMAP action node: the trigger can mark mail read but cannot set
   keywords or move it. Without a writable marker, the trigger's UID
   watermark is the only dedupe.
+- Paperless answers an upload with a bare task id, not JSON: read the
+  response as text, or n8n fails the node after the upload succeeded. Do
+  not retry uploads either: Paperless accepts duplicates.
+- Strict JSON schema on OpenRouter: a nullable enum must be written as
+  `anyOf: [{type: string, enum: [...]}, {type: null}]`. `type: [string,
+  null]` with `null` in the enum is rejected with HTTP 400.
