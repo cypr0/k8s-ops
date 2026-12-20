@@ -1,0 +1,745 @@
+{
+  "id": "MailTriage000001",
+  "name": "Mail: Belege nach Paperless, Fristen in den Kalender",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "nothing",
+        "format": "resolved",
+        "dataPropertyAttachmentsPrefixName": "attachment_",
+        "options": {
+          "customEmailConfig": "[\"ALL\"]",
+          "trackLastMessageId": true
+        }
+      },
+      "name": "Mail (Postfach 1)",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "imap": {
+          "id": "ImapPhilipp00001",
+          "name": "Mailu IMAP (Postfach 1)"
+        }
+      },
+      "id": "2ada4816-f39b-5ed3-85e2-dfa5b8f29e1a"
+    },
+    {
+      "parameters": {
+        "jsCode": "// \"Postfach (1)\": tag every mail with its mailbox and calendar.\n// The values are filled in at import time (see README); the repo copy keeps placeholders.\nfor (const item of $input.all()) Object.assign(item.json, { postfach: \"__POSTFACH_1__\", konto: 1, kalender_url: \"__KALENDER_URL_1__\", eigene_adressen: [\"__ADRESSE__\"] });\nreturn $input.all();\n"
+      },
+      "name": "Postfach 1",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "4e062d65-5e73-5ba3-8d3f-133e7a18f95c"
+    },
+    {
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "nothing",
+        "format": "resolved",
+        "dataPropertyAttachmentsPrefixName": "attachment_",
+        "options": {
+          "customEmailConfig": "[\"ALL\"]",
+          "trackLastMessageId": true
+        }
+      },
+      "name": "Mail (Postfach 2)",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        200
+      ],
+      "credentials": {
+        "imap": {
+          "id": "ImapAnna00000001",
+          "name": "Mailu IMAP (Postfach 2)"
+        }
+      },
+      "id": "f7d087c9-12ab-5ddf-828f-4cf0768d7752"
+    },
+    {
+      "parameters": {
+        "jsCode": "// \"Postfach (2)\": tag every mail with its mailbox and calendar.\n// The values are filled in at import time (see README); the repo copy keeps placeholders.\nfor (const item of $input.all()) Object.assign(item.json, { postfach: \"__POSTFACH_2__\", konto: 2, kalender_url: \"__KALENDER_URL_2__\", eigene_adressen: [\"__ADRESSE__\"] });\nreturn $input.all();\n"
+      },
+      "name": "Postfach 2",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        200
+      ],
+      "id": "f0bc8efd-763a-5bdb-ad15-919f6ccd01b5"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "mail-triage-dry",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "allEntries",
+        "options": {}
+      },
+      "name": "Webhook (Probelauf)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "webhookId": "5c1d7e2a-3b4f-4a6e-9d81-7f0a2c4b6e93",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessHook001",
+          "name": "Paperless Webhook-Token"
+        }
+      },
+      "id": "07dd8d7e-916f-5749-b6c6-b8f2d26e618f"
+    },
+    {
+      "parameters": {
+        "jsCode": "// \"Mail vorbereiten\": normalise IMAP trigger items (or dry-run webhook bodies)\n// into one shape. Runs once for all items.\nconst MAX_TEXT = 8000;\nconst ALLOWED = /^(application\\/pdf|image\\/(png|jpe?g|tiff)|application\\/vnd\\.openxmlformats-officedocument\\.(wordprocessingml|spreadsheetml)\\..*|application\\/vnd\\.oasis\\.opendocument\\.(text|spreadsheet))$/i;\nconst strip = (h) => (h || '')\n  .replace(/<(style|script|head)[\\s\\S]*?<\\/\\1>/gi, ' ')\n  .replace(/<br\\s*\\/?>|<\\/(p|div|tr|li|h\\d)>/gi, '\\n')\n  .replace(/<[^>]+>/g, ' ')\n  .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '\"').replace(/&#39;/g, \"'\")\n  .replace(/[ \\t]+/g, ' ').replace(/\\n\\s*\\n+/g, '\\n\\n').trim();\nconst addr = (v) => (v && (v.text || (v.value || []).map(x => x.address).join(', '))) || (typeof v === 'string' ? v : '');\nconst out = [];\nfor (const item of $input.all()) {\n  const j = item.json;\n  const dry = !!j.dry_run || !!(j.body && j.body.dry_run);\n  const m = dry ? (j.body || j) : j;\n  // Mails sent from the household's own addresses are skipped: what they\n  // carry is already filed, and their deadlines belong to the recipient.\n  const own = (m.eigene_adressen || j.eigene_adressen || []).map(x => x.toLowerCase());\n  const sender = (addr(m.from).match(/[^<\\s]+@[^>\\s]+/) || [''])[0].toLowerCase();\n  if (own.includes(sender)) continue;\n  const text = (m.text && m.text.trim()) ? m.text : strip(m.html || m.textAsHtml || '');\n  const attachments = dry\n    ? (m.attachments || [])\n    : Object.entries(item.binary || {}).map(([key, b]) => ({\n        key, name: b.fileName || key, mime: b.mimeType || '', size: Number(b.fileSize ? String(b.fileSize).replace(/[^\\d.]/g, '') : 0) || 0,\n      }));\n  out.push({\n    json: {\n      dry_run: dry,\n      postfach: m.postfach || j.postfach,\n      kalender_url: m.kalender_url || j.kalender_url,\n      from: addr(m.from), to: addr(m.to), subject: (m.subject || '').trim(),\n      date: m.date ? new Date(m.date).toISOString() : new Date().toISOString(),\n      message_id: m.messageId || m.message_id || '',\n      text: text.length > MAX_TEXT ? text.slice(0, MAX_TEXT - 1500) + '\\n[…]\\n' + text.slice(-1500) : text,\n      html: m.html || '',\n      attachments: attachments.map(a => ({ ...a, importierbar: ALLOWED.test(a.mime) })),\n    },\n    binary: item.binary,\n  });\n}\nreturn out;\n"
+      },
+      "name": "Mail vorbereiten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        200
+      ],
+      "id": "7043f45e-dbfb-59d6-8143-dd56fb647acc"
+    },
+    {
+      "parameters": {
+        "jsCode": "// \"Prompt bauen\": one triage request per mail.\nconst today = $now.setZone('Europe/Berlin').toFormat('yyyy-MM-dd');\nreturn $input.all().map(item => {\n  const m = item.json;\n  const names = m.attachments.filter(a => a.importierbar).map(a => a.name);\n  const system = `Du sortierst eingehende E-Mails eines Privathaushalts in Deutschland. Heute ist ${today}.\nEntscheide zwei Dinge:\n\nA) Gehört die Mail ins Dokumentenarchiv (Paperless)?\nJa für: Rechnungen, Quittungen und Zahlungsbelege (auch Online-Käufe, Abos, Handwerker), Gutschriften, Verträge und Vertragsänderungen, Kündigungsbestätigungen, Bescheide von Behörden, Finanzamt und Kassen, Versicherungsschreiben, Bank-, Depot- und Kreditkartenabrechnungen, Lohn- und Gehaltsnachweise, Nebenkosten-/Hausgeldabrechnungen, Wirtschaftspläne, Protokolle von Eigentümerversammlungen, ärztliche Rechnungen und Befunde, Zeugnisse und Bescheinigungen.\nNein für: Newsletter, Werbung, Angebote, Bestell- und Versandbestätigungen ohne Rechnung, Zahlungsbenachrichtigungen von Zahlungsdiensten (PayPal, Klarna, Kreditkarten-App), weil der Händler die eigentliche Rechnung schickt, Lieferstatus, Terminbestätigungen, Passwort- oder Login-Mails, persönliche Unterhaltungen, Benachrichtigungen ohne Dokument.\n- paperless_quelle: \"anhang\", wenn das Dokument als Anhang vorliegt (dann in anhaenge die Dateinamen der Anhänge, die ins Archiv gehören; keine Logos, Signaturen oder AGB); \"mailtext\", wenn die Mail selbst der Beleg ist (z. B. Rechnung oder Quittung nur im Mailtext); \"keine\" sonst.\n\nB) Muss der Empfänger zu einem bestimmten Datum etwas tun oder irgendwo sein?\nNur echte Handlungen: Zahlung per Überweisung bis Datum, Frist für Widerspruch, Kündigung, Rückmeldung, Unterlagen einreichen, Termin wahrnehmen (Arzt, Behörde, Handwerker, Eigentümerversammlung, Schule).\nNur aus persönlich an den Empfänger gerichteten Schreiben von Stellen, denen gegenüber er eine Pflicht hat oder mit denen er einen Termin vereinbart hat. Nie aus Newslettern, Werbung oder Rabatt-Aktionen, auch wenn dort \"Frist\" oder \"letzte Chance\" steht. Nur Handlungen des Empfängers selbst, nicht solche, die die Mail von Dritten verlangt.\nNicht: Lastschriften oder Abbuchungen (passieren automatisch), Paketzustellungen und Lieferzeitfenster, Lieferdaten, Gültigkeit von Angeboten oder Gutscheinen, Werbe-Aktionen, Daten in der Vergangenheit (vor ${today}), reine Informationsdaten.\n- art: \"frist\" (bis zu diesem Tag erledigen) oder \"termin\" (zu dieser Zeit anwesend sein).\n- titel: kurz, höchstens 60 Zeichen, mit Gegenstand und Absender, z. B. \"Grundsteuer B Q1 zahlen (Stadt Köln)\".\n- datum: YYYY-MM-DD. uhrzeit: HH:MM oder null. dauer_min: Minuten oder null. ort: Ort oder null.\n- handlung: ein Satz, was genau zu tun ist (Betrag, Kassenzeichen, Unterlagen).\n\nkonfidenz: 0 bis 1. begruendung: ein Satz.`;\n  const user = `Postfach: ${m.postfach}\nVon: ${m.from}\nAn: ${m.to}\nDatum: ${m.date}\nBetreff: ${m.subject}\nAnhänge: ${m.attachments.length ? m.attachments.map(a => `${a.name} (${a.mime}${a.importierbar ? '' : ', nicht importierbar'})`).join('; ') : 'keine'}\n\n${m.text || '(kein Text)'}`;\n  const schema = {\n    type: 'object', additionalProperties: false,\n    required: ['paperless', 'paperless_quelle', 'anhaenge', 'termine', 'konfidenz', 'begruendung'],\n    properties: {\n      paperless: { type: 'boolean' },\n      paperless_quelle: { type: 'string', enum: ['anhang', 'mailtext', 'keine'] },\n      anhaenge: { type: 'array', items: names.length ? { type: 'string', enum: names } : { type: 'string' } },\n      termine: { type: 'array', items: { type: 'object', additionalProperties: false,\n        required: ['art', 'titel', 'datum', 'uhrzeit', 'dauer_min', 'ort', 'handlung'],\n        properties: {\n          art: { type: 'string', enum: ['frist', 'termin'] }, titel: { type: 'string' },\n          datum: { type: 'string' }, uhrzeit: { type: ['string', 'null'] }, dauer_min: { type: ['integer', 'null'] },\n          ort: { type: ['string', 'null'] }, handlung: { type: 'string' } } } },\n      konfidenz: { type: 'number' }, begruendung: { type: 'string' },\n    },\n  };\n  return { json: { ...m, html: undefined, request: {\n    model: 'anthropic/claude-haiku-5.5',\n    provider: { zdr: true, data_collection: 'deny', require_parameters: true },\n    max_tokens: 4000, reasoning: { effort: 'low', exclude: true },\n    response_format: { type: 'json_schema', json_schema: { name: 'mail_triage', strict: true, schema } },\n    messages: [{ role: 'system', content: system }, { role: 'user', content: user }],\n  } }, binary: item.binary };\n});\n"
+      },
+      "name": "Prompt bauen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        200
+      ],
+      "id": "9b8a78f1-136a-543d-adde-9b8d29fd5455"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openRouterApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "LLM (OpenRouter)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        200
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "id": "OpenRouterN8n001",
+          "name": "OpenRouter (n8n)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "id": "e4fd5220-ccdf-55e0-ad37-32cf9fc55a15"
+    },
+    {
+      "parameters": {
+        "jsCode": "// \"Auswerten & planen\": turn the LLM answer into work items.\n// Outputs one item per action: kind = upload_anhang | upload_mailtext | termin | ergebnis.\nconst DT = DateTime;\nconst today = $now.setZone('Europe/Berlin').startOf('day');\nconst h = (s) => { let a = 0x811c9dc5; for (const c of s) { a ^= c.codePointAt(0); a = Math.imul(a, 0x01000193) >>> 0; } return a.toString(16).padStart(8, '0'); };\nconst esc = (s) => String(s || '').replace(/\\\\/g, '\\\\\\\\').replace(/;/g, '\\\\;').replace(/,/g, '\\\\,').replace(/\\r?\\n/g, '\\\\n');\nconst fold = (line) => { const o = []; let s = line; while (s.length > 74) { o.push(s.slice(0, 74)); s = ' ' + s.slice(74); } o.push(s); return o.join('\\r\\n'); };\nconst html = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst prepared = $('Mail vorbereiten').all();\nconst out = [];\n$input.all().forEach((item, idx) => {\n  const src = prepared[idx];\n  const m = src.json;\n  let ai;\n  try { ai = JSON.parse(item.json.choices[0].message.content); }\n  catch (e) { throw new Error(`LLM-Antwort nicht lesbar (${m.subject}): ${e.message}`); }\n  const plan = { postfach: m.postfach, from: m.from, subject: m.subject, date: m.date, paperless: [], termine: [],\n    konfidenz: ai.konfidenz, begruendung: ai.begruendung, llm: { provider: item.json.provider, usage: item.json.usage } };\n  const base = `n8n-mail-${DT.fromISO(m.date).toFormat('yyyy-MM-dd')}-${h(m.message_id || m.subject + m.date)}`;\n  // A) Paperless\n  if (ai.paperless && ai.paperless_quelle === 'anhang') {\n    const wanted = new Set(ai.anhaenge);\n    m.attachments.filter(a => a.importierbar && wanted.has(a.name)).forEach((a, i) => {\n      const ext = (a.name.match(/\\.[A-Za-z0-9]{2,5}$/) || [''])[0].toLowerCase();\n      plan.paperless.push(`Anhang: ${a.name}`);\n      if (!m.dry_run) out.push({ json: { kind: 'upload_anhang', filename: `${base}-${i + 1}${ext}` },\n        binary: { document: { ...src.binary[a.key], fileName: `${base}-${i + 1}${ext}` } } });\n    });\n  }\n  if (ai.paperless && (ai.paperless_quelle === 'mailtext' || (ai.paperless_quelle === 'anhang' && !plan.paperless.length))) {\n    plan.paperless.push('Mailtext als PDF');\n    const header = `<table style=\"font:12px sans-serif;margin-bottom:16px;border-bottom:1px solid #999\">\n<tr><td><b>Von</b></td><td>${html(m.from)}</td></tr><tr><td><b>An</b></td><td>${html(m.to)}</td></tr>\n<tr><td><b>Datum</b></td><td>${html(DT.fromISO(m.date).setZone('Europe/Berlin').toFormat('dd.MM.yyyy HH:mm'))}</td></tr>\n<tr><td><b>Betreff</b></td><td>${html(m.subject)}</td></tr></table>`;\n    const body = m.html ? src.json.html : `<pre style=\"white-space:pre-wrap;font:12px sans-serif\">${html(m.text)}</pre>`;\n    if (!m.dry_run) out.push({ json: { kind: 'upload_mailtext', filename: `${base}.pdf`,\n      html_doc: `<!doctype html><html><head><meta charset=\"utf-8\"></head><body>${header}${body}</body></html>` } });\n  }\n  // B) Calendar\n  for (const [i, t] of (ai.termine || []).entries()) {\n    const d = DT.fromISO(t.datum, { zone: 'Europe/Berlin' });\n    if (!d.isValid || d < today || d > today.plus({ years: 2 })) { plan.termine.push(`verworfen: ${t.titel} (${t.datum})`); continue; }\n    const uid = `${base}-${i}@n8n`;\n    const stamp = DT.utc().toFormat(\"yyyyMMdd'T'HHmmss'Z'\");\n    let when;\n    if (t.art === 'termin' && t.uhrzeit && /^\\d{2}:\\d{2}$/.test(t.uhrzeit)) {\n      const s = DT.fromISO(`${t.datum}T${t.uhrzeit}`, { zone: 'Europe/Berlin' }).toUTC();\n      const e = s.plus({ minutes: t.dauer_min || 60 });\n      when = [`DTSTART:${s.toFormat(\"yyyyMMdd'T'HHmmss'Z'\")}`, `DTEND:${e.toFormat(\"yyyyMMdd'T'HHmmss'Z'\")}`,\n        'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(t.titel)}`, 'TRIGGER:-P1D', 'END:VALARM'];\n    } else {\n      when = [`DTSTART;VALUE=DATE:${d.toFormat('yyyyMMdd')}`, `DTEND;VALUE=DATE:${d.plus({ days: 1 }).toFormat('yyyyMMdd')}`,\n        'TRANSP:TRANSPARENT', 'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(t.titel)}`, 'TRIGGER:-P1DT15H', 'END:VALARM'];\n    }\n    const summary = (t.art === 'frist' ? 'Frist: ' : '') + t.titel;\n    const desc = `${t.handlung}\\n\\nAus E-Mail: ${m.subject}\\nVon: ${m.from}\\nEingang: ${DT.fromISO(m.date).setZone('Europe/Berlin').toFormat('dd.MM.yyyy HH:mm')}\\n(automatisch eingetragen von n8n)`;\n    const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//k8s-ops//n8n mail triage//DE', 'BEGIN:VEVENT',\n      `UID:${uid}`, `DTSTAMP:${stamp}`, ...when.slice(0, when.indexOf('BEGIN:VALARM')),\n      `SUMMARY:${esc(summary)}`, `DESCRIPTION:${esc(desc)}`, ...(t.ort ? [`LOCATION:${esc(t.ort)}`] : []),\n      'CATEGORIES:n8n', ...when.slice(when.indexOf('BEGIN:VALARM')), 'END:VEVENT', 'END:VCALENDAR'].map(fold).join('\\r\\n') + '\\r\\n';\n    plan.termine.push(`${t.art} ${t.datum}${t.uhrzeit ? ' ' + t.uhrzeit : ''}: ${summary} | ${t.handlung}`);\n    if (!m.dry_run) out.push({ json: { kind: 'termin', postfach: m.postfach, url: `${m.kalender_url}${uid.replace('@', '_')}.ics`, ics } });\n  }\n  out.push({ json: { kind: 'ergebnis', dry_run: m.dry_run, ...plan } });\n});\nreturn out;\n"
+      },
+      "name": "Auswerten & planen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        200
+      ],
+      "id": "6d425000-b032-5c75-8ba4-3c48a7d83d13"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "ecdeab45-6cff-57a9-b4ef-99f305f9eb80",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "upload_anhang",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Anhang"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d4e9ffb3-edd9-5fed-bf7a-85c5da7fceab",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "upload_mailtext",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Mailtext"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "90ced243-25dd-50f7-a705-28e8be730925",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "termin",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Termin"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "3eb77273-8c27-5607-a927-37cedf1781ca",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "ergebnis",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Ergebnis"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Aufteilen",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1320,
+        200
+      ],
+      "id": "57d56576-bb04-5522-850a-214a8b08eb53"
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "html_doc",
+        "binaryPropertyName": "files",
+        "options": {
+          "fileName": "index.html",
+          "encoding": "utf8"
+        }
+      },
+      "name": "HTML-Datei",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        120
+      ],
+      "id": "e55e3a55-5a88-512f-8841-d0eb00f7ffda"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://gotenberg.paperless.svc.cluster.local:3000/forms/chromium/convert/html",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Gotenberg-Output-Filename",
+              "value": "={{ $json.filename.replace(/\\.pdf$/, '') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "files",
+              "inputDataFieldName": "files"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "document"
+            }
+          }
+        }
+      },
+      "name": "Mailtext als PDF (Gotenberg)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        120
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "id": "d8b83d45-d885-5eee-9f41-3ff241643749"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://paperless.paperless.svc.cluster.local/api/documents/post_document/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "document",
+              "inputDataFieldName": "document"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "In Paperless hochladen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        40
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "id": "86ea9888-d5b1-5f63-881d-bce4a5d2e45f"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "96297caf-1e98-54e8-aa52-d7938c177ca3",
+                    "leftValue": "={{ $json.konto }}",
+                    "rightValue": 1,
+                    "operator": {
+                      "type": "number",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Postfach 1"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "eb6d5738-723f-5c81-a04b-ee121bae59a2",
+                    "leftValue": "={{ $json.konto }}",
+                    "rightValue": 2,
+                    "operator": {
+                      "type": "number",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Postfach 2"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Kalender von?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1540,
+        320
+      ],
+      "id": "f8e47263-7ce2-5fe0-b031-2a38a919206f"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "If-None-Match",
+              "value": "*"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/calendar; charset=utf-8",
+        "body": "={{ $json.ics }}",
+        "options": {
+          "timeout": 300000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "name": "Termin eintragen (Postfach 1)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        260
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "DavPhilipp000001",
+          "name": "Mailu CalDAV (Postfach 1)"
+        }
+      },
+      "id": "f97febfa-c060-500e-9346-da959882ed35"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "If-None-Match",
+              "value": "*"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/calendar; charset=utf-8",
+        "body": "={{ $json.ics }}",
+        "options": {
+          "timeout": 300000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
+        }
+      },
+      "name": "Termin eintragen (Postfach 2)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        380
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "DavAnna000000001",
+          "name": "Mailu CalDAV (Postfach 2)"
+        }
+      },
+      "id": "8ddbf544-3142-505a-9454-083ae8894d97"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all();"
+      },
+      "name": "Ergebnis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        480
+      ],
+      "id": "dfb0da5d-6918-5356-84e0-da0a797891ba"
+    }
+  ],
+  "connections": {
+    "Mail (Postfach 1)": {
+      "main": [
+        [
+          {
+            "node": "Postfach 1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mail (Postfach 2)": {
+      "main": [
+        [
+          {
+            "node": "Postfach 2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postfach 1": {
+      "main": [
+        [
+          {
+            "node": "Mail vorbereiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Postfach 2": {
+      "main": [
+        [
+          {
+            "node": "Mail vorbereiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook (Probelauf)": {
+      "main": [
+        [
+          {
+            "node": "Mail vorbereiten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mail vorbereiten": {
+      "main": [
+        [
+          {
+            "node": "Prompt bauen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prompt bauen": {
+      "main": [
+        [
+          {
+            "node": "LLM (OpenRouter)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM (OpenRouter)": {
+      "main": [
+        [
+          {
+            "node": "Auswerten & planen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auswerten & planen": {
+      "main": [
+        [
+          {
+            "node": "Aufteilen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aufteilen": {
+      "main": [
+        [
+          {
+            "node": "In Paperless hochladen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTML-Datei",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Kalender von?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ergebnis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML-Datei": {
+      "main": [
+        [
+          {
+            "node": "Mailtext als PDF (Gotenberg)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mailtext als PDF (Gotenberg)": {
+      "main": [
+        [
+          {
+            "node": "In Paperless hochladen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kalender von?": {
+      "main": [
+        [
+          {
+            "node": "Termin eintragen (Postfach 1)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Termin eintragen (Postfach 2)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "tags": []
+}

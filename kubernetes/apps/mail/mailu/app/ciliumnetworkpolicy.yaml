@@ -143,6 +143,20 @@ spec:
               protocol: TCP
             - port: "443"
               protocol: TCP
+    # n8n's mail triage workflow (kubernetes/apps/n8n/n8n/workflows/
+    # mail-triage.json): IMAP IDLE on the household inboxes (993) and
+    # CalDAV writes to their calendars (443, front's /webdav/ path). Same
+    # in-cluster-via-public-hostname reasoning as the paperless-ngx rule above.
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": n8n
+            app.kubernetes.io/name: n8n
+      toPorts:
+        - ports:
+            - port: "993"
+              protocol: TCP
+            - port: "443"
+              protocol: TCP
     # Authentik, Immich and Nextcloud's outbound notification mail, all
     # migrated off the old external mail server onto this shared "noreply"
     # mailbox (authenticated submission port). Same in-cluster-via-

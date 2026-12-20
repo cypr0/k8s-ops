@@ -32,6 +32,15 @@ spec:
               - "--chromium-disable-javascript=true"
               - "--chromium-allow-list=file:///tmp/.*"
               - "--api-port=3000"
+            env:
+              # runAsUser 3000 has no passwd entry, so HOME is "/", which the
+              # read-only root filesystem makes unwritable. Chromium's crash
+              # handler then refuses to start ("chrome_crashpad_handler:
+              # --database is required") and every HTML/URL conversion
+              # answers 500. LibreOffice conversions were unaffected.
+              HOME: /tmp
+              XDG_CONFIG_HOME: /tmp/.config
+              XDG_CACHE_HOME: /tmp/.cache
             resources:
               requests:
                 cpu: 100m

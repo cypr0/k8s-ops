@@ -118,6 +118,10 @@ spec:
               # in Authentik's OIDC groups claim, so syncing would wipe them
               # on every login - group membership is managed in Paperless.
               PAPERLESS_SOCIAL_ACCOUNT_SYNC_GROUPS: "false"
+              # Accounts created by the first Authentik login land in
+              # "Standard User" (view/change documents). Without it a new SSO
+              # user has no permissions at all and sees an empty archive.
+              PAPERLESS_SOCIAL_ACCOUNT_DEFAULT_GROUPS: Standard User
               PAPERLESS_TASK_WORKERS: 2
               PAPERLESS_TIKA_ENABLED: 1
               PAPERLESS_TIKA_GOTENBERG_ENDPOINT: http://gotenberg.paperless.svc.cluster.local:3000

@@ -41,6 +41,44 @@ Classifies Paperless documents with an LLM and writes the result back.
   (key injected by `CREDENTIALS_OVERWRITE_DATA`, which only fills EMPTY
   fields: import this credential with `"apiKey": ""`, a placeholder blocks it).
 
+## mail-triage.json
+
+Watches the household inboxes, files receipts and documents in Paperless and
+puts deadlines and appointments into the mailbox owner's calendar.
+
+- Triggers: one IMAP trigger per inbox (Mailu, `INBOX`, IDLE). Version 2.2
+  with "track last message id" only reads mail that arrives after
+  activation, never the backlog, and leaves every mail unread and unflagged
+  (`postProcessAction: nothing`, search `ALL`). The last seen UID is the
+  dedupe. `POST /webhook/mail-triage-dry` takes one mail as JSON
+  (`dry_run: true`, same fields as the Code node "Mail vorbereiten" emits)
+  and answers with the plan without writing anything; it needs the
+  `X-Webhook-Token` header.
+- The Code nodes "Postfach 1"/"Postfach 2" hold the per-inbox settings
+  (display name, CalDAV collection URL, the household's own addresses).
+  They are placeholders here (`__POSTFACH_1__` and so on); fill them in
+  before importing. Mail from the household's own addresses is skipped.
+- One LLM call per mail (`anthropic/claude-haiku-5.5`, ZDR providers only)
+  decides: does it belong in Paperless (as attachment or as the mail text
+  itself), and does the recipient have to act or attend on a date?
+- Paperless: chosen attachments (PDF, images, Office) are uploaded as they
+  are; a receipt that only exists as mail text is rendered by Gotenberg
+  (`/forms/chromium/convert/html`). Uploads are named `n8n-mail-*`; a
+  Paperless workflow "n8n: Mail-Uploads freigeben" (consumption, source API
+  upload, that filename) grants the group "Standard User" view and change,
+  since the uploader `n8n` owns them. "Document added" then runs
+  paperless-classify on them like on any other document.
+- Calendar: one VEVENT per deadline (all-day, alarm the day before at 9:00)
+  or appointment (timed, alarm one day before), written with
+  `PUT` + `If-None-Match: *` into the owner's Radicale calendar. The UID
+  derives from the Message-ID, so a replay never duplicates an event.
+  Radicale takes up to ~30 s on a large calendar collection; the PUT
+  timeout is 5 minutes.
+- Credentials: `ImapPhilipp00001`/`ImapAnna00000001` (IMAP) and
+  `DavPhilipp000001`/`DavAnna000000001` (HTTP basic auth for CalDAV) hold a
+  Mailu app token per inbox, created for n8n alone and limited to the pod
+  network (`10.42.0.0/16`); revoke it in Mailu to cut n8n off.
+
 ## Gotchas
 
 - claude-haiku-5.5 rejects `temperature`; with `provider.require_parameters`
@@ -56,3 +94,6 @@ Classifies Paperless documents with an LLM and writes the result back.
   (or `chown -R 3000:3000` afterwards). A reindex run as root leaves the
   search index root-owned, and every document PATCH then answers 500, even
   though the change itself is already saved.
+- n8n has no IMAP action node: the trigger can mark mail read but cannot set
+  keywords or move it. Without a writable marker, the trigger's UID
+  watermark is the only dedupe.
