@@ -1,0 +1,690 @@
+{
+  "id": "DatevAblage00001",
+  "name": "Steuer: Paperless-Belege nach DATEV-Ordnern in Nextcloud",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "15 3 * * *"
+            }
+          ]
+        }
+      },
+      "name": "Nachts",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "id": "dc86c79c-960b-5541-b5a5-d22e00b94919"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "datev-ablage",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "allEntries",
+        "options": {}
+      },
+      "name": "Webhook (jetzt abgleichen)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        500
+      ],
+      "webhookId": "7a4e1c93-2d5b-4f6a-8c17-3e9b0d2f5a61",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessHook001",
+          "name": "Paperless Webhook-Token"
+        }
+      },
+      "id": "e4ec74a7-aa55-5a6b-a617-b18720a5a4a5"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Settings for one run. Nightly: the current and the previous tax year.\n// Webhook body (all optional): {\"jahre\": [2025], \"dry_run\": true, \"neu\": true}\n// \"neu\" uploads every file again (e.g. after files were deleted by hand).\nconst body = ($input.first().json || {}).body || {};\nconst now = Number(new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' }).slice(0, 4));\nconst jahre = Array.isArray(body.jahre) && body.jahre.length\n  ? [...new Set(body.jahre.map(Number).filter(n => Number.isInteger(n) && n > 1990 && n < 2100))]\n  : [now - 1, now];\nif (!jahre.length) throw new Error('jahre ist leer oder ungültig');\nconst site = { nc_user: \"__NEXTCLOUD_USER_ID__\", objekt_ordner: { \"Objekt: __TAG__\": \"__DATEV_OBJEKTNAME__\" } };\nreturn [{ json: {\n  paperless: 'http://paperless.paperless.svc.cluster.local',\n  nc_base: 'http://nextcloud.nextcloud.svc.cluster.local:8080',\n  wurzel: 'Steuer',\n  ...site,\n  jahre, von: Math.min(...jahre), bis: Math.max(...jahre),\n  dry_run: body.dry_run === true, neu: body.neu === true,\n} }];\n"
+      },
+      "name": "Konfiguration",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        400
+      ],
+      "id": "2feeeb86-abe7-5e7a-afd5-94978ba011d5"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Konfiguration').first().json.paperless }}/api/custom_fields/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page_size",
+              "value": "1000"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Felder laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "executeOnce": true,
+      "id": "aeb2d226-d306-5f38-9e4f-498ca82e860d"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Konfiguration').first().json.paperless }}/api/tags/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page_size",
+              "value": "1000"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Tags laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "executeOnce": true,
+      "id": "58af1ec6-c652-5cb2-9c37-50bdec38192d"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Konfiguration').first().json.paperless }}/api/documents/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "custom_field_query",
+              "value": "={{ JSON.stringify(['Steuerjahr', 'range', [$('Konfiguration').first().json.von, $('Konfiguration').first().json.bis]]) }}"
+            },
+            {
+              "name": "page_size",
+              "value": "100000"
+            },
+            {
+              "name": "fields",
+              "value": "id,title,tags,custom_fields,archived_file_name,original_file_name,modified"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Dokumente laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "executeOnce": true,
+      "id": "beac1bda-d135-51ef-b726-5e2cf17d96fe"
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Konfiguration').first().json;\nconst dav = `${cfg.nc_base}/remote.php/dav/files/${encodeURIComponent(cfg.nc_user)}`;\nreturn cfg.jahre.map(jahr => ({ json: { jahr, manifest_url: `${dav}/${encodeURIComponent(cfg.wurzel)}/${jahr}/.n8n-ablage.json` } }));\n"
+      },
+      "name": "Jahre",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        400
+      ],
+      "id": "8807c2c7-dffa-55e7-951d-9c9d01543e04"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.manifest_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "name": "Manifest laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        400
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "NcDatevBasic0001",
+          "name": "Nextcloud DATEV-Ablage (WebDAV)"
+        }
+      },
+      "id": "385867d5-7b85-58a0-9c50-d8369fd4f7b6"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Mirrors every Paperless document of the selected tax years into\n// <wurzel>/<Jahr>/<DATEV-Ordner>/ in Nextcloud. A manifest per year\n// (.n8n-ablage.json) lists the files this workflow placed there, so it only\n// ever moves or deletes its own files, never anything put there by hand.\nconst cfg = $('Konfiguration').first().json;\nconst fields = $('Felder laden').first().json.results;\nconst tags = $('Tags laden').first().json.results;\nconst docs = $('Dokumente laden').first().json.results;\nconst years = $('Jahre').all().map(i => i.json);\nconst manifests = $input.all().map(i => i.json);\n\nconst fSJ = (fields.find(f => f.name === 'Steuerjahr') || {}).id;\nconst fDV = fields.find(f => f.name === 'DATEV-Kategorie');\nif (!fSJ || !fDV) throw new Error('Paperless-Felder \"Steuerjahr\" oder \"DATEV-Kategorie\" fehlen');\nconst optLabel = Object.fromEntries((fDV.extra_data.select_options || []).map(o => [o.id, o.label]));\nconst tagName = Object.fromEntries(tags.map(t => [t.id, t.name]));\nconst map = cfg.objekt_ordner || {};\nconst dav = `${cfg.nc_base}/remote.php/dav/files/${encodeURIComponent(cfg.nc_user)}`;\nconst url = p => `${dav}/${p.split('/').map(encodeURIComponent).join('/')}`;\nconst clean = s => String(s || '').replace(/[\\/\\\\:*?\"<>|\\u0000-\\u001f]+/g, '-').replace(/\\s+/g, ' ')\n  .replace(/^[\\s.-]+|[\\s.]+$/g, '').slice(0, 150);\nconst cfv = (d, id) => (d.custom_fields.find(c => c.field === id) || {}).value;\n\nfunction folderOf(d) {\n  const label = optLabel[cfv(d, fDV.id)] || 'Unsortiert';\n  if (label === 'Nicht steuerrelevant') return null;\n  let f = label.replace(/^Weitere Einnahmen: /, 'Weitere Einnahmen/');\n  if (label === 'Vermietungen') {\n    const objs = d.tags.map(id => tagName[id]).filter(n => n && n.startsWith('Objekt: '));\n    const o = objs.find(n => map[n]) || objs[0];\n    if (o) f += '/' + clean(map[o] || o.slice('Objekt: '.length));\n  }\n  return f;\n}\nconst extOf = d => d.archived_file_name ? '.pdf'\n  : ((String(d.original_file_name || '').match(/\\.[A-Za-z0-9]{1,5}$/) || ['.pdf'])[0].toLowerCase());\n\nconst out = { ordner: new Set(), upload: [], loeschen: [], manifest: [] };\nconst summary = [];\nyears.forEach((y, i) => {\n  const m = manifests[i] || {};\n  let old = {};\n  if (m.statusCode === 200) {\n    try { old = (JSON.parse(m.body).dateien) || {}; } catch (e) { throw new Error(`Manifest ${y.jahr} ist kein gültiges JSON`); }\n  } else if (m.statusCode !== 404) {\n    throw new Error(`Manifest ${y.jahr}: HTTP ${m.statusCode}`);\n  }\n  const want = {};\n  let skipped = 0;\n  for (const d of docs) {\n    if (Number(cfv(d, fSJ)) !== y.jahr) continue;\n    const folder = folderOf(d);\n    if (!folder) { skipped++; continue; }\n    const path = `${cfg.wurzel}/${y.jahr}/${folder}/${clean(d.title) || 'Dokument'} [${d.id}]${extOf(d)}`;\n    want[path] = { id: d.id, modified: d.modified };\n  }\n  const up = Object.keys(want).filter(p => cfg.neu || !old[p] || old[p].id !== want[p].id || old[p].modified !== want[p].modified);\n  const del = Object.keys(old).filter(p => !want[p]);\n  for (const p of up) {\n    const parts = p.split('/');\n    for (let k = 1; k < parts.length; k++) out.ordner.add(parts.slice(0, k).join('/'));\n    out.upload.push({ kind: 'upload', id: want[p].id, path: p, url: url(p) });\n  }\n  for (const p of del) out.loeschen.push({ kind: 'loeschen', path: p, url: url(p) });\n  if (up.length || del.length) out.manifest.push({ kind: 'manifest', jahr: y.jahr, url: y.manifest_url,\n    body: JSON.stringify({ hinweis: 'Von n8n verwaltet: Dateien in dieser Liste legt der Workflow \"DATEV-Ablage\" an, verschiebt und löscht er.',\n      jahr: y.jahr, dateien: want }, null, 1) });\n  summary.push({ jahr: y.jahr, dateien: Object.keys(want).length, hochladen: up.length, loeschen: del.length,\n    nicht_steuerrelevant: skipped, ...(cfg.dry_run ? { neu_oder_geaendert: up, entfernt: del } : {}) });\n});\n\nconst ergebnis = { kind: 'ergebnis', dry_run: cfg.dry_run, jahre: summary };\nif (cfg.dry_run) return [{ json: ergebnis }];\nconst ordner = [...out.ordner].sort((a, b) => a.split('/').length - b.split('/').length || a.localeCompare(b))\n  .map(path => ({ kind: 'ordner', path: '/' + path }));\nreturn [...ordner, ...out.upload, ...out.loeschen, ...out.manifest, ergebnis].map(json => ({ json }));\n"
+      },
+      "name": "Abgleich planen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        400
+      ],
+      "id": "b605aac1-6be6-5074-8e1b-98fb1d2c8b11"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "786a5b62-88ed-5db5-bd3e-d33fb04017c1",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "ordner",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ordner"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "3a19e4ab-173e-5831-98cc-004d9152f005",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "upload",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "upload"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "53e1099a-4a65-5132-b629-a4d8379c6752",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "loeschen",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "loeschen"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "9e8be68f-0da7-5348-81fe-fd28ae705877",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "manifest",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "manifest"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "ed74cbab-8982-542e-ac84-9e885c8ce9cf",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "ergebnis",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ergebnis"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Aufteilen",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1760,
+        400
+      ],
+      "id": "5ae222c5-dab2-5343-9a0b-b97ac9a6ce84"
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "operation": "create",
+        "path": "={{ $json.path }}"
+      },
+      "name": "Ordner anlegen",
+      "type": "n8n-nodes-base.nextCloud",
+      "typeVersion": 1.2,
+      "position": [
+        1980,
+        0
+      ],
+      "credentials": {
+        "nextCloudApi": {
+          "id": "NcDatevApi000001",
+          "name": "Nextcloud DATEV-Ablage"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "id": "48602973-67c8-5ee5-b5b0-4ed780fd39f6"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Konfiguration').first().json.paperless }}/api/documents/{{ $json.id }}/download/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "name": "Dokument herunterladen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "id": "c6d5f85a-1ef1-5b2e-bc77-4395f5069442"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $('Aufteilen').item.json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "name": "In Nextcloud ablegen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        200
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "NcDatevBasic0001",
+          "name": "Nextcloud DATEV-Ablage (WebDAV)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "id": "4e1bb375-5df1-5cea-83ac-d03b4f6241c5"
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "name": "Alte Kopie entfernen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        400
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "NcDatevBasic0001",
+          "name": "Nextcloud DATEV-Ablage (WebDAV)"
+        }
+      },
+      "id": "7b577300-c459-5d3a-a265-a1150f61591a"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "application/json",
+        "body": "={{ $json.body }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "Manifest schreiben",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1980,
+        600
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "NcDatevBasic0001",
+          "name": "Nextcloud DATEV-Ablage (WebDAV)"
+        }
+      },
+      "id": "4ecbb68f-80ba-5283-a7d6-75a25fdc615c"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all();"
+      },
+      "name": "Ergebnis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        800
+      ],
+      "id": "a73d984a-7bdd-5f16-9cf0-527d9b8139b6"
+    }
+  ],
+  "connections": {
+    "Nachts": {
+      "main": [
+        [
+          {
+            "node": "Konfiguration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook (jetzt abgleichen)": {
+      "main": [
+        [
+          {
+            "node": "Konfiguration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Konfiguration": {
+      "main": [
+        [
+          {
+            "node": "Felder laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Felder laden": {
+      "main": [
+        [
+          {
+            "node": "Tags laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tags laden": {
+      "main": [
+        [
+          {
+            "node": "Dokumente laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dokumente laden": {
+      "main": [
+        [
+          {
+            "node": "Jahre",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jahre": {
+      "main": [
+        [
+          {
+            "node": "Manifest laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manifest laden": {
+      "main": [
+        [
+          {
+            "node": "Abgleich planen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Abgleich planen": {
+      "main": [
+        [
+          {
+            "node": "Aufteilen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aufteilen": {
+      "main": [
+        [
+          {
+            "node": "Ordner anlegen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Dokument herunterladen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alte Kopie entfernen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Manifest schreiben",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ergebnis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dokument herunterladen": {
+      "main": [
+        [
+          {
+            "node": "In Nextcloud ablegen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Berlin",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "tags": []
+}
