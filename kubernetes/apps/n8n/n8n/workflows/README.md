@@ -38,4 +38,21 @@ Classifies Paperless documents with an LLM and writes the result back.
 - Credentials: `PaperlessApi0001` (header auth, token of the Paperless user
   `n8n`, group "Standard User"), `PaperlessHook001` (webhook header
   secret, also stored in the Paperless workflow) and `OpenRouterN8n001`
-  (key injected by `CREDENTIALS_OVERWRITE_DATA`).
+  (key injected by `CREDENTIALS_OVERWRITE_DATA`, which only fills EMPTY
+  fields: import this credential with `"apiKey": ""`, a placeholder blocks it).
+
+## Gotchas
+
+- claude-haiku-5.5 rejects `temperature`; with `provider.require_parameters`
+  OpenRouter then finds no endpoint (404 "Filter by Parameters").
+- It reasons by default and can spend all of `max_tokens` on reasoning
+  (`content: null`, `finish_reason: length`): keep `reasoning.effort: low`
+  and room in `max_tokens`.
+- The Paperless user `n8n` sees taxonomy objects owned by another user only
+  with an object permission (`view_tag`, `view_correspondent`,
+  `view_documenttype`). Without it the vocabulary is mostly empty and new
+  documents get duplicate correspondents.
+- Run Paperless management commands that write to `/library` as uid 3000
+  (or `chown -R 3000:3000` afterwards). A reindex run as root leaves the
+  search index root-owned, and every document PATCH then answers 500, even
+  though the change itself is already saved.
