@@ -37,12 +37,23 @@ entries:
         - authentik_flows.flow
         - - slug
           - default-provider-invalidation-flow
-      client_type: confidential
+      # public, not confidential: the Swift Paperless iOS app reads this
+      # client_id from Paperless (/api/auth/headless/app/v1/config), runs the
+      # authcode flow itself and redeems the code at authentik's token endpoint
+      # with PKCE but WITHOUT a client_secret (an app can't keep one), then
+      # hands the id_token to Paperless (headless provider/token). authentik
+      # rejects a secret-less token request for confidential clients
+      # (invalid_client). Paperless' own web login (allauth) uses PKCE too and
+      # still sends the secret, which authentik ignores for public clients.
+      client_type: public
       client_id: !Env PAPERLESS_CLIENT_ID
       client_secret: !Env PAPERLESS_CLIENT_SECRET
       redirect_uris:
         - matching_mode: strict
           url: https://paperless.${SECRET_DOMAIN}/accounts/oidc/authentik/login/callback/
+        # Swift Paperless (iOS) custom-scheme callback, see docs/oidc.md upstream
+        - matching_mode: strict
+          url: x-paperless://oidc-callback
       access_code_validity: minutes=1
       access_token_validity: minutes=5
       refresh_token_validity: days=30
