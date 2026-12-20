@@ -67,3 +67,59 @@ spec:
               protocol: UDP
             - port: "53"
               protocol: TCP
+---
+# LDAP outpost for OPNsense (blueprints/13-opnsense-ldap.yaml). authentik
+# creates the Deployment itself, so the pods carry authentik's outpost labels
+# rather than app.kubernetes.io/name: authentik and the policy above does not
+# select them.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: authentik-outpost-ldap
+  namespace: security
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: authentik-ldap
+      goauthentik.io/outpost-name: opnsense-ldap
+  ingress:
+    # LDAPS only, from the firewall's LAN address (the client) and the admin
+    # VPN address (troubleshooting). The Service is LoadBalancer with
+    # externalTrafficPolicy Local, so the source address survives. Pod port
+    # 6636: CNPs match after the Service DNAT (Service port 636). Plain LDAP
+    # (3389) stays closed.
+    - fromCIDR:
+        - "192.168.10.1/32"
+        - "10.10.0.2/32"
+      toPorts:
+        - ports:
+            - port: "6636"
+              protocol: TCP
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": monitoring
+            app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports:
+            - port: "9300"
+              protocol: TCP
+  egress:
+    # API and websocket to authentik (authentik_host is the server Service).
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: authentik
+            app.kubernetes.io/component: server
+      toPorts:
+        - ports:
+            - port: "9000"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP

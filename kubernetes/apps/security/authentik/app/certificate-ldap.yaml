@@ -1,0 +1,17 @@
+---
+# LDAPS certificate for the OPNsense LDAP outpost (blueprints/13-opnsense-ldap.yaml).
+# The worker mounts the secret at /certs/ldap-tls, and authentik's certificate
+# discovery imports it as keypair "ldap-tls" (folder name). Discovery also
+# picks up renewals (file watch plus an hourly run), which then refreshes the
+# outpost. A public CA so the firewall needs no private CA in its trust store.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: authentik-ldap
+spec:
+  dnsNames:
+    - "ldap.${SECRET_DOMAIN}"
+  issuerRef:
+    name: letsencrypt-production
+    kind: ClusterIssuer
+  secretName: authentik-ldap-tls
