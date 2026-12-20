@@ -208,8 +208,13 @@ entries:
         - - name
           - ldap-tls
       tls_server_name: ldap.${SECRET_DOMAIN}
+    # Object permission on this provider. In 2026.11 the codename needs its
+    # app label: ak-guardian's assign_perm splits every string permission
+    # on "." even when an object is given, and a bare "search_full_directory"
+    # (as in the blueprint docs) fails the whole blueprint with "For global
+    # permissions, first argument must be in format: 'app_label.codename'".
     permissions:
-      - permission: search_full_directory
+      - permission: authentik_providers_ldap.search_full_directory
         user: !KeyOf opnsense-ldap-bind-user
 
   - model: authentik_core.application
