@@ -1,0 +1,938 @@
+{
+  "id": "NkAbrechnung0001",
+  "name": "Vermietung: Nebenkostenabrechnung entwerfen",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 5 * * *"
+            }
+          ]
+        }
+      },
+      "name": "Nachts",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "id": "518830e1-dac3-5951-85ff-8a329e4b5374"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "nk-abrechnung",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "allEntries",
+        "options": {}
+      },
+      "name": "Webhook (jetzt prüfen)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        500
+      ],
+      "webhookId": "3e8b5d27-9c41-4a0f-b6d2-81f4c7a2e905",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessHook001",
+          "name": "Paperless Webhook-Token"
+        }
+      },
+      "id": "9d03ffab-c366-5c41-b04e-390ce72e45fc"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Settings for one run. Nightly: the previous year (from ab_jahr on).\n// Webhook body (all optional): {\"jahr\": 2025, \"objekt\": \"<key>\", \"dry_run\": true, \"neu\": true}\n// dry_run computes and answers without writing; neu rebuilds a finished year;\n// ohne_termin skips the calendar entry (for tests on past years).\nconst body = ($input.first().json || {}).body || {};\nconst site = {\n  ab_jahr: 2026, nc_user: \"__NEXTCLOUD_USER__\", kalender_url: \"__CALDAV_COLLECTION_URL__\", unterschriften: \"__SIGNATURE_DIR__\",\n  eigene_korrespondenten: [\"__LANDLORD__\"],\n  objekte: [{ key: \"objekt1\", name: \"__OBJEKT__\", tag: \"Objekt: __OBJEKT__\", ordner: \"Immobilien/Nebenkosten/__OBJEKT__\",\n    kassenzeichen: [\"__KASSENZEICHEN__\"], heizkosten_separat: false,\n    einheiten: [{ id: \"W1\", position: \"Wohnung\", hinweise: [\"__UNIT_LABEL__\"] }],\n    positionen: [{ name: \"Wohnung\", vz: [{ ab: \"2026-01\", betrag: 0 }] }],\n    beschreibung: \"__WOHNUNG_UND_ADRESSE__\",\n    mieter: { anrede: \"Frau\", vorname: \"__\", nachname: \"__\", strasse: \"__\", plz: \"__\", ort: \"__\", stil: \"Sie-Formell\" },\n    absender: \"ich\", unterzeichner: [] }] };\nconst now = Number(new Date().toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' }).slice(0, 4));\nconst manual = Number.isInteger(Number(body.jahr)) && Number(body.jahr) > 1990;\nconst jahr = manual ? Number(body.jahr) : now - 1;\nif (!manual && jahr < (site.ab_jahr || 0)) return [];\nconst objekte = site.objekte.filter(o => !body.objekt || o.key === body.objekt);\nif (!objekte.length) throw new Error(`Objekt \"${body.objekt}\" ist nicht konfiguriert`);\nreturn [{ json: {\n  paperless: 'http://paperless.paperless.svc.cluster.local',\n  nc_base: 'http://nextcloud.nextcloud.svc.cluster.local:8080',\n  ...site, objekte, jahr, dry_run: body.dry_run === true, neu: body.neu === true, ohne_termin: body.ohne_termin === true,\n} }];\n"
+      },
+      "name": "Konfiguration",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        400
+      ],
+      "id": "2d1272a2-b6d9-5d05-893d-8f015a205611"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Konfiguration').first().json.paperless }}/api/tags/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page_size",
+              "value": "1000"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Tags laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "executeOnce": true,
+      "id": "9eac72d3-4474-5c4e-8635-b3b81747efea"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Konfiguration').first().json.paperless }}/api/document_types/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page_size",
+              "value": "1000"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Typen laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        660,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "executeOnce": true,
+      "id": "8c55568e-9e73-5567-8f8a-8890028c3c5b"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Konfiguration').first().json.paperless }}/api/correspondents/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page_size",
+              "value": "1000"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Korrespondenten laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "executeOnce": true,
+      "id": "c7ba9002-dd50-5cd0-85ba-5bfe18fdaeba"
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Konfiguration').first().json;\nconst tags = $('Tags laden').first().json.results;\nconst types = $('Typen laden').first().json.results;\nconst typen = types.filter(t => ['Nebenkostenabrechnung', 'Bescheid'].includes(t.name)).map(t => t.id).join(',');\nconst dav = `${cfg.nc_base}/remote.php/dav/files/${encodeURIComponent(cfg.nc_user)}`;\nconst url = p => `${dav}/${p.split('/').map(encodeURIComponent).join('/')}`;\nreturn cfg.objekte.map(o => {\n  const t = tags.find(x => x.name === o.tag);\n  if (!t) throw new Error(`Paperless-Tag \"${o.tag}\" fehlt`);\n  return { json: { key: o.key, tag_id: t.id, typen, stand_url: url(`${o.ordner}/.n8n-nk-${cfg.jahr}.json`) } };\n});\n"
+      },
+      "name": "Objekte",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        400
+      ],
+      "id": "65a7169a-7f15-57ec-bb10-2d894839399c"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.stand_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "name": "Stand laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        400
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "NcDatevBasic0001",
+          "name": "Nextcloud DATEV-Ablage (WebDAV)"
+        }
+      },
+      "id": "bb941f1a-54d5-59a5-afbb-4431594bd56c"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Konfiguration').first().json.paperless }}/api/documents/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "tags__id__all",
+              "value": "={{ $('Objekte').item.json.tag_id }}"
+            },
+            {
+              "name": "document_type__id__in",
+              "value": "={{ $('Objekte').item.json.typen }}"
+            },
+            {
+              "name": "page_size",
+              "value": "300"
+            },
+            {
+              "name": "fields",
+              "value": "id,title,correspondent,document_type,created,modified,content,archived_file_name,original_file_name"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Dokumente laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "id": "713ff68d-0e6a-5674-9f70-e7c364da590e"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Picks the Paperless documents that can feed the statement of each object:\n// statements (Hausgeld, heating) dated from July of the year to the end of\n// the next year, and the latest Grundsteuer notices (they often stay valid for\n// several years). Objects that are finished, or whose documents did not\n// change since the last check, are skipped, so the LLM only runs on news.\nconst cfg = $('Konfiguration').first().json;\nconst objs = $('Objekte').all().map(i => i.json);\nconst staende = $('Stand laden').all().map(i => i.json);\nconst sets = $input.all().map(i => i.json.results || []);\nconst corr = Object.fromEntries($('Korrespondenten laden').first().json.results.map(c => [c.id, c.name]));\nconst types = Object.fromEntries($('Typen laden').first().json.results.map(t => [t.id, t.name]));\nconst Y = cfg.jahr;\nconst day = d => String(d || '').slice(0, 10);\nconst parse = r => {\n  if (!r || r.statusCode !== 200) return null;\n  const raw = r.data ?? r.body;\n  try { return typeof raw === 'string' ? JSON.parse(raw) : raw; } catch (e) { return null; }\n};\nconst out = [];\nobjs.forEach((o, i) => {\n  const conf = cfg.objekte.find(x => x.key === o.key);\n  const st = parse(staende[i]);\n  if (st && st.status === 'erstellt' && !cfg.neu && !cfg.dry_run) return;\n  const docs = sets[i].filter(d => !cfg.eigene_korrespondenten.includes(corr[d.correspondent]));\n  const nka = docs.filter(d => types[d.document_type] === 'Nebenkostenabrechnung'\n    && day(d.created) >= `${Y}-07-01` && day(d.created) <= `${Y + 1}-12-31`);\n  const gs = docs.filter(d => types[d.document_type] === 'Bescheid'\n    && /grundbesitzabgaben|grundsteuer/i.test(d.title + ' ' + String(d.content || '').slice(0, 4000))\n    && !/mahnung|messbetrag/i.test(d.title)\n    && day(d.created) <= `${Y + 1}-12-31` && day(d.created) >= `${Y - 6}-01-01`)\n    .sort((a, b) => day(b.created).localeCompare(day(a.created))).slice(0, 6);\n  const kand = [...nka, ...gs];\n  const fp = kand.map(d => `${d.id}@${d.modified}`).sort().join(',');\n  if (!kand.length) return;\n  if (st && st.fingerabdruck === fp && !cfg.neu && !cfg.dry_run) return;\n  for (const d of kand) out.push({ json: { key: conf.key, fingerabdruck: fp, doc: {\n    id: d.id, title: d.title, created: day(d.created), modified: d.modified, korrespondent: corr[d.correspondent] || null,\n    typ: types[d.document_type], archived_file_name: d.archived_file_name, original_file_name: d.original_file_name,\n    content: String(d.content || '').slice(0, 60000) } } });\n});\nreturn out;\n"
+      },
+      "name": "Kandidaten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        400
+      ],
+      "id": "8f885135-dbd5-570a-a39f-177e808e70bb"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One extraction request per candidate document. The object's units and\n// Kassenzeichen come from the configuration, so the prompt holds no personal data.\nconst cfg = $('Konfiguration').first().json;\nreturn $input.all().map(it => {\n  const { key, doc } = it.json;\n  const o = cfg.objekte.find(x => x.key === key);\n  const ids = o.einheiten.map(e => e.id);\n  const units = o.einheiten.map(e => `${e.id} (${e.position}; erkennbar an: ${e.hinweise.join(', ')})`).join('; ');\n  const system = `Du liest deutsche Immobilienunterlagen (OCR, Spalten können verrutscht sein) und antwortest nur mit JSON nach dem Schema.\n\nAufgabe: Zahlen für die Betriebskostenabrechnung an den Mieter des Objekts \"${o.name}\" (Abrechnungsjahr ${cfg.jahr}).\nEinheiten des Objekts: ${units}.\n\n1. art: \"hausgeldabrechnung\" (Jahres-/Einzelabrechnung des WEG-Verwalters, oft mit Heizkosten), \"heizkostenabrechnung\" (eigene Abrechnung eines Messdienstes, z. B. Brunata, Techem, ista), \"grundsteuerbescheid\" (Grundbesitzabgaben- oder Grundsteuerbescheid der Gemeinde), \"wirtschaftsplan\" (Plan- bzw. Vorschusswerte), sonst \"sonstiges\".\n2. abrechnungsjahr: das Kalenderjahr, über das abgerechnet bzw. für das festgesetzt wird; null wenn nicht erkennbar.\n3. einheiten: nur bei Hausgeldabrechnungen. Je Einheit aus der Liste, die das Dokument abrechnet: umlagefaehig = der auf diese Einheit entfallende Betrag der auf Mieter umlagefähigen Kosten einschließlich Heizung und Warmwasser, so wie ihn die Abrechnung als Summe ausweist (z. B. \"I. Zwischensumme umlagefähige Beträge\" oder \"Summe: umlagefähig (Mieter)\"). Immer der Anteil der Einheit, nie die Summe der ganzen Gemeinschaft. Keine Planwerte aus Wirtschaftsplänen. fundstelle = die Zeile bzw. Bezeichnung, wörtlich gekürzt.\n4. co2_anteil_vermieter: der Betrag der CO2-Kosten, den nach dem CO2-Kostenaufteilungsgesetz der Vermieter trägt (für diese Einheit und das Abrechnungsjahr); null wenn nicht ausgewiesen.\n5. grundsteuer: nur bei Grundsteuer- bzw. Grundbesitzabgabenbescheiden. Je Kassenzeichen bzw. Objekt im Bescheid: kassenzeichen wie gedruckt, jahr = Jahr, für das bzw. ab dem festgesetzt wird, jahresbetrag = festgesetzte Grundsteuer B für ein volles Jahr (nicht Quartalsrate, nicht Messbetrag), adresse = Lage des Objekts.\n6. Beträge als Zahl mit Punkt als Dezimaltrennzeichen. Nichts erfinden: was fehlt, bleibt leer bzw. null.\n7. konfidenz 0 bis 1; hinweis: ein kurzer Satz.`;\n  const nul = t => ({ anyOf: [{ type: t }, { type: 'null' }] });\n  const schema = { type: 'object', additionalProperties: false, properties: {\n    art: { type: 'string', enum: ['hausgeldabrechnung', 'heizkostenabrechnung', 'grundsteuerbescheid', 'wirtschaftsplan', 'sonstiges'] },\n    abrechnungsjahr: nul('integer'),\n    einheiten: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['einheit', 'umlagefaehig', 'fundstelle'],\n      properties: { einheit: { type: 'string', enum: ids }, umlagefaehig: { type: 'number' }, fundstelle: { type: 'string' } } } },\n    co2_anteil_vermieter: nul('number'),\n    grundsteuer: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['kassenzeichen', 'jahr', 'jahresbetrag', 'adresse'],\n      properties: { kassenzeichen: { type: 'string' }, jahr: { type: 'integer' }, jahresbetrag: { type: 'number' }, adresse: { type: 'string' } } } },\n    konfidenz: { type: 'number' }, hinweis: { type: 'string' },\n  } };\n  schema.required = Object.keys(schema.properties);\n  const user = `DOKUMENT ${doc.id}: ${doc.title} (Korrespondent: ${doc.korrespondent}, erstellt ${doc.created}, Typ ${doc.typ})\\n\\nTEXT (OCR):\\n\"\"\"\\n${doc.content}\\n\"\"\"`;\n  return { json: { request: {\n    model: 'anthropic/claude-haiku-5.5',\n    provider: { zdr: true, data_collection: 'deny', require_parameters: true },\n    max_tokens: 6000, reasoning: { effort: 'low', exclude: true },\n    response_format: { type: 'json_schema', json_schema: { name: 'nk_extraktion', strict: true, schema } },\n    messages: [{ role: 'system', content: system }, { role: 'user', content: user }],\n  } } };\n});\n"
+      },
+      "name": "Prompt bauen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        400
+      ],
+      "id": "6cf3a08b-44e9-5820-ae6e-11e42218709d"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openRouterApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "name": "LLM (OpenRouter)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        400
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "id": "OpenRouterN8n001",
+          "name": "OpenRouter (n8n)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "id": "933721ba-6495-5647-a406-ef5f61a80bca"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Checks per object whether the year is complete (a Hausgeldabrechnung for\n// every unit, the heating statement if it comes separately, a Grundsteuer\n// notice valid for the year) and, if so, computes the statement and emits the\n// files for Nextcloud and a calendar entry. Nothing is ever sent to tenants.\nconst cfg = $('Konfiguration').first().json;\nconst kand = $('Kandidaten').all().map(i => i.json);\nconst Y = cfg.jahr;\nconst MON = ['Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni', 'Juli', 'Aug.', 'Sep.', 'Okt.', 'Nov.', 'Dez.'];\nconst MONL = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];\nconst r2 = x => Math.round(x * 100) / 100;\nconst eur = x => (x < 0 ? '$-$' : '') + Math.abs(r2(x)).toFixed(2).replace('.', ',').replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.') + '~€';\nconst eurT = x => (x < 0 ? '-' : '') + Math.abs(r2(x)).toFixed(2).replace('.', ',').replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.') + ' €';\nconst tex = s => String(s).replace(/\\\\/g, '\\\\textbackslash{}').replace(/([&%$#_{}])/g, '\\\\$1');\nconst digits = s => String(s || '').replace(/\\D/g, '');\nconst today = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' }));\nconst isoDay = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;\nconst deDate = d => `${d.getDate()}.~${MONL[d.getMonth()]} ${d.getFullYear()}`;\nconst dav = `${cfg.nc_base}/remote.php/dav/files/${encodeURIComponent(cfg.nc_user)}`;\nconst url = p => `${dav}/${p.split('/').map(encodeURIComponent).join('/')}`;\n\nconst results = $input.all().map((it, i) => {\n  const k = kand[i];\n  const raw = it.json.choices?.[0]?.message?.content;\n  let ai = null;\n  try { ai = typeof raw === 'string' ? JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '')) : raw; } catch (e) { ai = null; }\n  return { key: k.key, fingerabdruck: k.fingerabdruck, doc: k.doc, ai };\n});\n\nconst items = [], ergebnis = [];\nfor (const conf of cfg.objekte) {\n  const ex = results.filter(r => r.key === conf.key);\n  if (!ex.length) continue;\n  const fp = ex[0].fingerabdruck;\n  const warn = [], fehlt = [];\n  for (const r of ex) if (!r.ai) warn.push(`Dokument ${r.doc.id} konnte nicht ausgewertet werden`);\n  const ok = ex.filter(r => r.ai);\n\n  // Hausgeld per unit: the most confident statement of the year wins.\n  const hga = ok.filter(r => r.ai.art === 'hausgeldabrechnung' && r.ai.abrechnungsjahr === Y);\n  const einheit = {};\n  for (const e of conf.einheiten) {\n    const hits = hga.flatMap(r => (r.ai.einheiten || []).filter(u => u.einheit === e.id).map(u => ({ ...u, doc: r.doc, konf: r.ai.konfidenz })));\n    hits.sort((a, b) => (b.konf - a.konf) || b.doc.created.localeCompare(a.doc.created));\n    if (!hits.length) fehlt.push(`Hausgeldabrechnung ${Y} für ${e.id}`);\n    else {\n      einheit[e.id] = hits[0];\n      if (new Set(hits.map(h => r2(h.umlagefaehig))).size > 1) warn.push(`${e.id}: Dokumente nennen verschiedene Beträge (${hits.map(h => `${h.doc.id}: ${eurT(h.umlagefaehig)}`).join(', ')})`);\n    }\n  }\n  // CO2 share of the landlord.\n  let co2 = 0, co2doc = null;\n  if (conf.heizkosten_separat) {\n    const hz = ok.filter(r => r.ai.art === 'heizkostenabrechnung' && r.ai.abrechnungsjahr === Y)\n      .sort((a, b) => b.doc.created.localeCompare(a.doc.created))[0];\n    if (!hz) fehlt.push(`Heizkostenabrechnung ${Y}`);\n    else { co2doc = hz; co2 = hz.ai.co2_anteil_vermieter || 0; if (hz.ai.co2_anteil_vermieter === null) warn.push('Heizkostenabrechnung ohne CO2-Anteil des Vermieters'); }\n  } else {\n    const used = [...new Set(Object.values(einheit).map(u => u.doc.id))];\n    const vals = used.map(id => ok.find(r => r.doc.id === id).ai.co2_anteil_vermieter).filter(v => typeof v === 'number');\n    co2 = vals.reduce((a, b) => a + b, 0);\n    if (!vals.length) warn.push('Kein CO2-Anteil des Vermieters gefunden');\n  }\n  // Grundsteuer: the newest notice for this object's Kassenzeichen up to year Y.\n  const kz = conf.kassenzeichen.map(digits);\n  const gs = ok.filter(r => r.ai.art === 'grundsteuerbescheid').flatMap(r => (r.ai.grundsteuer || [])\n    .filter(g => kz.includes(digits(g.kassenzeichen)) && g.jahr <= Y).map(g => ({ ...g, doc: r.doc })))\n    .sort((a, b) => (b.jahr - a.jahr) || b.doc.created.localeCompare(a.doc.created));\n  const grund = gs[0];\n  if (!grund) fehlt.push(`Grundsteuerbescheid (gültig für ${Y})`);\n  else if (grund.jahr < Y) warn.push(`Grundsteuer aus dem Bescheid für ${grund.jahr} (kein neuerer für ${Y}); prüfen, ob er noch gilt`);\n\n  const standPath = `/${conf.ordner}/.n8n-nk-${Y}.json`;\n  if (fehlt.length) {\n    const st = { status: 'unvollstaendig', jahr: Y, geprueft: isoDay(today), fingerabdruck: fp, fehlt, warnungen: warn };\n    if (!cfg.dry_run) items.push({ kind: 'stand', path: standPath, inhalt: JSON.stringify(st, null, 1) });\n    ergebnis.push({ objekt: conf.name, ...st });\n    continue;\n  }\n\n  // Advance payments month by month.\n  const vzAt = (p, ym) => { let v = null; for (const s of p.vz) if (s.ab <= ym) v = s.betrag; return v; };\n  const pos = conf.positionen.map(p => {\n    const segs = [];\n    for (let m = 1; m <= 12; m++) {\n      const v = vzAt(p, `${Y}-${String(m).padStart(2, '0')}`);\n      const last = segs[segs.length - 1];\n      if (v === null) continue;\n      if (last && last.betrag === v && last.bis === m - 1) { last.bis = m; last.monate++; } else segs.push({ von: m, bis: m, betrag: v, monate: 1 });\n    }\n    const ist = r2(conf.einheiten.filter(e => e.position === p.name).reduce((a, e) => a + einheit[e.id].umlagefaehig, 0));\n    return { name: p.name, segs, vz: r2(segs.reduce((a, s) => a + s.betrag * s.monate, 0)), ist, aktuell: p.vz.length ? p.vz[p.vz.length - 1].betrag : null };\n  });\n  const vzSum = r2(pos.reduce((a, p) => a + p.vz, 0));\n  const bk = r2(pos.reduce((a, p) => a + p.ist, 0) - co2);\n  const gesamt = r2(bk + grund.jahresbetrag);\n  const saldo = r2(gesamt - vzSum);\n\n  // Proposal for new advance payments (§ 560 Abs. 4 BGB), if they are off by more than 10 %.\n  const wirk = new Date(today.getFullYear(), today.getMonth() + 2, 1);\n  const vzPos = pos.filter(p => p.aktuell !== null);\n  const aktuell = vzPos.reduce((a, p) => a + p.aktuell, 0);\n  const proMonat = gesamt / 12;\n  const istVz = vzPos.reduce((a, p) => a + p.ist, 0) || 1;\n  let vorschlag = null;\n  if (vzPos.length && aktuell > 0 && Math.abs(proMonat - aktuell) / aktuell > 0.10) {\n    const neu = vzPos.map(p => ({ name: p.name, alt: p.aktuell, neu: Math.max(5, Math.round((vzPos.length === 1 ? proMonat : proMonat * p.ist / istVz) / 5) * 5) }));\n    vorschlag = { ab: isoDay(wirk), positionen: neu, summe: neu.reduce((a, p) => a + p.neu, 0), alt: aktuell };\n  }\n\n  // Letter text.\n  const du = conf.mieter.stil === 'Du', ich = conf.absender === 'ich';\n  const t = { dir: du ? 'Dir' : 'Ihnen', dein: du ? 'Dein' : 'Ihr', deine: du ? 'Deine' : 'Ihre', deinen: du ? 'Deinen' : 'Ihren' };\n  const rows = [];\n  for (const p of pos) {\n    if (!p.segs.length) rows.push(`    ${tex(p.name)} & {} & {} & {} & ${eur(p.ist)}\\\\\\\\`);\n    p.segs.forEach((s, j) => {\n      const label = p.segs.length > 1 ? `${tex(p.name)} (${MON[s.von - 1]}${s.bis > s.von ? '--' + MON[s.bis - 1] : ''})` : tex(p.name);\n      rows.push(`    ${label} & ${eur(s.betrag)} & ${s.monate} & ${eur(s.betrag * s.monate)} & ${j === 0 ? eur(p.ist) : '{}'}\\\\\\\\`);\n    });\n  }\n  if (co2) rows.push(`    abzgl. CO\\\\textsubscript{2}-Anteil Vermieter (§~5 CO2KostAufG) & {} & {} & {} & ${eur(-co2)}\\\\\\\\`);\n  const saldoLabel = saldo >= 0 ? 'Nachzahlung' : 'Guthaben';\n  const table = `\\\\par{\\\\centering\n  \\\\small\n  \\\\renewcommand{\\\\arraystretch}{0.95}\n  \\\\begin{tabular}{lrrrr}\n    \\\\toprule\n    \\\\rowcolor{gray!20}\n    \\\\textbf{Position} & \\\\textbf{VZ mtl.} & \\\\textbf{Monate} & \\\\textbf{VZ gesamt} & \\\\textbf{Ist-Kosten} \\\\\\\\\n    \\\\midrule\n${rows.join('\\n')}\n    \\\\midrule\n    \\\\rowcolor{gray!10}\n    Summe Betriebskosten & {} & {} & ${eur(vzSum)} & ${eur(bk)}\\\\\\\\\n    Grundsteuer ${grund.jahr} (gesamt) & {} & {} & {} & ${eur(grund.jahresbetrag)}\\\\\\\\\n    \\\\midrule\n    \\\\rowcolor{gray!10}\n    Gesamtkosten inkl. Grundsteuer & {} & {} & ${eur(vzSum)} & ${eur(gesamt)}\\\\\\\\\n    \\\\midrule\n    \\\\textbf{${saldoLabel}} & {} & {} & {} & {\\\\bfseries ${eur(Math.abs(saldo))}}\\\\\\\\\n    \\\\bottomrule\n  \\\\end{tabular}\n\\\\par}`;\n  const intro = `anbei ${ich ? 'übersende ich' : 'schicken wir'} ${t.dir} die Nebenkostenabrechnung ${Y} für ${conf.beschreibung}.`;\n  const basis = `Die Ist-Kosten sind die umlagefähigen Kosten (inkl. Heizung) aus den Hausgeldabrechnungen ${Y}${co2 ? ' abzüglich des CO\\\\textsubscript{2}-Anteils, den nach §~5 CO2KostAufG der Vermieter trägt,' : ''} zuzüglich der Grundsteuer ${grund.jahr}. Die Unterlagen liegen als Anlagen bei.`;\n  const zahl = saldo >= 0\n    ? (du ? `Bitte überweise die Nachzahlung von \\\\textbf{${eur(saldo)}} innerhalb von 30 Tagen auf das unten angegebene Konto.`\n          : `Bitte überweisen Sie die Nachzahlung von \\\\textbf{${eur(saldo)}} innerhalb von 30 Tagen auf das unten angegebene Konto.`)\n    : `${t.dein} Guthaben von \\\\textbf{${eur(-saldo)}} überweise${ich ? ' ich' : 'n wir'} ${t.dir} auf ${t.dein} bekanntes Konto.`;\n  let vzText = '';\n  if (vorschlag) {\n    const wd = new Date(vorschlag.ab);\n    const liste = vorschlag.positionen.map(p => `${eur(p.neu)}${vorschlag.positionen.length > 1 ? ' für ' + (p.name === 'Wohnung' ? 'die Wohnung' : 'den ' + tex(p.name)) : ''} (bisher ${eur(p.alt)})`).join(' und ');\n    vzText = `\\n\\n${t.deine} Vorauszahlungen liegen ${proMonat < aktuell ? 'deutlich über' : 'unter'} den tatsächlichen Kosten von rund ${eur(Math.round(proMonat))} im Monat. ${ich ? 'Ich passe' : 'Wir passen'} sie deshalb nach §~560 Abs.~4 BGB an: Ab dem \\\\textbf{1.~${MONL[wd.getMonth()]} ${wd.getFullYear()}} betragen sie ${liste}${vorschlag.positionen.length > 1 ? `, zusammen \\\\textbf{${eur(vorschlag.summe)}} monatlich` : ' monatlich'}. Bitte ${du ? 'pass Deinen' : 'passen Sie Ihren'} Dauerauftrag an.`;\n  }\n  // Attachments: every document that fed a number.\n  const anl = [];\n  const addDoc = (doc, name) => { if (!anl.find(a => a.doc.id === doc.id)) anl.push({ doc, name }); };\n  for (const e of conf.einheiten) {\n    const d = einheit[e.id].doc;\n    const units = conf.einheiten.filter(x => einheit[x.id].doc.id === d.id).map(x => x.id).join(' und ');\n    addDoc(d, `Hausgeldabrechnung ${Y} ${units}`);\n  }\n  if (co2doc) addDoc(co2doc.doc, `Heizkostenabrechnung ${Y}`);\n  addDoc(grund.doc, `Grundbesitzabgabenbescheid ${grund.jahr}`);\n  const ext = d => d.archived_file_name ? '.pdf' : ((String(d.original_file_name || '').match(/\\.[A-Za-z0-9]{1,5}$/) || ['.pdf'])[0].toLowerCase());\n  anl.forEach((a, n) => { a.nr = n + 1; a.datei = `Anlage ${n + 1} – ${a.name}${ext(a.doc)}`; });\n  const encl = `\\\\newcommand{\\\\rEncl}{\n\\\\par\\\\vspace{1em}\\\\noindent\\\\begin{minipage}{\\\\linewidth}\\\\textbf{Anlagen}\\\\par\\\\smallskip\n\\\\begin{tabular}{@{}rl@{}}\n${anl.map(a => `${a.nr} & ${tex(a.name)}\\\\\\\\`).join('\\n')}\n\\\\end{tabular}\\\\end{minipage}\\\\par\n}`;\n  const m = conf.mieter;\n  const content = `\\\\ProvidesFile{letter-content.lco}\n% Erzeugt von n8n (Workflow \"Nebenkostenabrechnung\") am ${isoDay(today)}. Vor dem Versand prüfen.\n\\\\newcommand{\\\\rSex}{${tex(m.anrede)}}\n\\\\newcommand{\\\\rPersonFName}{${tex(m.vorname)}}\n\\\\newcommand{\\\\rPersonLName}{${tex(m.nachname)}}\n\\\\newcommand{\\\\rStreet}{${tex(m.strasse)}}\n\\\\newcommand{\\\\rPLZ}{${tex(m.plz)}}\n\\\\newcommand{\\\\rCity}{${tex(m.ort)}}\n\\\\newcommand{\\\\rCountry}{Deutschland}\n\\\\newcommand{\\\\rSubject}{Nebenkostenabrechnung ${Y}}\n\\\\newcommand{\\\\rStyle}{${m.stil}}\n\n\\\\newcommand{\\\\rContent}{\n${intro}\n\n${table}\n\\\\smallskip\n${basis} ${zahl}${vzText}\n}\n\n${encl}\n`;\n  // Several signers (e.g. joint landlords) get a signature line each; one\n  // signer keeps the template's own signature.\n  const signer = conf.unterzeichner || [];\n  const sig = signer.length > 1\n    ? `\\\\setkomavar{signature}{\\\\begin{tabular}{@{}${signer.map(() => 'p{5.5cm}').join('@{\\\\hspace{1.5cm}}')}@{}}\\\\rule{0pt}{1.3cm}${signer.map(s => `\\\\includegraphics[height=0.85cm]{${cfg.unterschriften}/${s.bild}}`).join(' & ')}\\\\\\\\[-0.4em]${signer.map(() => '\\\\hrule').join(' & ')}\\\\\\\\[-0.6em]${signer.map(s => `\\\\small ${tex(s.name)}`).join(' & ')}\\\\end{tabular}}\\n`\n    : '';\n  const main = `\\\\documentclass[version=last]{scrlttr2}\n\\\\LoadLetterOption{letter-template}\n\\\\usepackage{booktabs}\n\\\\usepackage{colortbl}\n\\\\AtBeginDocument{\\\\hypersetup{hidelinks}}\n\\\\setkomavar{subject}{\\\\rSubject}\n\\\\setkomavar{date}{${deDate(today)}}\n\\\\begin{document}\n\\\\begin{letter}{}\n${sig}\\\\opening{\n\t\\\\ifthenelse{\\\\equal{\\\\rStyle}{Sie-Formell} \\\\AND \\\\equal{\\\\rSex}{Frau}}{Sehr geehrte Frau \\\\rPersonLName ,}{}\n\t\\\\ifthenelse{\\\\equal{\\\\rStyle}{Sie-Formell} \\\\AND \\\\equal{\\\\rSex}{Herr}}{Sehr geehrter Herr \\\\rPersonLName ,}{}\n\t\\\\ifthenelse{\\\\equal{\\\\rStyle}{Sie-Informell} \\\\AND \\\\equal{\\\\rSex}{Frau}}{Liebe Frau \\\\rPersonLName ,}{}\n\t\\\\ifthenelse{\\\\equal{\\\\rStyle}{Sie-Informell} \\\\AND \\\\equal{\\\\rSex}{Herr}}{Lieber Herr \\\\rPersonLName ,}{}\n\t\\\\ifthenelse{\\\\equal{\\\\rStyle}{Du} \\\\AND \\\\equal{\\\\rSex}{Frau}}{Liebe \\\\rPersonFName ,}{}\n\t\\\\ifthenelse{\\\\equal{\\\\rStyle}{Du} \\\\AND \\\\equal{\\\\rSex}{Herr}}{Lieber \\\\rPersonFName ,}{}\n}\n\\\\rContent\n\\\\closing{\\\\ifthenelse{\\\\equal{\\\\rStyle}{Sie-Formell}}{Mit freundlichen Grüßen}{Viele Grüße}}\n\\\\rEncl\n\\\\end{letter}\n\\\\end{document}\n`;\n  const base = `/${conf.ordner}/${Y}`;\n  const rechenweg = `# Nebenkostenabrechnung ${Y} – ${conf.name}\n\nErzeugt von n8n am ${isoDay(today)}. Entwurf: vor dem Versand prüfen; n8n schickt nichts an Mieter.\n\n| Position | Betrag | Quelle |\n|---|---:|---|\n${conf.einheiten.map(e => `| ${e.id} umlagefähig | ${eurT(einheit[e.id].umlagefaehig)} | Paperless ${einheit[e.id].doc.id} „${einheit[e.id].doc.title}“: ${einheit[e.id].fundstelle} |`).join('\\n')}\n| CO2-Anteil Vermieter | ${eurT(-co2)} | ${co2doc ? `Paperless ${co2doc.doc.id}` : 'aus den Hausgeldabrechnungen'} |\n| Grundsteuer ${grund.jahr} | ${eurT(grund.jahresbetrag)} | Paperless ${grund.doc.id} „${grund.doc.title}“ |\n| Vorauszahlungen ${Y} | ${eurT(vzSum)} | ${pos.map(p => `${p.name}: ${p.segs.map(s => `${s.monate} × ${eurT(s.betrag)}`).join(' + ') || 'keine'}`).join('; ')} |\n| **${saldoLabel}** | **${eurT(Math.abs(saldo))}** | Gesamtkosten ${eurT(gesamt)} − Vorauszahlungen ${eurT(vzSum)} |\n\n${vorschlag ? `Vorschlag Vorauszahlung ab ${vorschlag.ab}: ${vorschlag.positionen.map(p => `${p.name} ${eurT(p.alt)} → ${eurT(p.neu)}`).join(', ')} (Kosten rund ${eurT(proMonat)} im Monat). Steht im Brief; streichen, wenn nicht gewollt.` : 'Keine Anpassung der Vorauszahlung vorgeschlagen (Abweichung unter 10 %).'}\n\n${warn.length ? '## Bitte prüfen\\n\\n' + warn.map(w => '- ' + w).join('\\n') + '\\n' : ''}\n## PDF bauen\n\n    cd \"<Nextcloud-Ordner>/${conf.ordner}/${Y}/LaTeX-Quelle\" && latexmk -pdf main.tex\n\nFrist: Die Abrechnung muss bis 31.12.${Y + 1} beim Mieter sein (§ 556 Abs. 3 BGB).\n`;\n  const summary = `NK-Abrechnung ${conf.name} ${Y} prüfen und versenden`;\n  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);\n  const d8 = d => isoDay(d).replace(/-/g, '');\n  const esc = s => s.replace(/\\\\/g, '\\\\\\\\').replace(/;/g, '\\\\;').replace(/,/g, '\\\\,').replace(/\\n/g, '\\\\n');\n  const uid = `nk-${conf.key}-${Y}@n8n`;\n  const desc = `${saldoLabel}: ${eurT(Math.abs(saldo))}${vorschlag ? `; Vorschlag Vorauszahlung ${eurT(vorschlag.summe)} ab ${vorschlag.ab}` : ''}${warn.length ? `; ${warn.length} Hinweis(e) im Rechenweg` : ''}.\\nEntwurf in Nextcloud: ${conf.ordner}/${Y}\\nFrist: 31.12.${Y + 1}`;\n  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//n8n//Nebenkosten//DE', 'BEGIN:VEVENT', `UID:${uid}`,\n    `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`, `DTSTART;VALUE=DATE:${d8(tomorrow)}`,\n    `DTEND;VALUE=DATE:${d8(new Date(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate() + 1))}`,\n    `SUMMARY:${esc(summary)}`, `DESCRIPTION:${esc(desc)}`, 'TRANSP:TRANSPARENT',\n    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(summary)}`, 'TRIGGER;RELATED=START:PT9H', 'END:VALARM',\n    'END:VEVENT', 'END:VCALENDAR', ''].join('\\r\\n');\n  const st = { status: 'erstellt', jahr: Y, erstellt: isoDay(today), fingerabdruck: fp, saldo, gesamt, vorauszahlungen: vzSum, vorschlag, warnungen: warn,\n    dokumente: anl.map(a => a.doc.id) };\n  ergebnis.push({ objekt: conf.name, status: 'erstellt', saldo, gesamt, vorauszahlungen: vzSum, betriebskosten: bk, co2, grundsteuer: grund.jahresbetrag,\n    grundsteuer_jahr: grund.jahr, einheiten: Object.fromEntries(Object.entries(einheit).map(([k2, v]) => [k2, { betrag: v.umlagefaehig, dokument: v.doc.id }])),\n    vorschlag, warnungen: warn, anlagen: anl.map(a => a.datei), ...(cfg.dry_run ? { brief: content } : {}) });\n  if (cfg.dry_run) continue;\n  for (const p of [base, `${base}/Anlagen`]) items.push({ kind: 'ordner', path: p });\n  items.push({ kind: 'vorlage', path: `/${conf.ordner}/Vorlage`, ziel: `${base}/LaTeX-Quelle` });\n  items.push({ kind: 'text', path: `${base}/LaTeX-Quelle/main.tex`, inhalt: main });\n  items.push({ kind: 'text', path: `${base}/LaTeX-Quelle/content/letter-content.lco`, inhalt: content });\n  items.push({ kind: 'text', path: `${base}/Rechenweg.md`, inhalt: rechenweg });\n  for (const a of anl) items.push({ kind: 'anlage', id: a.doc.id, path: `${base}/Anlagen/${a.datei}` });\n  if (!cfg.ohne_termin) items.push({ kind: 'termin', url: cfg.kalender_url + uid.replace('@', '_') + '.ics', ics });\n  items.push({ kind: 'stand', path: standPath, inhalt: JSON.stringify(st, null, 1) });\n}\nitems.sort((a, b) => ['ordner', 'vorlage', 'text', 'anlage', 'termin', 'stand'].indexOf(a.kind) - ['ordner', 'vorlage', 'text', 'anlage', 'termin', 'stand'].indexOf(b.kind));\nreturn [...items, { kind: 'ergebnis', jahr: Y, dry_run: cfg.dry_run, objekte: ergebnis }].map(json => ({ json }));\n"
+      },
+      "name": "Auswerten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2420,
+        400
+      ],
+      "id": "e0c13992-1f39-589d-8a02-40c56944b6b5"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "5076f13f-b467-5b30-9edd-25e82607edd9",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "ordner",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ordner"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "1fca74e1-6373-5e80-a334-76d9ddf9f23d",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "vorlage",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "vorlage"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "e6a2d989-bc84-5901-af76-91419ff7e668",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "text",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "text"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "03ad96dc-fed4-5fb2-b53d-1ff616dff5fd",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "anlage",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "anlage"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "5c784333-2fb2-50e3-b1d5-c510c1f997d4",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "termin",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "termin"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "963d57d9-2fcf-52ce-a187-f6c397867ad8",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "stand",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "stand"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "12fc2df0-317e-5b75-b966-bb44fc350f39",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "ergebnis",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "ergebnis"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Aufteilen",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2640,
+        400
+      ],
+      "id": "342574b8-bf9f-54d8-b8cd-dd0278761c53"
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "operation": "create",
+        "path": "={{ $json.path }}"
+      },
+      "name": "Ordner anlegen",
+      "type": "n8n-nodes-base.nextCloud",
+      "typeVersion": 1.2,
+      "position": [
+        2860,
+        0
+      ],
+      "credentials": {
+        "nextCloudApi": {
+          "id": "NcDatevApi000001",
+          "name": "Nextcloud DATEV-Ablage"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "id": "8c5e7116-e371-52c9-81cc-caf9cca27d5a"
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "operation": "copy",
+        "path": "={{ $json.path }}",
+        "toPath": "={{ $json.ziel }}"
+      },
+      "name": "Vorlage kopieren",
+      "type": "n8n-nodes-base.nextCloud",
+      "typeVersion": 1.2,
+      "position": [
+        2860,
+        150
+      ],
+      "credentials": {
+        "nextCloudApi": {
+          "id": "NcDatevApi000001",
+          "name": "Nextcloud DATEV-Ablage"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "id": "2949dbca-e73d-505f-a643-8d9922bdfe54"
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "path": "={{ $json.path }}",
+        "binaryDataUpload": false,
+        "fileContent": "={{ $json.inhalt }}"
+      },
+      "name": "Datei schreiben",
+      "type": "n8n-nodes-base.nextCloud",
+      "typeVersion": 1.2,
+      "position": [
+        2860,
+        300
+      ],
+      "credentials": {
+        "nextCloudApi": {
+          "id": "NcDatevApi000001",
+          "name": "Nextcloud DATEV-Ablage"
+        }
+      },
+      "id": "51e80041-6c5e-53c8-b0d8-e203b3d42d51"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Konfiguration').first().json.paperless }}/api/documents/{{ $json.id }}/download/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "name": "Anlage herunterladen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        450
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "id": "d27e46a9-cd0d-596d-90b3-d9452ed2cf39"
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "path": "={{ $('Aufteilen').item.json.path }}",
+        "binaryDataUpload": true,
+        "binaryPropertyName": "data"
+      },
+      "name": "Anlage ablegen",
+      "type": "n8n-nodes-base.nextCloud",
+      "typeVersion": 1.2,
+      "position": [
+        3080,
+        450
+      ],
+      "credentials": {
+        "nextCloudApi": {
+          "id": "NcDatevApi000001",
+          "name": "Nextcloud DATEV-Ablage"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "id": "edc7d828-6227-55a9-bc72-999621180775"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "If-None-Match",
+              "value": "*"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "raw",
+        "rawContentType": "text/calendar; charset=utf-8",
+        "body": "={{ $json.ics }}",
+        "options": {
+          "timeout": 300000,
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "text"
+            }
+          }
+        }
+      },
+      "name": "Termin eintragen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        600
+      ],
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "DavPhilipp000001",
+          "name": "Mailu CalDAV (Postfach 1)"
+        }
+      },
+      "id": "29bd4d69-d745-555c-9837-44ac406277af"
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "path": "={{ $json.path }}",
+        "binaryDataUpload": false,
+        "fileContent": "={{ $json.inhalt }}"
+      },
+      "name": "Stand schreiben",
+      "type": "n8n-nodes-base.nextCloud",
+      "typeVersion": 1.2,
+      "position": [
+        2860,
+        750
+      ],
+      "credentials": {
+        "nextCloudApi": {
+          "id": "NcDatevApi000001",
+          "name": "Nextcloud DATEV-Ablage"
+        }
+      },
+      "id": "695b120b-9a6f-584a-bc08-2b5ce15229ea"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all();"
+      },
+      "name": "Ergebnis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        900
+      ],
+      "id": "d933d22c-6dbf-5a68-bf5a-fb591e53d809"
+    }
+  ],
+  "connections": {
+    "Nachts": {
+      "main": [
+        [
+          {
+            "node": "Konfiguration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook (jetzt prüfen)": {
+      "main": [
+        [
+          {
+            "node": "Konfiguration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Konfiguration": {
+      "main": [
+        [
+          {
+            "node": "Tags laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tags laden": {
+      "main": [
+        [
+          {
+            "node": "Typen laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Typen laden": {
+      "main": [
+        [
+          {
+            "node": "Korrespondenten laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Korrespondenten laden": {
+      "main": [
+        [
+          {
+            "node": "Objekte",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Objekte": {
+      "main": [
+        [
+          {
+            "node": "Stand laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stand laden": {
+      "main": [
+        [
+          {
+            "node": "Dokumente laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dokumente laden": {
+      "main": [
+        [
+          {
+            "node": "Kandidaten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kandidaten": {
+      "main": [
+        [
+          {
+            "node": "Prompt bauen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prompt bauen": {
+      "main": [
+        [
+          {
+            "node": "LLM (OpenRouter)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM (OpenRouter)": {
+      "main": [
+        [
+          {
+            "node": "Auswerten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auswerten": {
+      "main": [
+        [
+          {
+            "node": "Aufteilen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aufteilen": {
+      "main": [
+        [
+          {
+            "node": "Ordner anlegen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Vorlage kopieren",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Datei schreiben",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Anlage herunterladen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Termin eintragen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stand schreiben",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ergebnis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anlage herunterladen": {
+      "main": [
+        [
+          {
+            "node": "Anlage ablegen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Berlin",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "tags": []
+}
