@@ -85,6 +85,28 @@ spec:
         - ports:
             - port: "80"
               protocol: TCP
+    # Mailu (mail triage workflow): IMAP and CalDAV via mail.${SECRET_DOMAIN},
+    # which CoreDNS resolves in-cluster to mailu-front's ClusterIP, so it is a
+    # cluster identity and the world rule below does not cover it.
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": mail
+            app.kubernetes.io/name: mailu
+      toPorts:
+        - ports:
+            - port: "993"
+              protocol: TCP
+            - port: "443"
+              protocol: TCP
+    # Gotenberg renders receipts that only exist as mail text into a PDF.
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": paperless
+            app.kubernetes.io/name: gotenberg
+      toPorts:
+        - ports:
+            - port: "3000"
+              protocol: TCP
     # External APIs used by workflows (OpenRouter, ...), templates and
     # community-node installs. In-cluster targets (Paperless, Mailu,
     # Gotenberg) get their own rules with the workflows that need them.
