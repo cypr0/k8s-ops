@@ -113,8 +113,10 @@ rented objects under `Vermietungen/<Objekt>`, "Weitere Einnahmen: X" under
 - The Code node "Konfiguration" holds the Nextcloud user id and the folder
   name per `Objekt: …` tag (DATEV's object name may differ from the tag);
   placeholders here, fill them in before importing.
-- Folders are created with the Nextcloud node (the HTTP Request node has no
-  `MKCOL`); everything else is plain WebDAV through the in-cluster Service.
+- Folders are created and PDFs uploaded with the Nextcloud node: the HTTP
+  Request node has no `MKCOL`, and its binary PUT of a PDF held in the
+  database binary mode hangs until the timeout. Deletes and the manifest
+  are plain WebDAV through the in-cluster Service.
   Nextcloud accepts the Service host name because `overwritehost` is set.
 - Successful executions are not saved (`saveDataSuccessExecution: none`):
   with `N8N_DEFAULT_BINARY_DATA_MODE: database` every copied PDF would
@@ -123,6 +125,50 @@ rented objects under `Vermietungen/<Objekt>`, "Weitere Einnahmen: X" under
   (Nextcloud API, `webDavUrl` = `…/remote.php/dav/files/<user id>`) hold
   the same Nextcloud app password "n8n DATEV-Ablage"; revoke it under
   Settings → Security to cut n8n off.
+
+## nk-abrechnung.json
+
+Drafts the yearly utility cost statement (Betriebskostenabrechnung) for each
+rented flat as soon as the documents of the year are in Paperless, and puts
+a reminder in the calendar. It never sends anything to a tenant: the
+landlord reviews the draft, builds the PDF on the Mac and sends it.
+
+- Triggers: nightly at 05:00 (previous year, from `ab_jahr` on) and
+  `POST /webhook/nk-abrechnung` (`X-Webhook-Token` header) with an optional
+  body `{"jahr": 2025, "objekt": "<key>", "dry_run": true, "neu": true,
+  "ohne_termin": true}`. `dry_run` only answers with the figures (and the
+  letter text); `neu` rebuilds a finished year; `ohne_termin` skips the
+  calendar entry, for tests on past years.
+- Candidates per object (its `Objekt: …` tag): Nebenkostenabrechnung
+  documents created from July of the year to the end of the next year, and
+  the newest Grundsteuer/Grundbesitzabgaben notices, which often stay valid
+  for several years. The landlord's own letters are excluded. The LLM
+  (OpenRouter, ZDR) reads each one into a fixed schema: kind, year, the
+  tenant-allocable amount per unit, the landlord's CO2 share and the
+  Grundsteuer per Kassenzeichen.
+- Complete means: a Hausgeldabrechnung of the year for every unit, the
+  separate heating statement where the object has one, and a Grundsteuer
+  notice for the year or earlier (an older one adds a warning). Until then
+  `<ordner>/.n8n-nk-<Jahr>.json` records what is missing; the LLM only runs
+  again when the candidate documents change.
+- Result: costs = allocable amounts − landlord CO2 share (§ 5
+  CO2KostAufG) + Grundsteuer, against the advance payments month by month
+  from the configured history. If they are off by more than 10 %, the
+  letter proposes new ones (cost / 12, rounded to 5 €, § 560 (4) BGB) from
+  the first of the month after next.
+- Output in Nextcloud `<ordner>/<Jahr>/`: `LaTeX-Quelle/` (copied from
+  `<ordner>/Vorlage/`, which holds the letter class options and the sender,
+  plus the generated `main.tex` and `content/letter-content.lco`),
+  `Anlagen/` (the source PDFs from Paperless) and `Rechenweg.md` (every
+  figure with its document and line). Then an all-day reminder for the next
+  day in the calendar (`If-None-Match: *`, so it is created once), and the
+  state file last.
+- The Code node "Konfiguration" holds everything personal: objects, units
+  and how documents name them, Kassenzeichen, advance payment history,
+  tenant address and form of address, signers, the calendar collection.
+  Placeholders here; fill them in before importing.
+- Credentials: Paperless and OpenRouter as in paperless-classify, the
+  Nextcloud ones of datev-ablage, and the CalDAV one of mail-triage.
 
 ## Gotchas
 
@@ -145,6 +191,8 @@ rented objects under `Vermietungen/<Objekt>`, "Weitere Einnahmen: X" under
 - Paperless answers an upload with a bare task id, not JSON: read the
   response as text, or n8n fails the node after the upload succeeded. Do
   not retry uploads either: Paperless accepts duplicates.
+- An HTTP Request node with full response and `responseFormat: text` puts
+  the body in `data`, not `body`.
 - Strict JSON schema on OpenRouter: a nullable enum must be written as
   `anyOf: [{type: string, enum: [...]}, {type: null}]`. `type: [string,
   null]` with `null` in the enum is rejected with HTTP 400.
