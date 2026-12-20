@@ -29,8 +29,8 @@ spec:
   timeout: 5m
   wait: true
 ---
-# Collector v2 (./v2). postBuild for the pinned OPNsense certificate; the
-# scripts in its ConfigMap therefore write every shell $ as $$.
+# Collector v2 (./v2). postBuild for SECRET_DOMAIN (OPNsense URL and
+# hostAliases); the scripts in its ConfigMap therefore write every shell $ as $$.
 # yaml-language-server: $schema=https://datreeio.github.io/CRDs-catalog/kustomize.toolkit.fluxcd.io/kustomization_v1.json
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
