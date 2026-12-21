@@ -23,15 +23,16 @@ spec:
     remediation:
       retries: 3
       remediateLastFailure: true
-  # The chart accepts podSecurityContext but only emits a fixed set of keys from
-  # it -- fsGroupChangePolicy below is passed in values and silently dropped
-  # during templating (verified: `helm get values` shows it, the rendered
-  # Deployment's securityContext is just {"fsGroup":82}). A post-render patch is
-  # the only way to reach it without forking the chart.
+  # No fsGroup on the pod. csi-driver-nfs resets the volume root to 0755 on
+  # every mount, so fsGroupChangePolicy: OnRootMismatch never matches and the
+  # kubelet chowned all ~49k files on each start: 5.5 minutes before the
+  # containers could start (last seen 2026-12-19). Same trap as immich (#357).
+  # Every container that writes runs as uid/gid 82, and the files already
+  # belong to 82 (checked 2026-12-21), so the group is not needed.
   #
-  # It matters most here: the Nextcloud data volume holds tens of thousands of
-  # files on NFS, and the default policy walks and chowns every one on each
-  # restart.
+  # The chart writes fsGroup: 82 itself unless nextcloud.podSecurityContext is
+  # set (the top-level podSecurityContext value is ignored), so it is removed
+  # after rendering.
   postRenderers:
     - kustomize:
         patches:
@@ -39,9 +40,8 @@ spec:
               kind: Deployment
               name: nextcloud
             patch: |
-              - op: add
-                path: /spec/template/spec/securityContext/fsGroupChangePolicy
-                value: OnRootMismatch
+              - op: remove
+                path: /spec/template/spec/securityContext/fsGroup
   values:
     replicaCount: 1
     image:
@@ -328,9 +328,6 @@ spec:
           max_execution_time = 3600
     deploymentStrategy:
       type: Recreate
-    podSecurityContext:
-      fsGroup: 82
-      fsGroupChangePolicy: OnRootMismatch
     persistence:
       enabled: true
       existingClaim: nextcloud-pvc
