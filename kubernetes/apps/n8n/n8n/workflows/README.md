@@ -30,7 +30,12 @@ Classifies Paperless documents with an LLM and writes the result back.
 - The Code node "Prüfen & planen" validates the answer: correspondent by exact
   name, then a conservative fuzzy match, else it creates a new one. It
   rebuilds the full `custom_fields` list, because a PATCH replaces it.
-  "Steuer" mirrors the Steuerjahr field. Low confidence, a fuzzy or new
+  "Steuer" mirrors the Steuerjahr field. The LLM sets a Steuerjahr only for
+  real tax receipts: `steuerbeleg` is `ausgabe` (paid deductible expense),
+  `einnahme` (proof of taxable income), `nachweis` (certificate that goes
+  with the return, e.g. donation receipts) or `kein`. Letters, invitations,
+  minutes, budgets, contracts, monthly payslips, certificates of attendance
+  and tax assessments are `kein`. Low confidence, a fuzzy or new
   correspondent, or no topic tag add the tag `KI-prüfen`.
 - `mode: backfill` only fills gaps: titles that are not
   `A - B - C`, a missing type or the type "Dokument", and documents tagged
@@ -39,12 +44,27 @@ Classifies Paperless documents with an LLM and writes the result back.
   option per folder of DATEV "Meine Steuern" plus "Nicht steuerrelevant") on
   documents that already have a Steuerjahr. New documents get it with the
   rest of the classification.
+- `mode: steuer` only re-decides whether a document is a tax receipt. A
+  receipt keeps its Steuerjahr (or gets one) and gets the DATEV-Kategorie
+  decided now; anything else loses both and the tag "Steuer". Nothing else
+  changes. Use it after a rule change, on the dry path first: dropping a
+  Steuerjahr also moves the file (storage path) and removes it from the
+  DATEV mirror of datev-ablage.
 - The Code node "Input" holds which `Objekt: …` tags are rented out and which
   are lived in (`objekte`); it is empty here, fill it in before importing.
   The LLM gets the lists, and "Prüfen & planen" corrects its two typical
   mix-ups: a lived-in object's statement filed under Vermietungen (it
   belongs to Handwerker- und haushaltsnahe Dienstleistungen) and a rented
   object's paper left in Unsortiert.
+  `objekte.erkennung` maps each object tag to regex patterns (address, unit,
+  account and file numbers, the name of the owners' association) and a hint
+  for the LLM. When exactly one object matches the text of a property
+  document, that tag wins over the LLM's choice. Leave the owner's own postal
+  address out of the patterns: it is the recipient on almost every letter,
+  and a lived-in object with the same street name gets mixed up with it.
+  `objekte.steuer_hinweise` is free text with personal tax facts (which
+  costs are work-related, for example); the prompt puts it ahead of the
+  general receipt rules.
 - Credentials: `PaperlessApi0001` (header auth, token of the Paperless user
   `n8n`, group "Standard User"), `PaperlessHook001` (webhook header
   secret, also stored in the Paperless workflow) and `OpenRouterN8n001`
