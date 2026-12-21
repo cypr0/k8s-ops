@@ -1,0 +1,20 @@
+---
+# yaml-language-server: $schema=https://kubernetes-schemas.pages.dev/monitoring.coreos.com/podmonitor_v1.json
+# Replaces the Cluster's deprecated spec.monitoring.enablePodMonitor ("will be
+# removed in an upcoming release", per the CRD). Written by hand so the scrape
+# timeout can be raised: CNPG's own collector lists pg_wal on NFS, and under
+# heavy NFS load (seen during Velero restores on 2026-12-21) a scrape took up
+# to 57s and failed at the default 10s.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: cnpg-postgres
+spec:
+  selector:
+    matchLabels:
+      cnpg.io/cluster: postgres
+      cnpg.io/podRole: instance
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+      scrapeTimeout: 25s

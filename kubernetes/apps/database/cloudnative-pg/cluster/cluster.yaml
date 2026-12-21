@@ -192,8 +192,9 @@ spec:
   # fully DROPPED the same day (DROP DATABASE ... WITH (FORCE) while
   # Stalwart was still live, per explicit user confirmation of the resulting
   # outage) -- nothing left to clean up if this ever comes up again.
+  # Scraped by podmonitor.yaml; enablePodMonitor is deprecated.
   monitoring:
-    enablePodMonitor: true
+    enablePodMonitor: false
 
   plugins:
     - name: barman-cloud.cloudnative-pg.io
