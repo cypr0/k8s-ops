@@ -59,7 +59,7 @@ The Deployment carries `reloader.stakater.com/auto`/`secret.reloader.stakater.co
 
 ## Storage
 - `paperless-data-pvc` — 200Gi, `zfs-nfs`, RWX, mounted at `/library` (`pvc.yaml`, `helmrelease.yaml` `advancedMounts`); backs `PAPERLESS_DATA_DIR`/`MEDIA_ROOT`/`EXPORT_DIR`.
-- `paperless-consume-pvc` — 50Gi, statically bound (`volumeName: paperless-consume-pv`) to a fixed PV at NFS path `/rpool/k8s-rwx/paperless-consume` on `${SECRET_NFS_SERVER}` (`pvc.yaml`), mounted at `/consume`, polled every 60s (`PAPERLESS_CONSUMER_POLLING`, recursive, subdirs-as-tags). This is the landing zone for the scanner/FTP path documented in `docs/apps/proxmox-ansible.md`.
+- `paperless-consume-pvc` — 50Gi, statically bound (`volumeName: paperless-consume-pv`) to a fixed PV at NFS path `/rpool/k8s-rwx/paperless-consume` on `${SECRET_NFS_SERVER}` (`pvc.yaml`), mounted at `/consume`, polled every 60s (`PAPERLESS_CONSUMER_POLLING_INTERVAL`, recursive, subdirs-as-tags; Paperless 3.x ignores the old name `PAPERLESS_CONSUMER_POLLING` and silently falls back to inotify, which never fires for files written on the NFS server side). This is the landing zone for the scanner/FTP path documented in `docs/apps/proxmox-ansible.md`.
 - Backup: `paperless` namespace is in Velero's daily/weekly/monthly schedules (`kubernetes/apps/velero/schedules/schedule-daily.yaml` et al.) — `paperless-data-pvc` is covered. `paperless-consume-pvc` is explicitly excluded (`velero.io/exclude-from-backup: "true"`, `pvc.yaml`): its static `claimRef` binding can never rebind under a different namespace/restore target, and it's a transient scan inbox with nothing worth keeping.
 
 ## Known quirks
