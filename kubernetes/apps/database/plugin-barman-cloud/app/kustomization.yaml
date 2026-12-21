@@ -3,8 +3,12 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  # renovate: datasource=github-releases depName=cloudnative-pg/plugin-barman-cloud
-  - https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.12.0/manifest.yaml
+  # Renovate reads the version from this URL through the customManager in
+  # .renovaterc.json5. The shared preset's `# renovate:` annotation never
+  # matched a URL, so this sat on v0.12.0 for months while restores broke:
+  # with CloudNativePG 1.31 the recovery runs inside the instance pod and
+  # needs the restore hooks the sidecar only serves since v0.15.0.
+  - https://github.com/cloudnative-pg/plugin-barman-cloud/releases/download/v0.16.0/manifest.yaml
   - ./ciliumnetworkpolicy.yaml
   - ./externalsecret.yaml
 
