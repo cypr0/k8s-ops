@@ -43,6 +43,15 @@ record() {
 since() { echo $(( $(date -u +%s) - $1 )); }
 
 # ---------------------------------------------------------------- cleanup --
+stop_streamer() {
+  if [ -n "${streamer:-}" ]; then
+    # Give the follower a moment to flush the container's last lines.
+    sleep 5
+    kill "${streamer}" 2>/dev/null || true
+    wait "${streamer}" 2>/dev/null || true
+    streamer=""
+  fi
+}
 cleanup_pg() {
   kubectl -n database delete clusters.postgresql.cnpg.io "${PG}" --ignore-not-found --wait=true --timeout=10m >/dev/null 2>&1 \
     || log "WARN: could not delete cluster ${PG}"
@@ -68,7 +77,7 @@ trap 'log "Terminated"; exit 143' TERM INT
 
 # --------------------------------------------------------------- postgres --
 test_postgres() {
-  local t0 image phase reason deadline expected restored missing db n empty="" amcheck last ts lag
+  local t0 image phase reason deadline expected restored missing db n empty="" amcheck last ts lag streamer=""
   t0="$(date -u +%s)"
   log "Postgres: recovering ${PG} from the object store"
   image="$(kubectl -n database get clusters.postgresql.cnpg.io "${SOURCE_CLUSTER}" -o jsonpath='{.spec.imageName}')"
@@ -78,32 +87,45 @@ test_postgres() {
     return
   fi
 
+  # CNPG replays the WAL in the init container bootstrap-instance and then
+  # replaces the pod, taking that log with it. Follow it while it exists:
+  # PostgreSQL logs the time of the last replayed transaction there.
+  : > /tmp/pg-recovery.log
   deadline=$(( $(date -u +%s) + PG_TIMEOUT ))
   while :; do
+    if ! { [ -n "${streamer}" ] && kill -0 "${streamer}" 2>/dev/null; } \
+       && ! grep -q 'last completed transaction' /tmp/pg-recovery.log \
+       && [ -n "$(kubectl -n database get pod "${PG}-1" -o jsonpath='{.status.initContainerStatuses[?(@.name=="bootstrap-instance")].state.running}' 2>/dev/null)" ]; then
+      kubectl -n database logs -f "${PG}-1" -c bootstrap-instance > /tmp/pg-recovery.log 2>&1 &
+      streamer=$!
+    fi
     phase="$(kubectl -n database get clusters.postgresql.cnpg.io "${PG}" -o jsonpath='{.status.phase}' 2>/dev/null || true)"
     [ "${phase}" = "Cluster in healthy state" ] && break
     case "${phase}" in
       *unrecoverable*|*"needs manual intervention"*)
         reason="$(kubectl -n database get clusters.postgresql.cnpg.io "${PG}" -o jsonpath='{.status.phaseReason}' 2>/dev/null)"
         record postgres fail "recovery failed: ${phase}: ${reason}"
-        kubectl -n database logs "${PG}-1" -c bootstrap-instance --tail=20 2>/dev/null | sed 's/^/  /' || true
+        tail -20 /tmp/pg-recovery.log | sed 's/^/  /'
+        stop_streamer
         cleanup_pg
         return ;;
     esac
     if [ "$(date -u +%s)" -gt "${deadline}" ]; then
       record postgres fail "not healthy after ${PG_TIMEOUT}s (phase: ${phase:-none})"
+      stop_streamer
       cleanup_pg
       return
     fi
     sleep 20
   done
+  stop_streamer
   log "Postgres: healthy after $(since "${t0}")s"
 
   q() { kubectl -n database exec "${PG}-1" -c postgres -- psql -X -At -v ON_ERROR_STOP=1 "$@"; }
   expected="$(kubectl -n database get databases.postgresql.cnpg.io -o json \
     | jq -r --arg c "${SOURCE_CLUSTER}" --arg skip " ${PG_SKIP_DATABASES:-} " \
         '.items[] | select(.spec.cluster.name == $c and (.spec.ensure // "present") == "present")
-         | .spec.name | select(($skip | contains(" " + . + " ")) | not)' | sort)"
+         | .spec.name | select(. as $n | $skip | contains(" " + $n + " ") | not)' | sort)"
   restored="$(q -d postgres -c 'select datname from pg_database where not datistemplate' | sort)"
   missing="$(comm -23 <(echo "${expected}") <(echo "${restored}") | tr '\n' ' ')"
   for db in ${restored}; do
@@ -124,10 +146,12 @@ test_postgres() {
   # Recovery ends at the last archived WAL; PostgreSQL logs the commit time
   # of the last transaction it replayed. A large gap means WAL archiving
   # stopped or lost segments.
-  last="$(kubectl -n database logs "${PG}-1" -c postgres 2>/dev/null \
+  last="$(cat /tmp/pg-recovery.log \
     | grep -o 'last completed transaction was at log time [0-9-]* [0-9:]*' | tail -1 | awk '{print $(NF-1)" "$NF}')"
   if [ -n "${last}" ] && ts="$(date -u -d "${last}" +%s 2>/dev/null)"; then
     lag=$(( START - ts ))
+    # Transactions committed while the test ran are fresher than its start.
+    [ "${lag}" -lt 0 ] && lag=0
   else
     lag=""
   fi
