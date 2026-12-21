@@ -77,7 +77,12 @@ spec:
               # external API dependency or extra egress rule needed.
               PAPERLESS_AI_LLM_EMBEDDING_BACKEND: huggingface
               PAPERLESS_AI_LLM_EMBEDDING_MODEL: sentence-transformers/all-MiniLM-L6-v2
-              PAPERLESS_CONSUMER_POLLING: 60
+              # Paperless 3.x renamed PAPERLESS_CONSUMER_POLLING to
+              # PAPERLESS_CONSUMER_POLLING_INTERVAL and ignores the old name.
+              # Without it the consumer falls back to inotify, which never
+              # sees files the scanner's FTP upload writes on the NFS server
+              # side: scans then sit in /consume until the next pod restart.
+              PAPERLESS_CONSUMER_POLLING_INTERVAL: 60
               PAPERLESS_CONSUMER_RECURSIVE: "true"
               PAPERLESS_CONSUMER_SUBDIRS_AS_TAGS: "true"
               PAPERLESS_CONSUMPTION_DIR: /consume
