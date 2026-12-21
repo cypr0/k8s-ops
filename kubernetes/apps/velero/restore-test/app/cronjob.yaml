@@ -58,12 +58,6 @@ spec:
                   value: /tmp
                 - name: SOURCE_CLUSTER
                   value: postgres
-                # The Database resource for Paperless names `paperlessdb`,
-                # but the database Paperless uses is `paperless` (spec.name
-                # is immutable, see commit 5fd460f2). `paperless` is still
-                # checked as one of the restored databases.
-                - name: PG_SKIP_DATABASES
-                  value: paperlessdb
                 - name: PG_TIMEOUT
                   value: "3600"
                 # Last replayed transaction may be at most 6h older than the

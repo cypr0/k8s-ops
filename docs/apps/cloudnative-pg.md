@@ -32,7 +32,7 @@ The `cloudnative-pg-cluster` Kustomization is deliberately `wait: false` (`ks.ya
 | --- | --- | --- |
 | `cloudnative-pg-superuser` (`cluster/externalsecret.yaml`) | item `cloudnative-pg`, field `POSTGRES_SUPER_PASS` | `Cluster.spec.superuserSecret` — `enableSuperuserAccess: true` |
 | `authentik-db-role` (`databases/externalsecret-authentik.yaml`) | item `authentik`, field `AUTHENTIK_POSTGRESQL_PASSWORD` | managed role `authentikusr` → database `authentik` |
-| `paperless-db-role` (`databases/externalsecret-paperless.yaml`) | item `paperless`, field `PAPERLESS_DBPASS` | managed role `paperlessusr` → database `paperlessdb` |
+| `paperless-db-role` (`databases/externalsecret-paperless.yaml`) | item `paperless`, field `PAPERLESS_DBPASS` | managed role `paperlessusr` → database `paperless` |
 | `open-webui-db-role` (`databases/externalsecret-open-webui.yaml`) | item `openwebui`, field `OPENWEBUI_DB_PASS` | managed role `openwebuiusr` → databases `openwebuidbapp` and `openwebuidbrag` |
 | `nextcloud-db-role` (`databases/externalsecret-nextcloud.yaml`) | item `nextcloud`, field `NEXTCLOUD_POSTGRESQL_PASSWORD` | managed role `nextcloudusr` → database `nextcloud` |
 | `firecrawl-db-role` (`databases/externalsecret-firecrawl.yaml`) | item `firecrawl`, field `FIRECRAWL_POSTGRESQL_PASSWORD` | managed role `firecrawlusr` → database `firecrawl` |
@@ -76,7 +76,7 @@ Two independent, non-overlapping backup paths:
 
 ## TODOs / unknowns
 - Restores are tested weekly since 2026-12-21: `velero/restore-test` recovers the backup into a scratch cluster `pg-restore-test` and checks databases, `pg_amcheck` and WAL continuity (`docs/apps/velero.md`, Restore test). Its first probe found that no restore worked with operator 1.31 and barman-cloud plugin v0.12.0 (`no plugin supports the restore job hooks capability`); fixed by plugin v0.16.0.
-- The `Database` resource `paperless` declares `spec.name: paperlessdb`, but the database Paperless uses is `paperless`; `paperlessdb` does not exist although the resource reports `applied: true`. `spec.name` is immutable (commit `5fd460f2`), so the restore test skips that name.
+- Until 2026-12-21 the `Database` resource for Paperless declared `spec.name: paperlessdb`, a database that never existed (Paperless uses `paperless`). Because `spec.name` is immutable (commit `5fd460f2`), the fix renamed the resource to `paperless-ngx` (`databases/database-paperless.yaml`); the old one had `databaseReclaimPolicy: retain`, so pruning it dropped nothing. The same day the empty, unmanaged database `nextclouddb` (left next to the live `nextcloud`) was dropped. `app` is CNPG's default bootstrap database and stays.
 - CNPG's own Grafana dashboard is enabled (`monitoring.grafanaDashboard.create: true`, `app/helmrelease.yaml`) but this doc doesn't verify it's actually surfaced/used in `kubernetes/apps/monitoring/grafana/` dashboards — not checked for this pass.
 - Gatus's TCP health check (`kubernetes/apps/monitoring/gatus/app/configmap.yaml`, group "Database") and a CoreDNS comment referencing `postgres-rw.database.svc.cluster.local` as an example hostname in an unrelated AAAA/NXDOMAIN fix are the only other repo hits for this Service name — confirmed neither is a functional dependency, just noted here so a future grep doesn't have to redo that check.
 
