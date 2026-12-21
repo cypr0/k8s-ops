@@ -206,6 +206,13 @@ writes a PDF report with returns, cash flow, tax effect and charts.
   and the price index from the committee's "Örtliche Fachinformationen" PDF;
   implausible tables keep the previous set with a warning. Earlier year-end
   values are indexed back with that price index.
+- Letting to relatives (`immo_mietspiegel`, one row per object and rent
+  index date with `angehoerige = true`): the warm rent paid (net cold rent
+  without the parking space + allocable costs from the Hausgeld statement +
+  Grundsteuer) against the local warm rent at the lower and upper edge of
+  the rent index span, for the 66 % rule of § 21 (2) EStG. Every value in
+  the span counts as local rent (BFH IX R 7/20), so the lower edge decides;
+  the report also shows up to which local rent the 66 % still hold.
 - Tax: rental result = rent − non-allocable Hausgeld − interest − AfA (the
   reserve is not deductible until spent), times the marginal rate from the
   § 32a tariff (splitting, Soli, church tax) for the year's taxable income.
