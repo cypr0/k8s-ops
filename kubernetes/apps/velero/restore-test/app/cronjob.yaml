@@ -43,7 +43,7 @@ spec:
             - name: restore-test
               # kubectl matching the cluster minor, jq, bash. The verifier in
               # the restored pods runs the same image.
-              image: docker.io/alpine/k8s:1.37.4
+              image: docker.io/alpine/k8s:1.38.0
               command:
                 - "/bin/bash"
                 - "/config/restore-test.sh"
