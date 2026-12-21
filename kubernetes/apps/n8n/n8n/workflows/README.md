@@ -206,7 +206,8 @@ writes a PDF report with returns, cash flow, tax effect and charts.
   name them, the reference value zone), `immo_steuer` (taxable income per
   year), `immo_jahre` (rent, non-allocable Hausgeld, reserve, interest,
   repayment, balance per object and year) and `immo_markt` (reference value,
-  coefficients and price index per zone and reference date). The seed in
+  coefficients and price index per zone and reference date), plus
+  `immo_mietspiegel` and `immo_mieterhoehung` (see below). The seed in
   the Code node "Konfiguration" fills the first two once; after that the
   tables are the source and can be edited in the n8n UI. A row in
   `immo_jahre` with `manuell = true` is never overwritten.
@@ -233,6 +234,27 @@ writes a PDF report with returns, cash flow, tax effect and charts.
   the rent index span, for the 66 % rule of § 21 (2) EStG. Every value in
   the span counts as local rent (BFH IX R 7/20), so the lower edge decides;
   the report also shows up to which local rent the 66 % still hold.
+- Rent increase check (§ 558 BGB, config `miete`, one entry per object):
+  the rent may take effect after 15 months unchanged, rise by at most the
+  Kappungsgrenze within three years (counted from the rent 37 months
+  before, to be safe) and not exceed the upper edge of the rent index span
+  in `immo_mietspiegel` (`stellplatz_miete` is taken off the rent history).
+  It takes effect at the start of the third month after the letter
+  arrives (§ 558b), so the letter is due in month M−3. Goal `markt` asks
+  for the most the law allows; goal `66` (let to relatives) only proposes
+  a rise once the 66 % quote at the lower edge falls under `schwelle_66`,
+  and then just enough to restore it. The report gets a section per
+  object; a proposal also gets an all-day reminder on the 1st of month
+  M−3 (CalDAV, `If-None-Match: *`, UID `miete-<objekt>-<M>@n8n`) and,
+  `vorlauf_tage` before that, a KOMA letter draft in Nextcloud
+  `<miete.ordner>/<name>/<M>` (LaTeX source from the object's utility
+  statement template, a derivation of the comparison rent as appendix 1,
+  the rent index from Paperless as appendix 2, `Rechenweg.md`). A row in
+  `immo_mieterhoehung` keeps a draft from being written twice. A pending
+  increase is a future `miete_verlauf` entry; take it out if the tenant
+  refuses. `{"miete_stichtag": "2029-12-01", "miete_test": true}` runs the
+  check as of that day and writes the draft under `<miete.ordner>/Test`
+  without a reminder or table row. n8n never sends anything to a tenant.
 - Tax: rental result = rent − non-allocable Hausgeld − interest − AfA (the
   reserve is not deductible until spent), times the marginal rate from the
   § 32a tariff (splitting, Soli, church tax) for the year's taxable income.
@@ -242,7 +264,8 @@ writes a PDF report with returns, cash flow, tax effect and charts.
   chart and table, and every assumption or gap; a market page with the price
   index and the tax assumptions.
 - Credentials: Paperless and OpenRouter as in paperless-classify, the
-  Nextcloud API one of datev-ablage, and the webhook header one.
+  Nextcloud API one of datev-ablage, the CalDAV one of nk-abrechnung and
+  the webhook header one.
 
 ## Gotchas
 
