@@ -5,11 +5,13 @@
 > **Hostname**   none — no HTTPRoute, no user-facing surface anywhere in this app; cluster-internal only
 
 ## What it does here
-Two Flux Kustomizations under one logical app (`kubernetes/apps/velero/ks.yaml`), chained (`velero` → `velero-schedules`):
+Flux Kustomizations under one logical app (`kubernetes/apps/velero/ks.yaml`, chained `velero` → `velero-schedules`, plus `retry/ks.yaml` and `restore-test/ks.yaml`, each `dependsOn: velero`):
 - **`app/`** — the Velero controller + node-agent DaemonSet, doing filesystem (kopia) backup of PVC data to Intercolo S3-compatible storage. No CSI snapshot support exists on this cluster's NFS-backed storage class, so this is the only backup path for volume data (`kubernetes/apps/velero/app/helmrelease.yaml:65-70`).
 - **`schedules/`** — three GFS (Grandfather-Father-Son) `Schedule` CRs (daily/14d, weekly/90d, monthly/365d) that actually define what gets backed up and how long it's kept.
 
-There used to be a third, `restore-test/` — a daily CronJob that restored one namespace's most recent backup into a scratch namespace and checked pod health. **It was removed on 2026-09-20 along with OpenSearch, which held its results.** That is a real loss and worth stating plainly: it was the only evidence these backups could actually be replayed, and its history had surfaced that `paperless` (0/15), `hermes-agent` (0/6) and `mail` (0/2) never once restored successfully. The backups and their schedules are untouched; what disappeared is the verification. This was a deliberate decision, not an oversight — see the **Known quirks** below, which are still the hard-won findings from the period when it ran.
+- **`restore-test/`** — a weekly CronJob (Sundays 04:00 UTC) that proves the backups can be read back, Velero and Postgres alike (`kubernetes/apps/velero/restore-test/app/restore-test.sh`). See **Restore test** below.
+
+The first restore test (daily, removed on 2026-09-20 with OpenSearch) waited for restored apps to become Ready and failed on side issues in more than half of its runs (`paperless` 0/15, `hermes-agent` 0/6, `mail` 0/2). Its replacement, added on 2026-12-21, checks the data instead of the app.
 
 Together this is the cluster's only backup/disaster-recovery path for application PVC data (`nextcloud`, `paperless`, `open-webui`, `hermes-agent`, `immich`, `mail`); Postgres has its own separate, non-overlapping path via `plugin-barman-cloud` (see `docs/apps/plugin-barman-cloud.md`) and is deliberately **not** in Velero's scope.
 
@@ -25,6 +27,7 @@ Together this is the cluster's only backup/disaster-recovery path for applicatio
 | `kubernetes/apps/velero/app/externalsecret.yaml` | S3 credentials + endpoint/region for the `ObjectStore`/HelmRelease (see Secrets) |
 | `kubernetes/apps/velero/app/ciliumnetworkpolicy.yaml` | Egress-only policy for the Velero server + node-agent DaemonSet |
 | `kubernetes/apps/velero/schedules/schedule-{daily,weekly,monthly}.yaml` | The three GFS `Schedule` CRs — actual namespaces covered, retention, resource exclusions |
+| `kubernetes/apps/velero/restore-test/app/` | Weekly restore test: CronJob, script, verifier, scratch Postgres cluster template, RBAC, network policies |
 
 ## Secrets
 | ExternalSecret | 1Password source | Consumed by |
@@ -38,7 +41,7 @@ No HTTPRoute anywhere in this app — everything is cluster-internal.
 
 - `kubernetes/apps/velero/app/ciliumnetworkpolicy.yaml`: egress-only for `app.kubernetes.io/name: velero` (server + node-agent) — kube-dns, `kube-apiserver` entity, and `world:443` labeled "S3-compatible backup storage (Intercolo)".
 
-One design note worth keeping from the removed restore-test policy: it selected `app: velero-restore-test` specifically rather than the generic `batch.kubernetes.io/job-name`, because Velero's own controller spawns other Jobs in this namespace (repo maintenance and similar) that need unrestricted S3 egress. Any future Job added here should follow the same rule.
+The restore test's own policy (`kubernetes/apps/velero/restore-test/app/ciliumnetworkpolicy.yaml`) selects `app.kubernetes.io/name: velero-restore-test` specifically rather than the generic `batch.kubernetes.io/job-name`, because Velero's own controller spawns other Jobs in this namespace (repo maintenance and similar) that need unrestricted S3 egress. Any future Job added here should follow the same rule.
 
 ## Storage
 - The Velero server/node-agent own no PVC of their own — they read/write to the existing PVCs of the namespaces they back up, plus the S3 destination.
@@ -54,10 +57,10 @@ One design note worth keeping from the removed restore-test policy: it selected 
 
 ## Known quirks
 
-> Several entries below cite `restore-test/` paths. Those files no longer exist — they were
-> removed on 2026-09-20 and live only in git history (`git show 27a0a06^:kubernetes/apps/velero/restore-test/...`).
-> The findings are kept because they are properties of **Velero and this storage backend**, not of the
-> test harness, and they will bite again on any manual restore.
+> Entries that cite `restore-test/configmap-restore-test.yaml` or `restore-test/cronjob.yaml` line numbers refer
+> to the first restore test, removed on 2026-09-20 (`git show 1e26442f^:kubernetes/apps/velero/restore-test/...`).
+> They are kept because they are properties of **Velero and this storage backend**, not of the test
+> harness, and they bite on any manual restore.
 
 - **AWS plugin pinned to v1.8.2, Renovate-excluded, do not bump without live testing.** `app/helmrelease.yaml:40-52` — v1.9+ moved to AWS SDK v2, which signs `PutObject` with a chunked trailer signature Intercolo doesn't support ("SigV4 Chunk signatures are not supported", per Intercolo's own compat docs cited in-file). This regressed silently once already (`ca97746` bumped to v1.14.2, `9703a41` re-pinned to v1.8.2 and added the Renovate exclusion in `.renovaterc.json5:90-94`). `AWS_REQUEST_CHECKSUM_CALCULATION`/`AWS_RESPONSE_CHECKSUM_VALIDATION=when_required` do **not** work around it for this plugin's upload path — confirmed live 2026-08-09 per the in-file comment.
 - **Server OOM-killed mid-restore before `excludedResources` existed.** A namespace-scoped restore without exclusions pulled in every cluster-wide CRD backed up alongside app data, OOM-killing the 512Mi-limited server; fixed by adding `excludedResources` to all three Schedules (and, defense-in-depth, to the restore-test script itself) plus bumping the server memory limit to 1Gi (`git show 7134f21`, comment preserved at `app/helmrelease.yaml:99-101`).
@@ -66,13 +69,26 @@ One design note worth keeping from the removed restore-test policy: it selected 
 - **`HTTP_TIMEOUT` was added to every `urlopen()` call after a real hang.** Per the script's own inline comment, this cluster has a known intermittent apiserver-reachability issue: "Cilium/KubePrism only ever resolves ONE of the three control-plane backends for the `kubernetes.default` ClusterIP — if that one node blips, every apiserver call cluster-wide hangs simultaneously" (`restore-test/configmap-restore-test.yaml:94-99`; this matches the still-open `project_cilium_apiserver_single_backend` memory — noted here as background, not independently re-verified for this doc). Before this fix, an unbounded `urlopen()` blocked forever past this script's own 600s `pods_healthy()` deadline and past `cleanup()`'s "always run" guarantee — the only thing that ever stopped it was the CronJob's `activeDeadlineSeconds` SIGKILL-ing the container hours later, which bypasses every `try/finally`, leaving a wedged scratch namespace with no Pushover alert ever sent. Fixed earlier this session by adding `HTTP_TIMEOUT = 15` and passing it to every `urlopen()` call (`restore-test/configmap-restore-test.yaml:107,128,145,170`) — a bounded per-call timeout turns the hang into a catchable, retryable exception instead.
 - **Forces IPv4-only DNS resolution in the restore-test script.** This cluster has no IPv6 routing, but `api.pushover.net` publishes AAAA records; unpatched `getaddrinfo()` often returns those first, failing with "Network unreachable" instead of falling back to IPv4. Monkey-patched globally at the top of `restore_test.py` (`restore-test/configmap-restore-test.yaml:41-48`, `git show 7134f21`).
 - **`velero-schedules` Kustomization sets `wait: false`.** The `Schedule` CRD's health isn't recognized by Flux, so `wait: true` would just time out (`kubernetes/apps/velero/ks.yaml:50-51`).
+- **A restore without `persistentvolumes` restores no volume data.** `restore.go` only creates PodVolumeRestores when both `persistentvolumeclaims` and `persistentvolumes` are in the restore's resource list; with PVCs alone the pods get restore-wait and wait forever (found 2026-12-21).
+- **Resource modifiers run after Velero's own restore item actions.** By the time a modifier sees a pod, restore-wait is already the first init container; nulling `initContainers` removes it too. The restore test keeps it with a JSON-patch move (`restore-test.sh`, `modifier_rules`).
+- **Restored PVCs keep `volumeName` of the original PV** and cannot bind in another namespace unless it is cleared (a modifier does).
+- **A PVC excluded with `velero.io/exclude-from-backup` still has its contents backed up as a pod volume** unless the pod also lists it in `backup.velero.io/backup-volumes-excludes`. On restore Velero then looks the claim up when it creates the pod (PartiallyFailed if missing) and waits for that volume too. Paperless's scan inbox had exactly this (`kubernetes/apps/paperless/paperless-ngx/app/helmrelease.yaml`).
+- **Kopia's snapshot size counts symlink targets, the PodVolumeRestore's `bytesDone` does not.** Mail (one link) and Nextcloud (121) restore a few bytes "short" by that measure; compare file sizes plus link target lengths instead (`restore-test/app/verify.sh`).
+
+## Restore test
+`kubernetes/apps/velero/restore-test/app/restore-test.sh`, weekly, one job:
+- **Postgres:** a scratch `Cluster` `pg-restore-test` (`pg-cluster.yaml`, no WAL archiver) recovers from the `postgres-backup` ObjectStore. Pass: healthy within 1h, every `Database` resource of the `postgres` cluster present with tables (`PG_SKIP_DATABASES` lists the stale `paperlessdb` name), `pg_amcheck --all` clean, last replayed transaction at most 6h before the run.
+- **Velero:** one namespace per run, rotating through the `daily` schedule's list without repeats (state in ConfigMap `restore-test-state`), restored into `<ns>-restore-test`. A resource modifier replaces every container with a verifier and keeps only restore-wait as init container, so no app code runs with the restored secrets; the CiliumClusterwideNetworkPolicy `velero-restore-test-scratch` denies all traffic in namespaces labelled `k8s-ops.io/restore-test-scratch`. Pass: every backed-up volume has a completed PodVolumeRestore, and its verifier counts exactly the backup's bytes and reads 25 random files without error.
+- Scratch resources are always removed. Failures page via `BackupRestoreTestFailed`; `BackupRestoreTestStale` fires after 9 days without a pass (`kubernetes/apps/monitoring/kube-prometheus-stack/app/prometheusrule.yaml`).
+- A new namespace in the schedule also needs its `<ns>-restore-test` name in the ClusterRole (`restore-test/app/rbac.yaml`); without it the run fails with that message.
+- First manual runs on 2026-12-21: `hermes-agent` (92s), `mail` (6.2 GB, 15 min), `nextcloud` (4.4 GB, 25 min), `gitlab` (3.5 min) passed; `paperless` needs the next backup after the inbox exclusion.
 
 ## Common operations
 - Upgrade the Velero chart: edit `app/helmrelease.yaml`'s `chart.spec.version`, commit, push, Flux reconciles within `interval: 1h` (or force with `flux reconcile helmrelease velero -n velero`). **Do not** let Renovate auto-bump the pinned `velero/velero-plugin-for-aws:v1.8.2` init container image — it's explicitly excluded (`.renovaterc.json5:90-94`); any bump needs a real backup tested against Intercolo first.
 - Rotate S3 credentials: update the `intercolo` 1Password item, then `kubectl annotate externalsecret velero-credentials -n velero force-sync=$(date +%s)` (this also affects `plugin-barman-cloud`, which reads the same item).
 - Trigger an on-demand backup: create a `Backup` CR referencing one of the three `Schedule`s' template, or `velero backup create <name> --from-schedule daily` if the Velero CLI is available against this cluster.
 - Pause reconciliation: `flux suspend kustomization velero -n velero` / `velero-schedules` (respect the chain — suspending `velero` also blocks the other's health from being meaningfully re-evaluated).
-- Verify a backup by hand, now that nothing does it automatically: `velero restore create --from-backup <name> --namespace-mappings <ns>:<ns>-verify`, then check pod health in the scratch namespace and delete it. The **Known quirks** below explain why this needs a generous timeout and why only one namespace should be restored at a time.
+- Run the restore test now, for one part or namespace: `kubectl -n velero create job restore-test-manual --from=cronjob/restore-test --dry-run=client -o json | jq '.spec.template.spec.containers[0].env += [{"name":"RUN_PARTS","value":"velero"},{"name":"VELERO_NAMESPACE","value":"mail"}]' | kubectl create -f -`. Without the env lines it runs Postgres and the next namespace of the rotation. Only one run at a time: they share the modifier ConfigMap.
 
 ## TODOs / unknowns
 - Whether the 8h `itemOperationTimeout` is enough headroom for the *largest* covered namespace's volume (open-webui's ~1.1GB restore was the one observed contending for a node-agent slot, per `git show 8f3bfd2`) under worse-than-observed conditions is not independently re-verified for this doc — only that it was sufficient in the incidents found in commit history.

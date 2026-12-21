@@ -1,0 +1,47 @@
+---
+# Scratch cluster the restore test recovers from the object store. The job
+# fills in the source cluster's image and name, creates it and deletes it
+# again. It has no WAL archiver on purpose: it must never write into the
+# backup it reads from.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: pg-restore-test
+  namespace: database
+  labels:
+    app.kubernetes.io/name: velero-restore-test
+spec:
+  instances: 1
+  imageName: __IMAGE__
+  enableSuperuserAccess: false
+  podSecurityContext:
+    fsGroup: 26
+    fsGroupChangePolicy: OnRootMismatch
+    runAsGroup: 26
+    runAsUser: 26
+    runAsNonRoot: true
+    seccompProfile:
+      type: RuntimeDefault
+  storage:
+    size: 20Gi
+    storageClass: zfs-nfs
+  postgresql:
+    parameters:
+      shared_buffers: "256MB"
+      max_wal_size: "2GB"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      memory: 2Gi
+  bootstrap:
+    recovery:
+      source: origin
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: postgres-backup
+          serverName: __SOURCE__

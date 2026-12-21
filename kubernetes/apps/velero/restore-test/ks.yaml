@@ -1,0 +1,30 @@
+---
+# yaml-language-server: $schema=https://datreeio.github.io/CRDs-catalog/kustomize.toolkit.fluxcd.io/kustomization_v1.json
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: &app velero-restore-test
+  namespace: velero
+spec:
+  commonMetadata:
+    labels:
+      app.kubernetes.io/name: *app
+  dependsOn:
+    - name: velero
+      namespace: velero
+  interval: 1h
+  path: ./kubernetes/apps/velero/restore-test/app
+  # No targetNamespace on purpose, as in velero-backup-retry: the RBAC and
+  # the scratch cluster's network policy live in `database` as well as in
+  # `velero`, and each manifest names its own namespace.
+  #
+  # No postBuild either: the shell scripts use plain ${VAR}, which is only
+  # correct because no envsubst runs over this path.
+  prune: true
+  retryInterval: 2m
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  timeout: 5m
+  wait: true

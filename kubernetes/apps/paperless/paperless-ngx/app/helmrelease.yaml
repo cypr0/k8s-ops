@@ -24,6 +24,15 @@ spec:
         annotations:
           reloader.stakater.com/auto: "true"
           secret.reloader.stakater.com/reload: "paperless-secret"
+        pod:
+          annotations:
+            # The scan inbox is excluded from the backup as a PVC (see
+            # pvc.yaml), but Velero's file-system backup still copied its
+            # contents as a pod volume. A restore then waits for that volume
+            # too, and on a fresh stand-in claim the restored directory
+            # permissions stop Velero's restore-wait -- found by the restore
+            # test on 2026-12-21. Nothing in the inbox is worth keeping.
+            backup.velero.io/backup-volumes-excludes: consume
         containers:
           paperless-ngx:
             image:

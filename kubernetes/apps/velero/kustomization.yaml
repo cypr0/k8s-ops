@@ -10,3 +10,4 @@ resources:
   - ./namespace.yaml
   - ./ks.yaml
   - ./retry/ks.yaml
+  - ./restore-test/ks.yaml
