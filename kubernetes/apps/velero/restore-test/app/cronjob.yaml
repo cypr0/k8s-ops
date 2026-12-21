@@ -1,0 +1,98 @@
+---
+# Weekly proof that the backups can be restored. See restore-test.sh for what
+# is checked and how. Replaces the daily restore test removed on 2026-09-20,
+# which waited for restored apps to become Ready and so failed on side issues
+# (missing database, unschedulable pods) in more than half of its runs.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: restore-test
+  namespace: velero
+spec:
+  # Sunday after the weekly Velero backup (02:00) and the Postgres base
+  # backup (02:30); backup-retry runs at 05:00 and only acts on failures.
+  schedule: "0 4 * * 0"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # Backstop only. The script has its own, shorter timeouts (Postgres 1h,
+      # restore 8h, verification 2h) and cleans up after them.
+      activeDeadlineSeconds: 43200
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: velero-restore-test
+        spec:
+          restartPolicy: Never
+          serviceAccountName: velero-restore-test
+          # Time for the EXIT trap to delete the scratch namespace and cluster
+          # when the deadline hits.
+          terminationGracePeriodSeconds: 900
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: restore-test
+              # kubectl matching the cluster minor, jq, bash. The verifier in
+              # the restored pods runs the same image.
+              image: docker.io/alpine/k8s:1.37.4
+              command:
+                - "/bin/bash"
+                - "/config/restore-test.sh"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - "ALL"
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: SOURCE_CLUSTER
+                  value: postgres
+                # The Database resource for Paperless names `paperlessdb`,
+                # but the database Paperless uses is `paperless` (spec.name
+                # is immutable, see commit 5fd460f2). `paperless` is still
+                # checked as one of the restored databases.
+                - name: PG_SKIP_DATABASES
+                  value: paperlessdb
+                - name: PG_TIMEOUT
+                  value: "3600"
+                # Last replayed transaction may be at most 6h older than the
+                # run; WAL is archived continuously.
+                - name: PG_MAX_LAG
+                  value: "21600"
+                - name: SCHEDULE
+                  value: daily
+                - name: RESTORE_TIMEOUT
+                  value: "28800"
+                - name: VERIFY_TIMEOUT
+                  value: "7200"
+                - name: PLACEHOLDER_STORAGE_CLASS
+                  value: zfs-nfs
+              resources:
+                requests:
+                  cpu: 25m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+              volumeMounts:
+                - name: config
+                  mountPath: /config
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: config
+              configMap:
+                name: velero-restore-test
+            - name: tmp
+              emptyDir: {}

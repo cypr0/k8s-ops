@@ -1,0 +1,192 @@
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: velero-restore-test
+  namespace: velero
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: velero-restore-test
+  namespace: velero
+rules:
+  - apiGroups:
+      - "velero.io"
+    resources:
+      - "backups"
+      - "schedules"
+      - "podvolumebackups"
+      - "podvolumerestores"
+    verbs:
+      - "get"
+      - "list"
+  - apiGroups:
+      - "velero.io"
+    resources:
+      - "restores"
+    verbs:
+      - "get"
+      - "list"
+      - "create"
+      - "delete"
+  # The rotation state and the per-run resource modifier.
+  - apiGroups:
+      - ""
+    resources:
+      - "configmaps"
+    verbs:
+      - "get"
+      - "list"
+      - "create"
+      - "patch"
+      - "update"
+      - "delete"
+  # Its own pod, to hand its image to the verifier.
+  - apiGroups:
+      - ""
+    resources:
+      - "pods"
+    verbs:
+      - "get"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: velero-restore-test
+  namespace: velero
+subjects:
+  - kind: ServiceAccount
+    name: velero-restore-test
+    namespace: velero
+roleRef:
+  kind: Role
+  name: velero-restore-test
+  apiGroup: rbac.authorization.k8s.io
+---
+# The scratch namespaces do not exist between runs, so their access has to be
+# cluster-wide. Deleting is limited to the scratch names: one per namespace
+# in the daily Velero schedule. A namespace added to the schedule without a
+# line here fails its run with a clear message instead of leaking a scratch
+# copy.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: velero-restore-test
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - "namespaces"
+    verbs:
+      - "get"
+      - "list"
+      - "watch"
+      - "create"
+  - apiGroups:
+      - ""
+    resources:
+      - "namespaces"
+    verbs:
+      - "delete"
+    resourceNames:
+      - nextcloud-restore-test
+      - paperless-restore-test
+      - open-webui-restore-test
+      - hermes-agent-restore-test
+      - immich-restore-test
+      - mail-restore-test
+      - gitlab-restore-test
+  # Restored pods: their volumes and the verifier's termination message.
+  - apiGroups:
+      - ""
+    resources:
+      - "pods"
+    verbs:
+      - "get"
+      - "list"
+  # Stand-ins for PVCs the backup excludes on purpose.
+  - apiGroups:
+      - ""
+    resources:
+      - "persistentvolumeclaims"
+    verbs:
+      - "get"
+      - "list"
+      - "create"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: velero-restore-test
+subjects:
+  - kind: ServiceAccount
+    name: velero-restore-test
+    namespace: velero
+roleRef:
+  kind: ClusterRole
+  name: velero-restore-test
+  apiGroup: rbac.authorization.k8s.io
+---
+# Postgres: create and remove the scratch cluster, and look inside it only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: velero-restore-test
+  namespace: database
+rules:
+  - apiGroups:
+      - "postgresql.cnpg.io"
+    resources:
+      - "clusters"
+    verbs:
+      - "get"
+      - "list"
+      - "watch"
+      - "create"
+  - apiGroups:
+      - "postgresql.cnpg.io"
+    resources:
+      - "clusters"
+    verbs:
+      - "delete"
+    resourceNames:
+      - "pg-restore-test"
+  - apiGroups:
+      - "postgresql.cnpg.io"
+    resources:
+      - "databases"
+    verbs:
+      - "get"
+      - "list"
+  - apiGroups:
+      - ""
+    resources:
+      - "pods"
+    verbs:
+      - "get"
+      - "list"
+  - apiGroups:
+      - ""
+    resources:
+      - "pods/exec"
+      - "pods/log"
+    verbs:
+      - "get"
+      - "create"
+    resourceNames:
+      - "pg-restore-test-1"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: velero-restore-test
+  namespace: database
+subjects:
+  - kind: ServiceAccount
+    name: velero-restore-test
+    namespace: velero
+roleRef:
+  kind: Role
+  name: velero-restore-test
+  apiGroup: rbac.authorization.k8s.io

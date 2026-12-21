@@ -145,6 +145,44 @@ spec:
           for: 10m
           labels:
             severity: warning
+    # The weekly restore test (velero/restore-test) is the only evidence that
+    # the backups above can be read back. Its job exits non-zero on any
+    # failed check; these turn that into a page and catch the test silently
+    # not running.
+    - name: backup-restore-test
+      rules:
+        # Scheduled after the last success (or never succeeded) and no run
+        # active: the latest run failed. Clears with the next successful run,
+        # not after a timeout.
+        - alert: BackupRestoreTestFailed
+          annotations:
+            description: 'The last weekly restore test failed. Its log says which part (Postgres or the Velero namespace of the week) and why: `kubectl -n velero logs job/<latest restore-test job>`; the result also sits in ConfigMap velero/restore-test-state. Until it passes, a backup may not be restorable.'
+            summary: Backup restore test failed.
+          expr: |
+            (
+              kube_cronjob_status_last_schedule_time{namespace="velero", cronjob="restore-test"}
+                > on (namespace, cronjob) kube_cronjob_status_last_successful_time{namespace="velero", cronjob="restore-test"}
+              or
+              kube_cronjob_status_last_schedule_time{namespace="velero", cronjob="restore-test"}
+                unless on (namespace, cronjob) kube_cronjob_status_last_successful_time{namespace="velero", cronjob="restore-test"}
+            )
+            and on (namespace, cronjob) kube_cronjob_status_active{namespace="velero", cronjob="restore-test"} == 0
+          for: 15m
+          labels:
+            severity: critical
+        # Weekly schedule plus two days. Also fires if it never succeeded at
+        # all, once the CronJob is older than that.
+        - alert: BackupRestoreTestStale
+          annotations:
+            description: 'No successful restore test for over 9 days. Expected interval is 7 days. Check that the CronJob velero/restore-test is not suspended and that its jobs start.'
+            summary: Backup restore test is overdue.
+          expr: |
+            time() - kube_cronjob_status_last_successful_time{namespace="velero", cronjob="restore-test"} > 777600
+            or (time() - kube_cronjob_created{namespace="velero", cronjob="restore-test"} > 777600
+              unless on (namespace, cronjob) kube_cronjob_status_last_successful_time{namespace="velero", cronjob="restore-test"})
+          for: 1h
+          labels:
+            severity: warning
     # ISMS. The dashboard shows the posture; these catch the states where the
     # dashboard would look fine while the machinery behind it has stopped.
     #
