@@ -3,9 +3,14 @@
 apiVersion: postgresql.cnpg.io/v1
 kind: Database
 metadata:
-  name: paperless
+  # Was "paperless" with spec.name "paperlessdb", a database that does not
+  # exist (Paperless has always used "paperless"). spec.name is immutable,
+  # so the resource got a new name. The old one had the retain policy, so
+  # pruning it dropped nothing.
+  name: paperless-ngx
 spec:
-  name: paperlessdb
+  name: paperless
   owner: paperlessusr
+  databaseReclaimPolicy: retain
   cluster:
     name: postgres

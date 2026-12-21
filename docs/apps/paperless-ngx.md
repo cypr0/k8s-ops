@@ -9,7 +9,7 @@ The cluster's document management system: ingests scanned business documents (fr
 
 ## Architecture at a glance
 - **Depends on:**
-  - CNPG postgres cluster `postgres` (namespace `database`), database `paperlessdb`, owner `paperlessusr` (`kubernetes/apps/database/cloudnative-pg/databases/database-paperless.yaml`) — see `docs/apps/cloudnative-pg.md`.
+  - CNPG postgres cluster `postgres` (namespace `database`), database `paperless`, owner `paperlessusr` (`kubernetes/apps/database/cloudnative-pg/databases/database-paperless.yaml`) — see `docs/apps/cloudnative-pg.md`.
   - Dragonfly (`kubernetes/apps/paperless/paperless-ngx/app/externalsecret.yaml:29`), DB index 0 (omitted from the connection string) — same index Open WebUI uses; see `docs/apps/dragonfly.md` Known quirks for the collision.
   - Tika (`tika-http.paperless.svc.cluster.local:9998`) and Gotenberg (`gotenberg-http.paperless.svc.cluster.local:3000`) — separate Flux-managed apps in the same namespace (`kubernetes/apps/paperless/tika/`, `kubernetes/apps/paperless/gotenberg/`), not part of this app's own directory.
   - Authentik OIDC for SSO login (`kubernetes/apps/security/authentik/app/blueprints/04-paperless-oidc.yaml`).
