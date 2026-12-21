@@ -20,6 +20,17 @@
     "github>home-operations/renovate-presets//apps/talosFactory.json5#12.0.0",
   ],
   schedule: ["every weekend"],
+  customManagers: [
+    {
+      customType: "regex",
+      description: "Versioned GitHub release downloads listed as kustomize resources, e.g. the barman-cloud plugin manifest. The preset's annotation manager needs `key: value` or `KEY=value` after the comment and never matches a bare URL.",
+      managerFilePatterns: ["/(^|/)kustomization\\.ya?ml$/"],
+      matchStrings: [
+        "https://github\\.com/(?<depName>[^/\\s]+/[^/\\s]+)/releases/download/(?<currentValue>v?\\d[^/\\s]*)/",
+      ],
+      datasourceTemplate: "github-releases",
+    },
+  ],
   lockFileMaintenance: {
     enabled: true,
     schedule: ["every weekend"],
