@@ -1,0 +1,1811 @@
+{
+  "id": "ImmoBericht00001",
+  "name": "Vermietung: Rendite und Marktwert (Bericht)",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 5 * * *"
+            }
+          ]
+        }
+      },
+      "name": "Nachts",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ],
+      "id": "57363c94-185a-5728-b882-f17cb2ab18f1"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "immo-bericht",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "allEntries",
+        "options": {}
+      },
+      "name": "Webhook (jetzt rechnen)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        500
+      ],
+      "webhookId": "8d2f6b41-7a3e-4c59-9e0d-2b6c1f4a8e37",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessHook001",
+          "name": "Paperless Webhook-Token"
+        }
+      },
+      "id": "d81c0a6f-6b71-546b-b600-50807a034986"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Settings for one run. The nightly run only rebuilds the report when data\n// changed (or on the 1st of a month). Webhook body (all optional):\n// {\"neu\": true}      re-read every year that was not entered by hand\n// {\"jahre\": [2024]}  re-read these years\n// {\"bericht\": false} only update the tables\nconst input = $input.first().json || {};\nconst body = input.body || {};\nconst site = {\n  nc_user: \"__NEXTCLOUD_USER__\", ordner: \"Immobilien/Rendite\", eigene_korrespondenten: [\"__LANDLORD__\"],\n  boris_wms: \"https://www.wms.nrw.de/boris/wms_nw_irw\", boris_layer: \"21\", index_reihe: \"links\",\n  seed: {\n    objekte: [{ objekt: \"objekt1\", name: \"__OBJEKT__\", paperless_tag: \"Objekt: __OBJEKT__\", kaufdatum: \"2020-01-01\",\n      kaufpreis: 0, nebenkosten_posten: [{ art: \"Grunderwerbsteuer\", betrag: 0 }], stellplatz_wert: 0,\n      wohnflaeche: 0, baujahr: 2000, geschosse: 5, einheiten_anlage: 20, geschosslage: 1, ausstattung: \"mittel\", vermietet: true,\n      gebaeudeanteil: 0.8, afa_satz: 0.02, eigentumsanteil: 1,\n      miete_verlauf: [{ ab: \"2020-01\", betrag: 0 }],\n      darlehen: [{ name: \"__BANK__\", aktenzeichen: \"__AZ__\", korrespondent: \"__BANK__\", betrag: 0, auszahlung: \"2020-01-01\", rate: 0, zins: 0 }],\n      einheiten_hga: [{ id: \"W1\", hinweise: [\"__UNIT_LABEL__\"] }],\n      boris_zone: \"__IRW_ZONE__\", boris_x: 0, boris_y: 0, hinweise: \"\" }],\n    steuer: [{ jahr: 2020, zve: 0, splitting: true, kirchensteuer: 0, grenzsteuersatz: null, quelle: \"\" }] } };\nconst now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Berlin' }));\nconst iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;\nconst webhook = input.body !== undefined;\nreturn [{ json: {\n  paperless: 'http://paperless.paperless.svc.cluster.local',\n  nc_base: 'http://nextcloud.nextcloud.svc.cluster.local:8080',\n  gotenberg: 'http://gotenberg.paperless.svc.cluster.local:3000',\n  ...site, heute: iso(now), webhook,\n  neu: body.neu === true,\n  jahre: Array.isArray(body.jahre) ? body.jahre.map(Number) : null,\n  bericht: webhook ? body.bericht !== false : now.getDate() === 1,\n} }];\n"
+      },
+      "name": "Konfiguration",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        400
+      ],
+      "id": "71d6b9c4-20b0-5f27-b5db-9b4f4f2657df"
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "immo_objekte",
+        "columns": {
+          "column": [
+            {
+              "name": "objekt",
+              "type": "string"
+            },
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "paperless_tag",
+              "type": "string"
+            },
+            {
+              "name": "kaufdatum",
+              "type": "string"
+            },
+            {
+              "name": "kaufpreis",
+              "type": "number"
+            },
+            {
+              "name": "kaufnebenkosten",
+              "type": "number"
+            },
+            {
+              "name": "nebenkosten_posten",
+              "type": "string"
+            },
+            {
+              "name": "stellplatz_wert",
+              "type": "number"
+            },
+            {
+              "name": "wohnflaeche",
+              "type": "number"
+            },
+            {
+              "name": "baujahr",
+              "type": "number"
+            },
+            {
+              "name": "geschosse",
+              "type": "number"
+            },
+            {
+              "name": "einheiten_anlage",
+              "type": "number"
+            },
+            {
+              "name": "geschosslage",
+              "type": "number"
+            },
+            {
+              "name": "ausstattung",
+              "type": "string"
+            },
+            {
+              "name": "vermietet",
+              "type": "boolean"
+            },
+            {
+              "name": "gebaeudeanteil",
+              "type": "number"
+            },
+            {
+              "name": "afa_satz",
+              "type": "number"
+            },
+            {
+              "name": "eigentumsanteil",
+              "type": "number"
+            },
+            {
+              "name": "miete_verlauf",
+              "type": "string"
+            },
+            {
+              "name": "darlehen",
+              "type": "string"
+            },
+            {
+              "name": "einheiten_hga",
+              "type": "string"
+            },
+            {
+              "name": "boris_zone",
+              "type": "string"
+            },
+            {
+              "name": "boris_x",
+              "type": "number"
+            },
+            {
+              "name": "boris_y",
+              "type": "number"
+            },
+            {
+              "name": "hinweise",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "name": "Tabelle immo_objekte",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        400,
+        400
+      ],
+      "executeOnce": true,
+      "id": "729a21a1-1787-5050-b7e5-6126fcd7fb50"
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "immo_jahre",
+        "columns": {
+          "column": [
+            {
+              "name": "schluessel",
+              "type": "string"
+            },
+            {
+              "name": "objekt",
+              "type": "string"
+            },
+            {
+              "name": "jahr",
+              "type": "number"
+            },
+            {
+              "name": "kaltmiete",
+              "type": "number"
+            },
+            {
+              "name": "hausgeld_nu",
+              "type": "number"
+            },
+            {
+              "name": "ruecklage",
+              "type": "number"
+            },
+            {
+              "name": "zinsen",
+              "type": "number"
+            },
+            {
+              "name": "tilgung",
+              "type": "number"
+            },
+            {
+              "name": "sondertilgung",
+              "type": "number"
+            },
+            {
+              "name": "restschuld",
+              "type": "number"
+            },
+            {
+              "name": "status",
+              "type": "string"
+            },
+            {
+              "name": "manuell",
+              "type": "boolean"
+            },
+            {
+              "name": "quellen",
+              "type": "string"
+            },
+            {
+              "name": "aktualisiert",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "name": "Tabelle immo_jahre",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        600,
+        400
+      ],
+      "executeOnce": true,
+      "id": "a311c078-e546-5d3a-9361-34e1f367c475"
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "immo_markt",
+        "columns": {
+          "column": [
+            {
+              "name": "schluessel",
+              "type": "string"
+            },
+            {
+              "name": "zone",
+              "type": "string"
+            },
+            {
+              "name": "stichtag",
+              "type": "string"
+            },
+            {
+              "name": "irw",
+              "type": "number"
+            },
+            {
+              "name": "daten",
+              "type": "string"
+            },
+            {
+              "name": "aktualisiert",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "name": "Tabelle immo_markt",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        800,
+        400
+      ],
+      "executeOnce": true,
+      "id": "1869e9d3-e449-5b9f-90c7-edf85c83e85c"
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "immo_steuer",
+        "columns": {
+          "column": [
+            {
+              "name": "jahr",
+              "type": "number"
+            },
+            {
+              "name": "zve",
+              "type": "number"
+            },
+            {
+              "name": "splitting",
+              "type": "boolean"
+            },
+            {
+              "name": "kirchensteuer",
+              "type": "number"
+            },
+            {
+              "name": "grenzsteuersatz",
+              "type": "number"
+            },
+            {
+              "name": "quelle",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "name": "Tabelle immo_steuer",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1000,
+        400
+      ],
+      "executeOnce": true,
+      "id": "82452620-fe43-54c7-a11d-317167f83f07"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "immo_objekte"
+        },
+        "returnAll": true
+      },
+      "name": "Objekte laden",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        400
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "id": "57552813-0a3b-5628-afb8-07e4d1d8a937"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "immo_steuer"
+        },
+        "returnAll": true
+      },
+      "name": "Steuer laden",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1400,
+        400
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "id": "e0104bac-1361-5cfb-9efe-cf8ffe1388fc"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "immo_jahre"
+        },
+        "returnAll": true
+      },
+      "name": "Jahre laden",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1600,
+        400
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "id": "ceb98719-078e-5ec6-a894-fddd4bcbdbbe"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "immo_markt"
+        },
+        "returnAll": true
+      },
+      "name": "Markt laden",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1800,
+        400
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "id": "72855638-2489-5111-bd89-cea4832270d3"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Konfiguration').first().json.paperless }}/api/tags/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page_size",
+              "value": "1000"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "Tags laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "executeOnce": true,
+      "id": "d893d9c1-ef3b-5975-b28d-aa0b9420f0ed"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Konfiguration').first().json.paperless }}/api/document_types/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page_size",
+              "value": "1000"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "Typen laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "executeOnce": true,
+      "id": "b11707f9-fcc6-5b17-a266-bb2b7603df65"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Konfiguration').first().json.paperless }}/api/correspondents/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "page_size",
+              "value": "1000"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "Korrespondenten laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2400,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "executeOnce": true,
+      "id": "7ab463c8-1131-5427-9bc2-d39ffa01e5a3"
+    },
+    {
+      "parameters": {
+        "url": "={{ $('Konfiguration').first().json.paperless }}/api/documents/",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "document_type__id__in",
+              "value": "={{ $('Typen laden').first().json.results.filter(t => ['Nebenkostenabrechnung', 'Kontoauszug'].includes(t.name)).map(t => t.id).join(',') }}"
+            },
+            {
+              "name": "created__date__gte",
+              "value": "2019-01-01"
+            },
+            {
+              "name": "page_size",
+              "value": "500"
+            },
+            {
+              "name": "fields",
+              "value": "id,title,correspondent,document_type,created,modified,tags,content"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "Dokumente laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2600,
+        400
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "PaperlessApi0001",
+          "name": "Paperless API (n8n)"
+        }
+      },
+      "executeOnce": true,
+      "id": "a92f41ef-283f-5920-aa8a-90344f8c2642"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- shared helpers (prepended by gen.py) ----\nconst rowsOf = name => { try { return $(name).all().map(i => i.json).filter(r => r && r.id !== undefined); } catch (e) { return []; } };\nconst J = (s, d) => { if (s === null || s === undefined || s === '') return d; if (typeof s !== 'string') return s; try { return JSON.parse(s); } catch (e) { return d; } };\nconst r2 = x => Math.round(x * 100) / 100;\nconst num = x => (x === null || x === undefined || x === '' || Number.isNaN(Number(x))) ? null : Number(x);\nconst objekteVon = (rows, seed) => (rows.length ? rows : seed).map(o => {\n  const posten = J(o.nebenkosten_posten, []);\n  return { ...o, nebenkosten_posten: posten,\n    kaufnebenkosten: posten.length ? r2(posten.reduce((a, p) => a + Number(p.betrag || 0), 0)) : Number(o.kaufnebenkosten || 0),\n    miete_verlauf: J(o.miete_verlauf, []), darlehen: J(o.darlehen, []), einheiten_hga: J(o.einheiten_hga, []) };\n});\nconst mieteJahr = (o, y) => { let s = 0; for (let m = 1; m <= 12; m++) { const ym = `${y}-${String(m).padStart(2, '0')}`; let v = 0; for (const p of o.miete_verlauf) if (p.ab <= ym) v = Number(p.betrag); s += v; } return r2(s); };\nconst mieteAktuell = (o, ym) => { let v = 0; for (const p of o.miete_verlauf) if (p.ab <= ym) v = Number(p.betrag); return v; };\n// ---- end helpers ----\n// One BORIS query per reference-value zone. It asks for the zone's own public\n// reference point, never for an object address.\nconst cfg = $('Konfiguration').first().json;\nconst objekte = objekteVon(rowsOf('Objekte laden'), cfg.seed.objekte);\nconst seen = new Map();\nfor (const o of objekte) if (o.boris_zone && !seen.has(o.boris_zone)) seen.set(o.boris_zone, { zone: String(o.boris_zone), x: Number(o.boris_x), y: Number(o.boris_y) });\nreturn [...seen.values()].map(z => ({ json: { ...z,\n  url: `${cfg.boris_wms}?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetFeatureInfo&LAYERS=${cfg.boris_layer}&QUERY_LAYERS=${cfg.boris_layer}&CRS=EPSG:25832&BBOX=${z.x - 50},${z.y - 50},${z.x + 50},${z.y + 50}&WIDTH=101&HEIGHT=101&I=50&J=50&INFO_FORMAT=application/geo%2Bjson&FEATURE_COUNT=5` } }));\n"
+      },
+      "name": "Zonen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2800,
+        400
+      ],
+      "id": "a894582c-4209-523d-9e97-9cd9be99890d"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "name": "BORIS abfragen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3000,
+        400
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 10000,
+      "onError": "continueRegularOutput",
+      "id": "4b35e3fc-4b1b-5f2e-8d0d-3b53051e0766"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- shared helpers (prepended by gen.py) ----\nconst rowsOf = name => { try { return $(name).all().map(i => i.json).filter(r => r && r.id !== undefined); } catch (e) { return []; } };\nconst J = (s, d) => { if (s === null || s === undefined || s === '') return d; if (typeof s !== 'string') return s; try { return JSON.parse(s); } catch (e) { return d; } };\nconst r2 = x => Math.round(x * 100) / 100;\nconst num = x => (x === null || x === undefined || x === '' || Number.isNaN(Number(x))) ? null : Number(x);\nconst objekteVon = (rows, seed) => (rows.length ? rows : seed).map(o => {\n  const posten = J(o.nebenkosten_posten, []);\n  return { ...o, nebenkosten_posten: posten,\n    kaufnebenkosten: posten.length ? r2(posten.reduce((a, p) => a + Number(p.betrag || 0), 0)) : Number(o.kaufnebenkosten || 0),\n    miete_verlauf: J(o.miete_verlauf, []), darlehen: J(o.darlehen, []), einheiten_hga: J(o.einheiten_hga, []) };\n});\nconst mieteJahr = (o, y) => { let s = 0; for (let m = 1; m <= 12; m++) { const ym = `${y}-${String(m).padStart(2, '0')}`; let v = 0; for (const p of o.miete_verlauf) if (p.ab <= ym) v = Number(p.betrag); s += v; } return r2(s); };\nconst mieteAktuell = (o, ym) => { let v = 0; for (const p of o.miete_verlauf) if (p.ab <= ym) v = Number(p.betrag); return v; };\n// ---- end helpers ----\n// Decides what this run has to do and emits one item per task; the switch\n// \"Aufteilen\" runs the branches top to bottom: seed the master data, read new\n// Paperless documents with the LLM, store the yearly figures, read a new BORIS\n// reference value and its coefficients, and finally build the report.\nconst cfg = $('Konfiguration').first().json;\nconst objRows = rowsOf('Objekte laden'), steuerRows = rowsOf('Steuer laden'), jahrRows = rowsOf('Jahre laden'), marktRows = rowsOf('Markt laden');\nconst out = [], warn = [];\nconst toRow = o => ({ ...o, nebenkosten_posten: JSON.stringify(o.nebenkosten_posten || []),\n  kaufnebenkosten: r2((o.nebenkosten_posten || []).reduce((a, p) => a + p.betrag, 0)),\n  miete_verlauf: JSON.stringify(o.miete_verlauf || []), darlehen: JSON.stringify(o.darlehen || []), einheiten_hga: JSON.stringify(o.einheiten_hga || []) });\nconst haveObj = new Set(objRows.map(r => r.objekt));\nfor (const o of cfg.seed.objekte) if (!haveObj.has(o.objekt)) out.push({ json: { kind: 'seed_objekte', row: toRow(o) } });\nconst haveSt = new Set(steuerRows.map(r => Number(r.jahr)));\nfor (const s of cfg.seed.steuer) if (!haveSt.has(s.jahr)) out.push({ json: { kind: 'seed_steuer', row: s } });\nconst objekte = objekteVon(objRows, cfg.seed.objekte);\n\nconst tags = Object.fromEntries($('Tags laden').first().json.results.map(t => [t.name, t.id]));\nconst types = Object.fromEntries($('Typen laden').first().json.results.map(t => [t.id, t.name]));\nconst corr = Object.fromEntries($('Korrespondenten laden').first().json.results.map(c => [c.id, c.name]));\nconst docs = $('Dokumente laden').first().json.results || [];\nconst day = d => String(d || '').slice(0, 10);\nconst thisYear = Number(cfg.heute.slice(0, 4));\nconst plan = [], toRead = new Map();\nfor (const o of objekte) {\n  const tid = tags[o.paperless_tag];\n  if (!tid) { warn.push(`Paperless-Tag \"${o.paperless_tag}\" fehlt`); continue; }\n  const mine = docs.filter(d => (d.tags || []).includes(tid) && !cfg.eigene_korrespondenten.includes(corr[d.correspondent]));\n  const lenders = o.darlehen.map(d => d.korrespondent);\n  const azs = o.darlehen.map(d => String(d.aktenzeichen).replace(/\\D/g, ''));\n  const hga = mine.filter(d => types[d.document_type] === 'Nebenkostenabrechnung');\n  const loan = mine.filter(d => types[d.document_type] === 'Kontoauszug' && lenders.includes(corr[d.correspondent])\n    && azs.some(a => (d.title + ' ' + String(d.content || '').slice(0, 4000)).replace(/\\s/g, '').includes(a)));\n  for (let y = Number(o.kaufdatum.slice(0, 4)); y < thisYear; y++) {\n    if (cfg.jahre && !cfg.jahre.includes(y)) continue;\n    const key = `${o.objekt}:${y}`;\n    const row = jahrRows.find(r => r.schluessel === key);\n    if (row && row.manuell) continue;\n    const cand = [...hga.filter(d => day(d.created) >= `${y}-07-01` && day(d.created) <= `${y + 1}-12-31`), ...loan];\n    const fp = cand.map(d => `${d.id}@${d.modified}`).sort().join(',');\n    const q = J(row && row.quellen, {});\n    const need = !row || cfg.neu || (cfg.jahre && cfg.jahre.includes(y)) || (row.status !== 'vollständig' && q.fp !== fp);\n    if (!need) continue;\n    plan.push({ objekt: o.objekt, jahr: y, fp });\n    for (const d of cand) toRead.set(`${o.objekt}/${d.id}`, { objekt: o.objekt, doc: d });\n  }\n}\nfor (const { objekt, doc } of toRead.values()) out.push({ json: { kind: 'llm', objekt, doc: {\n  id: doc.id, title: doc.title, created: day(doc.created), modified: doc.modified, typ: types[doc.document_type],\n  korrespondent: corr[doc.correspondent] || null, content: String(doc.content || '').slice(0, 70000) } } });\nif (plan.length) out.push({ json: { kind: 'jahre', plan } });\n\nconst zonen = $('Zonen').all().map(i => i.json);\nconst boris = $('BORIS abfragen').all().map(i => i.json);\nzonen.forEach((z, i) => {\n  let b = boris[i]; if (typeof b?.data === 'string') b = J(b.data, {});\n  const f = (b?.features || []).find(x => x.layerName === 'irw_eigentumswohnungen');\n  if (!f) { warn.push(`BORIS lieferte für Zone ${z.zone} keinen Immobilienrichtwert`); return; }\n  const p = f.properties, [dd, mm, yy] = String(p.STAG).split('.');\n  const stichtag = `${yy}-${mm}-${dd}`, schluessel = `${p.WNUM}:${stichtag}`;\n  if (String(p.WNUM) !== z.zone) warn.push(`Bezugspunkt der Zone ${z.zone} liegt jetzt in Zone ${p.WNUM}`);\n  if (!marktRows.some(r => r.schluessel === schluessel)) out.push({ json: { kind: 'markt', schluessel, zone: String(p.WNUM), stichtag, irw: Number(p.IMRW), url: p.UDOK_URL, props: p } });\n});\nif (cfg.bericht || out.length) out.push({ json: { kind: 'bericht', warnungen: warn } });\nreturn out;\n"
+      },
+      "name": "Planen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3200,
+        400
+      ],
+      "id": "9e22fd10-5eed-546b-bcd3-c30e6da82c03"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d89abfbd-e0b0-5c6c-ace4-08c65b6d94b1",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "seed_objekte",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "seed_objekte"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "9fd2b852-44f8-532f-bfcc-21783d407d2a",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "seed_steuer",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "seed_steuer"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "f74dbfdb-abb6-5ef4-9b34-e116df115040",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "llm",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "llm"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "7cff4882-43ad-53dd-8293-f5707768c2c8",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "jahre",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "jahre"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "ebb19ca6-0a97-51bc-98c2-634d64207487",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "markt",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "markt"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "f55c9176-667b-51b3-8dd0-c86ebba02481",
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "bericht",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "bericht"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Aufteilen",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3400,
+        400
+      ],
+      "id": "e212e9c9-4e4b-5261-b711-ff40b0acffa0"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(i => ({ json: i.json.row }));\n"
+      },
+      "name": "Zeile Objekt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        0
+      ],
+      "id": "e4fec694-0203-5514-ae38-23f70abf2ffc"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "immo_objekte"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "objekt",
+              "condition": "eq",
+              "keyValue": "={{ $json.objekt }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Objekte speichern",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3800,
+        0
+      ],
+      "id": "62aec932-967f-59a6-891c-b0e38d1a3206"
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all().map(i => ({ json: i.json.row }));\n"
+      },
+      "name": "Zeile Steuer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        150
+      ],
+      "id": "1bce6fbd-dd00-5c4a-a572-4dde49c8f09a"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "immo_steuer"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "jahr",
+              "condition": "eq",
+              "keyValue": "={{ $json.jahr }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Steuer speichern",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3800,
+        150
+      ],
+      "id": "548375c7-44e3-5ebf-beef-1d2009230c2d"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- shared helpers (prepended by gen.py) ----\nconst rowsOf = name => { try { return $(name).all().map(i => i.json).filter(r => r && r.id !== undefined); } catch (e) { return []; } };\nconst J = (s, d) => { if (s === null || s === undefined || s === '') return d; if (typeof s !== 'string') return s; try { return JSON.parse(s); } catch (e) { return d; } };\nconst r2 = x => Math.round(x * 100) / 100;\nconst num = x => (x === null || x === undefined || x === '' || Number.isNaN(Number(x))) ? null : Number(x);\nconst objekteVon = (rows, seed) => (rows.length ? rows : seed).map(o => {\n  const posten = J(o.nebenkosten_posten, []);\n  return { ...o, nebenkosten_posten: posten,\n    kaufnebenkosten: posten.length ? r2(posten.reduce((a, p) => a + Number(p.betrag || 0), 0)) : Number(o.kaufnebenkosten || 0),\n    miete_verlauf: J(o.miete_verlauf, []), darlehen: J(o.darlehen, []), einheiten_hga: J(o.einheiten_hga, []) };\n});\nconst mieteJahr = (o, y) => { let s = 0; for (let m = 1; m <= 12; m++) { const ym = `${y}-${String(m).padStart(2, '0')}`; let v = 0; for (const p of o.miete_verlauf) if (p.ab <= ym) v = Number(p.betrag); s += v; } return r2(s); };\nconst mieteAktuell = (o, ym) => { let v = 0; for (const p of o.miete_verlauf) if (p.ab <= ym) v = Number(p.betrag); return v; };\n// ---- end helpers ----\n// One extraction request per document: Hausgeld statements (per unit: costs\n// not allocable to the tenant, reserve contribution) and loan statements\n// (interest, repayment, balance). Units and loans come from immo_objekte.\nconst cfg = $('Konfiguration').first().json;\nconst objekte = objekteVon(rowsOf('Objekte laden'), cfg.seed.objekte);\nreturn $input.all().map(it => {\n  const { objekt, doc } = it.json;\n  const o = objekte.find(x => x.objekt === objekt);\n  const ids = o.einheiten_hga.map(e => e.id);\n  const units = o.einheiten_hga.map(e => `${e.id} (erkennbar an: ${e.hinweise.join(', ')})`).join('; ');\n  const loans = o.darlehen.length ? o.darlehen.map(d => `${d.name} (Aktenzeichen enthält ${d.aktenzeichen})`).join('; ') : 'keine';\n  const system = `Du liest deutsche Immobilienunterlagen (OCR, Spalten können verrutscht sein) und antwortest nur mit JSON nach dem Schema.\n\nObjekt: Eigentumswohnung \"${o.name}\". Einheiten: ${units}. Darlehen: ${loans}.\n\n1. art: \"hausgeldabrechnung\" (Jahres- bzw. Einzelabrechnung des WEG-Verwalters), \"darlehenskontoauszug\" (Jahresauszug eines Darlehens), \"wirtschaftsplan\" (nur Planwerte), sonst \"sonstiges\".\n2. abrechnungsjahr: das Kalenderjahr, über das abgerechnet wird; null wenn nicht erkennbar.\n3. einheiten: nur bei Hausgeldabrechnungen, je Einheit aus der Liste, die das Dokument abrechnet. Die Kosten der Einheit teilen sich in umlagefähig (auf den Mieter umlegbar: Heizung, Wasser, Müll, Hausmeister ...) und nicht umlagefähig (Verwaltervergütung, Instandhaltung, Bankgebühren ...). kostenanteil_gesamt = Kostenanteil der Einheit insgesamt (\"Ihr Kostenanteil\", \"Gesamtsumme\", \"Summe Kosten\"); umlagefaehig = davon umlagefähig (\"Summe: umlagefähig (Mieter)\", \"Zwischensumme umlagefähige Beträge\"); nicht_umlagefaehig = davon nicht umlagefähig (\"Summe: nicht umlagefähig (Mieter)\", \"Zwischensumme nicht umlagefähige Beträge\"), ohne Rücklagenzuführung. Nie den Gesamtanteil als nicht_umlagefaehig eintragen; wenn das Dokument die Aufteilung nicht nennt, nicht_umlagefaehig = 0 und im hinweis erwähnen. ruecklage = Anteil dieser Einheit an der Zuführung zur Erhaltungsrücklage des Jahres (z. B. \"Zwischensumme Zuführungen\", \"Soll-Zuführung\"); 0 wenn ausdrücklich keine. Immer der Anteil der Einheit, nie die Summe der Gemeinschaft, keine Planwerte. fundstelle = Zeilenbezeichnung, gekürzt.\n4. darlehen: nur bei Darlehenskontoauszügen, sonst null. jahr = Jahr des Auszugszeitraums; zinsen = Summe der Sollzinsen; tilgung = Summe aller Tilgungen einschließlich Sondertilgungen; sondertilgung = Summe der außerplanmäßigen Kapitalrückzahlungen (0 wenn keine); kapitalstand_ende = Kapitalstand am Ende des Zeitraums; auszahlung = im Zeitraum ausgezahlter Betrag (0 wenn keine).\n5. Beträge als Zahl mit Punkt als Dezimaltrennzeichen. Nichts erfinden.\n6. konfidenz 0 bis 1; hinweis: ein kurzer Satz.`;\n  const nul = t => ({ anyOf: [{ type: t }, { type: 'null' }] });\n  const loan = { type: 'object', additionalProperties: false, properties: {\n    aktenzeichen: { type: 'string' }, jahr: { type: 'integer' }, zinsen: { type: 'number' }, tilgung: { type: 'number' },\n    sondertilgung: { type: 'number' }, kapitalstand_ende: { type: 'number' }, auszahlung: { type: 'number' }, fundstelle: { type: 'string' } } };\n  loan.required = Object.keys(loan.properties);\n  const schema = { type: 'object', additionalProperties: false, properties: {\n    art: { type: 'string', enum: ['hausgeldabrechnung', 'darlehenskontoauszug', 'wirtschaftsplan', 'sonstiges'] },\n    abrechnungsjahr: nul('integer'),\n    einheiten: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['einheit', 'kostenanteil_gesamt', 'umlagefaehig', 'nicht_umlagefaehig', 'ruecklage', 'fundstelle'],\n      properties: { einheit: { type: 'string', enum: ids }, kostenanteil_gesamt: { type: 'number' }, umlagefaehig: { type: 'number' }, nicht_umlagefaehig: { type: 'number' }, ruecklage: { type: 'number' }, fundstelle: { type: 'string' } } } },\n    darlehen: { anyOf: [loan, { type: 'null' }] },\n    konfidenz: { type: 'number' }, hinweis: { type: 'string' } } };\n  schema.required = Object.keys(schema.properties);\n  const user = `DOKUMENT ${doc.id}: ${doc.title} (Korrespondent: ${doc.korrespondent}, erstellt ${doc.created}, Typ ${doc.typ})\\n\\nTEXT (OCR):\\n\"\"\"\\n${doc.content}\\n\"\"\"`;\n  return { json: { meta: { objekt, doc: { id: doc.id, title: doc.title, created: doc.created } }, request: {\n    model: 'anthropic/claude-haiku-5.5', provider: { zdr: true, data_collection: 'deny', require_parameters: true },\n    max_tokens: 4000, reasoning: { effort: 'low', exclude: true },\n    response_format: { type: 'json_schema', json_schema: { name: 'immo_beleg', strict: true, schema } },\n    messages: [{ role: 'system', content: system }, { role: 'user', content: user }] } } };\n});\n"
+      },
+      "name": "Prompt bauen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        300
+      ],
+      "id": "076940ef-0105-5842-af74-030953a50405"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openRouterApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "name": "LLM (Belege)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3800,
+        300
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "id": "OpenRouterN8n001",
+          "name": "OpenRouter (n8n)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "id": "177a68ea-d8b8-59a9-80ba-8f0642be4970"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- shared helpers (prepended by gen.py) ----\nconst rowsOf = name => { try { return $(name).all().map(i => i.json).filter(r => r && r.id !== undefined); } catch (e) { return []; } };\nconst J = (s, d) => { if (s === null || s === undefined || s === '') return d; if (typeof s !== 'string') return s; try { return JSON.parse(s); } catch (e) { return d; } };\nconst r2 = x => Math.round(x * 100) / 100;\nconst num = x => (x === null || x === undefined || x === '' || Number.isNaN(Number(x))) ? null : Number(x);\nconst objekteVon = (rows, seed) => (rows.length ? rows : seed).map(o => {\n  const posten = J(o.nebenkosten_posten, []);\n  return { ...o, nebenkosten_posten: posten,\n    kaufnebenkosten: posten.length ? r2(posten.reduce((a, p) => a + Number(p.betrag || 0), 0)) : Number(o.kaufnebenkosten || 0),\n    miete_verlauf: J(o.miete_verlauf, []), darlehen: J(o.darlehen, []), einheiten_hga: J(o.einheiten_hga, []) };\n});\nconst mieteJahr = (o, y) => { let s = 0; for (let m = 1; m <= 12; m++) { const ym = `${y}-${String(m).padStart(2, '0')}`; let v = 0; for (const p of o.miete_verlauf) if (p.ab <= ym) v = Number(p.betrag); s += v; } return r2(s); };\nconst mieteAktuell = (o, ym) => { let v = 0; for (const p of o.miete_verlauf) if (p.ab <= ym) v = Number(p.betrag); return v; };\n// ---- end helpers ----\n// Turns the LLM answers into one row per object and year for immo_jahre.\n// Rows entered by hand (manuell = true) are never touched. A year without its\n// loan statement is derived from the neighbouring years when the loan is a\n// plain annuity (balance difference = repayment, rate - repayment = interest).\nconst cfg = $('Konfiguration').first().json;\nconst objekte = objekteVon(rowsOf('Objekte laden'), cfg.seed.objekte);\nconst plan = $('Planen').all().map(i => i.json).find(j => j.kind === 'jahre').plan;\nconst jahrRows = rowsOf('Jahre laden');\nlet ex = [];\ntry {\n  const reqs = $('Prompt bauen').all().map(i => i.json.meta);\n  ex = $('LLM (Belege)').all().map((r, i) => {\n    const raw = r.json.choices?.[0]?.message?.content;\n    let ai = null; try { ai = typeof raw === 'string' ? JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '')) : raw; } catch (e) {}\n    return { ...reqs[i], ai };\n  });\n} catch (e) { ex = []; }\nconst out = [];\nfor (const o of objekte) {\n  const mine = ex.filter(e => e.objekt === o.objekt && e.ai);\n  const hga = {}, loanBy = {};\n  for (const e of mine) {\n    if (e.ai.art === 'hausgeldabrechnung' && e.ai.abrechnungsjahr) for (const u of e.ai.einheiten || []) {\n      const cur = hga[e.ai.abrechnungsjahr]?.[u.einheit];\n      const cand = { ...u, doc: e.doc.id, konf: e.ai.konfidenz, created: e.doc.created };\n      // The split must add up: total = allocable + non-allocable. A total\n      // mistaken for the non-allocable part is repaired, anything else flagged.\n      const g = Number(u.kostenanteil_gesamt || 0), ul = Number(u.umlagefaehig || 0);\n      // (Statements may list the total before income or including the reserve,\n      // so a gap of a few percent is normal.)\n      const tol = Math.max(1, 0.12 * g), sum = ul + u.nicht_umlagefaehig;\n      if (g > 0 && ul > 0 && Math.abs(u.nicht_umlagefaehig - g) < 1) { cand.nicht_umlagefaehig = r2(g - ul); cand.korrigiert = true; }\n      else if (g > 0 && sum === 0) cand.ohneAufteilung = true;\n      else if (g > 0 && Math.abs(sum - g) > tol && Math.abs(sum + Number(u.ruecklage || 0) - g) > tol) { cand.konf = Math.min(cand.konf, 0.3); cand.unstimmig = true; }\n      if (!cur || cand.konf > cur.konf || (cand.konf === cur.konf && cand.created > cur.created)) (hga[e.ai.abrechnungsjahr] ||= {})[u.einheit] = cand;\n    }\n    const d = e.ai.darlehen;\n    if (e.ai.art === 'darlehenskontoauszug' && d && d.jahr) {\n      const az = String(d.aktenzeichen).replace(/\\D/g, '');\n      const loan = o.darlehen.find(x => az.includes(String(x.aktenzeichen).replace(/\\D/g, ''))) || (o.darlehen.length === 1 ? o.darlehen[0] : null);\n      if (!loan) continue;\n      const k = loan.aktenzeichen, cur = loanBy[k]?.[d.jahr];\n      if (!cur || e.ai.konfidenz > cur.konf) (loanBy[k] ||= {})[d.jahr] = { ...d, doc: e.doc.id, konf: e.ai.konfidenz };\n    }\n  }\n  // A statement that gives only the unit's total: estimate the non-allocable\n  // part with the share this unit had in a year that shows the split.\n  for (const [yy, units] of Object.entries(hga)) for (const [id, x] of Object.entries(units)) {\n    if (!x.ohneAufteilung) continue;\n    const ref = Object.entries(hga).map(([ry, us]) => [Number(ry), us[id]])\n      .filter(([, r]) => r && !r.ohneAufteilung && r.kostenanteil_gesamt > 0 && r.nicht_umlagefaehig > 0)\n      .sort((a, b) => Math.abs(a[0] - yy) - Math.abs(b[0] - yy))[0];\n    if (ref) { x.nicht_umlagefaehig = r2(x.kostenanteil_gesamt * ref[1].nicht_umlagefaehig / ref[1].kostenanteil_gesamt); x.geschaetztAus = ref[0]; }\n  }\n  const stored = y => { const r = jahrRows.find(x => x.schluessel === `${o.objekt}:${y}`); if (!r) return null; const q = J(r.quellen, {});\n    return (q.darlehen_quelle === 'auszug' || r.manuell) && num(r.restschuld) !== null ? { zinsen: num(r.zinsen), tilgung: num(r.tilgung), sondertilgung: num(r.sondertilgung), kapitalstand_ende: num(r.restschuld) } : null; };\n  for (const p of plan.filter(x => x.objekt === o.objekt)) {\n    const y = p.jahr, fehlt = [], hinweise = [];\n    const units = o.einheiten_hga.map(u => u.id), h = units.map(u => hga[y]?.[u]);\n    const miss = units.filter((u, i) => !h[i]);\n    if (miss.length) fehlt.push(`Hausgeldabrechnung ${y} ${miss.join(', ')}`);\n    h.forEach((x, i) => { if (x?.korrigiert) hinweise.push(`Hausgeld ${y} ${units[i]}: nicht umlagefähig aus Kostenanteil − umlagefähig berechnet (Dok. ${x.doc})`);\n      if (x?.geschaetztAus) hinweise.push(`Hausgeld ${y} ${units[i]}: Beleg ${x.doc} nennt nur den Kostenanteil; nicht umlagefähig mit dem Anteil aus ${x.geschaetztAus} geschätzt`);\n      if (x?.ohneAufteilung && !x.geschaetztAus) hinweise.push(`Hausgeld ${y} ${units[i]}: Beleg ${x.doc} nennt keine Aufteilung umlagefähig / nicht umlagefähig`);\n      if (x?.unstimmig) hinweise.push(`Hausgeld ${y} ${units[i]}: Kostenaufteilung im Beleg ${x.doc} geht nicht auf, bitte prüfen`); });\n    const hausgeld_nu = miss.length ? null : r2(h.reduce((a, x) => a + x.nicht_umlagefaehig, 0));\n    const ruecklage = miss.length ? null : r2(h.reduce((a, x) => a + x.ruecklage, 0));\n    let zinsen = 0, tilgung = 0, sonder = 0, rest = 0, dq = o.darlehen.length ? 'auszug' : 'keins';\n    const ddocs = [];\n    for (const l of o.darlehen) {\n      const start = Number(String(l.auszahlung).slice(0, 4));\n      if (y < start) continue;\n      const get = yy => loanBy[l.aktenzeichen]?.[yy] || (o.darlehen.length === 1 ? stored(yy) : null);\n      let e = loanBy[l.aktenzeichen]?.[y];\n      if (e) { ddocs.push(e.doc); }\n      else {\n        const prev = get(y - 1), next = get(y + 1);\n        const months = y === start ? 12 - Number(String(l.auszahlung).slice(5, 7)) + 1 : 12;\n        const restPrev = y === start ? Number(l.betrag) : prev?.kapitalstand_ende;\n        if (next && restPrev !== undefined && restPrev !== null) {\n          const restEnd = r2(next.kapitalstand_ende + next.tilgung);\n          const t = r2(restPrev - restEnd), regular = Number(l.rate) * months;\n          // Plain annuity: what the rates did not repay was interest. If more\n          // was repaid than the rates cover, estimate the interest from the rate.\n          const z = t <= regular ? r2(regular - t) : r2((restPrev + restEnd) / 2 * Number(l.zins || 0) * months / 12);\n          const s = t <= regular ? 0 : r2(Math.max(0, t - (regular - z)));\n          e = { zinsen: z, tilgung: t, sondertilgung: s, kapitalstand_ende: restEnd };\n          dq = 'abgeleitet';\n          hinweise.push(`${l.name} ${y}: aus den Auszügen ${y - 1}/${y + 1} abgeleitet (Zinsen = Rate − Tilgung)`);\n        } else { fehlt.push(`Darlehenskontoauszug ${y} (${l.name})`); continue; }\n      }\n      zinsen += e.zinsen; tilgung += e.tilgung; sonder += e.sondertilgung || 0; rest += e.kapitalstand_ende;\n    }\n    out.push({ json: {\n      schluessel: `${o.objekt}:${y}`, objekt: o.objekt, jahr: y, kaltmiete: mieteJahr(o, y),\n      hausgeld_nu, ruecklage, zinsen: r2(zinsen), tilgung: r2(tilgung), sondertilgung: r2(sonder), restschuld: r2(rest),\n      status: fehlt.length ? 'unvollständig' : 'vollständig', manuell: false,\n      quellen: JSON.stringify({ fp: p.fp, hga: Object.fromEntries(units.map((u, i) => [u, h[i] ? { dok: h[i].doc, gesamt: h[i].kostenanteil_gesamt, umlagefaehig: h[i].umlagefaehig, nicht_umlagefaehig: h[i].nicht_umlagefaehig, ruecklage: h[i].ruecklage, fundstelle: h[i].fundstelle } : null])),\n        darlehen: ddocs, darlehen_quelle: dq, fehlt, hinweise }),\n      aktualisiert: cfg.heute } });\n  }\n}\nreturn out;\n"
+      },
+      "name": "Jahreswerte",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3600,
+        450
+      ],
+      "id": "06f3bc87-c329-58a1-9500-4904dd578107"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "immo_jahre"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "schluessel",
+              "condition": "eq",
+              "keyValue": "={{ $json.schluessel }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Jahre speichern",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3800,
+        450
+      ],
+      "id": "62f37982-5b9a-5d57-b782-b8c5b54988c2"
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "options": {
+          "timeout": 120000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "name": "Fachinfo laden",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3600,
+        600
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 10000,
+      "id": "ad769b3d-d4a4-512b-856b-c698df3606bc"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "data",
+        "options": {}
+      },
+      "name": "Fachinfo lesen",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        3800,
+        600
+      ],
+      "id": "7015a510-ea09-5642-a1e3-c096a6ee22cf"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reads the coefficients and the price index from the expert committee's\n// \"Örtliche Fachinformationen\" PDF (new reference date only).\nreturn $input.all().map((it, i) => {\n  const m = $('Aufteilen').all().map(x => x.json).filter(x => x.kind === 'markt')[i];\n  const text = String(it.json.text || '').slice(0, 60000);\n  const tab = { type: 'array', items: { type: 'object', additionalProperties: false, required: ['von', 'bis', 'faktor'],\n    properties: { von: { type: 'number' }, bis: { type: 'number' }, faktor: { type: 'number' } } } };\n  const schema = { type: 'object', additionalProperties: false, properties: {\n    stichtag: { type: 'string' }, teilmarkt: { type: 'string' },\n    baujahr: tab, geschosse: tab, einheiten: tab, wohnflaeche: tab, geschosslage: tab,\n    mietsituation: { type: 'object', additionalProperties: false, required: ['vermietet', 'unvermietet'], properties: { vermietet: { type: 'number' }, unvermietet: { type: 'number' } } },\n    ausstattung: { type: 'object', additionalProperties: false, required: ['einfach', 'mittel', 'gehoben'], properties: { einfach: { type: 'number' }, mittel: { type: 'number' }, gehoben: { type: 'number' } } },\n    preisindex: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['periode', 'reihe', 'wert'],\n      properties: { periode: { type: 'string' }, reihe: { type: 'string' }, wert: { type: 'number' } } } },\n    hinweis: { type: 'string' } } };\n  schema.required = Object.keys(schema.properties);\n  const system = `Du überträgst die Umrechnungskoeffizienten und den Preisindex aus den \"Örtlichen Fachinformationen\" eines Gutachterausschusses (Teilmarkt Wohnungseigentum) in JSON nach dem Schema. Nur Werte, die im Text stehen.\n- Tabellen als Bereiche {von, bis, faktor}: Baujahr in Jahren (\"2011 – 2022\" → 2011/2022), Geschosse im Objekt (\"ab 9\" → 9/99), Einheiten in der Wohnanlage (\"ab 66\" → 66/9999), Wohnfläche in m², Geschosslage als Geschossnummer (EG = 0, \"1. – 2. OG\" → 1/2, \"ab 6. OG\" → 6/99).\n- ausstattung.gehoben = Faktor für \"gehoben bis stark gehoben\".\n- preisindex: jede Zeile je Reihe; periode als \"JJJJ-H1\"/\"JJJJ-H2\" (Halbjahr) oder \"JJJJ\" (Jahr); reihe = Spaltenüberschrift der Indexreihe.\n- stichtag als JJJJ-MM-TT.`;\n  return { json: { meta: m, request: {\n    model: 'anthropic/claude-haiku-5.5', provider: { zdr: true, data_collection: 'deny', require_parameters: true },\n    max_tokens: 6000, reasoning: { effort: 'low', exclude: true },\n    response_format: { type: 'json_schema', json_schema: { name: 'irw_koeffizienten', strict: true, schema } },\n    messages: [{ role: 'system', content: system }, { role: 'user', content: text }] } } };\n});\n"
+      },
+      "name": "Koeffizienten-Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4000,
+        600
+      ],
+      "id": "11575977-93a4-540d-8ac9-9332c05c4780"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openRouterApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "name": "LLM (Fachinfo)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4200,
+        600
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "id": "OpenRouterN8n001",
+          "name": "OpenRouter (n8n)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "id": "551ba5df-9bb6-5a4c-9fb5-7c9b7f41c358"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- shared helpers (prepended by gen.py) ----\nconst rowsOf = name => { try { return $(name).all().map(i => i.json).filter(r => r && r.id !== undefined); } catch (e) { return []; } };\nconst J = (s, d) => { if (s === null || s === undefined || s === '') return d; if (typeof s !== 'string') return s; try { return JSON.parse(s); } catch (e) { return d; } };\nconst r2 = x => Math.round(x * 100) / 100;\nconst num = x => (x === null || x === undefined || x === '' || Number.isNaN(Number(x))) ? null : Number(x);\nconst objekteVon = (rows, seed) => (rows.length ? rows : seed).map(o => {\n  const posten = J(o.nebenkosten_posten, []);\n  return { ...o, nebenkosten_posten: posten,\n    kaufnebenkosten: posten.length ? r2(posten.reduce((a, p) => a + Number(p.betrag || 0), 0)) : Number(o.kaufnebenkosten || 0),\n    miete_verlauf: J(o.miete_verlauf, []), darlehen: J(o.darlehen, []), einheiten_hga: J(o.einheiten_hga, []) };\n});\nconst mieteJahr = (o, y) => { let s = 0; for (let m = 1; m <= 12; m++) { const ym = `${y}-${String(m).padStart(2, '0')}`; let v = 0; for (const p of o.miete_verlauf) if (p.ab <= ym) v = Number(p.betrag); s += v; } return r2(s); };\nconst mieteAktuell = (o, ym) => { let v = 0; for (const p of o.miete_verlauf) if (p.ab <= ym) v = Number(p.betrag); return v; };\n// ---- end helpers ----\n// Checks the coefficients read by the LLM and stores the new reference value.\n// Implausible tables fall back to the last stored set, with a warning.\nconst prompts = $('Koeffizienten-Prompt').all().map(i => i.json.meta);\nconst marktRows = rowsOf('Markt laden').map(r => ({ ...r, d: J(r.daten, {}) })).sort((a, b) => a.stichtag.localeCompare(b.stichtag));\nreturn $input.all().map((it, i) => {\n  const m = prompts[i], p = m.props, warn = [];\n  const raw = it.json.choices?.[0]?.message?.content;\n  let k = null; try { k = typeof raw === 'string' ? JSON.parse(raw.replace(/^```(?:json)?\\s*|\\s*```$/g, '')) : raw; } catch (e) {}\n  const okTab = t => Array.isArray(t) && t.length >= 2 && t.every(b => b.faktor > 0.5 && b.faktor < 2 && b.von <= b.bis);\n  const valid = k && ['baujahr', 'wohnflaeche', 'geschosslage'].every(x => okTab(k[x]))\n    && k.mietsituation?.vermietet > 0.5 && k.ausstattung?.mittel > 0.5;\n  let koeff, index;\n  if (valid) {\n    koeff = { tabellen: { baujahr: k.baujahr, geschosse: k.geschosse, einheiten: k.einheiten, wohnflaeche: k.wohnflaeche, geschosslage: k.geschosslage },\n      mietsituation: k.mietsituation, ausstattung: k.ausstattung };\n    index = k.preisindex;\n  } else {\n    const prev = [...marktRows].reverse().find(r => r.zone === m.zone);\n    koeff = prev?.d.koeff || null; index = prev?.d.index || [];\n    warn.push(`Koeffizienten zum ${m.stichtag} nicht lesbar; ${prev ? 'die vom ' + prev.stichtag + ' werden weiter verwendet' : 'keine älteren vorhanden'}`);\n  }\n  return { json: {\n    schluessel: m.schluessel, zone: m.zone, stichtag: m.stichtag, irw: m.irw,\n    daten: JSON.stringify({ name: p.NAME_IRW, gutachterausschuss: p.GABE, url: m.url,\n      norm: { bj: p.BJ, whnfl: p.WHNFL, gesla: p.GESLA, miets: p.MIETS, whna: p.WHNA, anzg: p.ANZG },\n      koeff, index, gelesen: valid ? 'automatisch aus der Fachinformation' : 'übernommen', warnungen: warn }),\n    aktualisiert: new Date().toISOString().slice(0, 10) } };\n});\n"
+      },
+      "name": "Marktdaten",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4400,
+        600
+      ],
+      "id": "5daa4c4f-e6ab-5259-977f-dc50b6a9b093"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "immo_markt"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "schluessel",
+              "condition": "eq",
+              "keyValue": "={{ $json.schluessel }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Markt speichern",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        4600,
+        600
+      ],
+      "id": "09d56de5-4c92-5041-94f2-eba2d7eb199f"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "immo_objekte"
+        },
+        "returnAll": true
+      },
+      "name": "Objekte neu laden",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3600,
+        800
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "id": "a783d3d2-ca8e-5d0c-a7b9-756e01bfd9b8"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "immo_steuer"
+        },
+        "returnAll": true
+      },
+      "name": "Steuer neu laden",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        3800,
+        800
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "id": "959c9d56-aaea-5982-ac30-66584626845d"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "immo_jahre"
+        },
+        "returnAll": true
+      },
+      "name": "Jahre neu laden",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        4000,
+        800
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "id": "850ee688-e157-5d3b-90f6-065fa380d06e"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "immo_markt"
+        },
+        "returnAll": true
+      },
+      "name": "Markt neu laden",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        4200,
+        800
+      ],
+      "executeOnce": true,
+      "alwaysOutputData": true,
+      "id": "1180870b-d5ef-52cf-97c5-07b7f7d995c4"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- shared helpers (prepended by gen.py) ----\nconst rowsOf = name => { try { return $(name).all().map(i => i.json).filter(r => r && r.id !== undefined); } catch (e) { return []; } };\nconst J = (s, d) => { if (s === null || s === undefined || s === '') return d; if (typeof s !== 'string') return s; try { return JSON.parse(s); } catch (e) { return d; } };\nconst r2 = x => Math.round(x * 100) / 100;\nconst num = x => (x === null || x === undefined || x === '' || Number.isNaN(Number(x))) ? null : Number(x);\nconst objekteVon = (rows, seed) => (rows.length ? rows : seed).map(o => {\n  const posten = J(o.nebenkosten_posten, []);\n  return { ...o, nebenkosten_posten: posten,\n    kaufnebenkosten: posten.length ? r2(posten.reduce((a, p) => a + Number(p.betrag || 0), 0)) : Number(o.kaufnebenkosten || 0),\n    miete_verlauf: J(o.miete_verlauf, []), darlehen: J(o.darlehen, []), einheiten_hga: J(o.einheiten_hga, []) };\n});\nconst mieteJahr = (o, y) => { let s = 0; for (let m = 1; m <= 12; m++) { const ym = `${y}-${String(m).padStart(2, '0')}`; let v = 0; for (const p of o.miete_verlauf) if (p.ab <= ym) v = Number(p.betrag); s += v; } return r2(s); };\nconst mieteAktuell = (o, ym) => { let v = 0; for (const p of o.miete_verlauf) if (p.ab <= ym) v = Number(p.betrag); return v; };\n// ---- end helpers ----\n// Computes value, cash flow, tax effect and returns per object from the four\n// data tables and renders the report as HTML for Gotenberg (A4, static: the\n// charts carry direct labels and every chart has its numbers in a table).\nconst cfg = $('Konfiguration').first().json;\nconst objekte = objekteVon(rowsOf('Objekte neu laden'), cfg.seed.objekte);\nconst steuer = rowsOf('Steuer neu laden').map(s => ({ ...s, jahr: Number(s.jahr), zve: num(s.zve) })).sort((a, b) => a.jahr - b.jahr);\nconst jahre = rowsOf('Jahre neu laden');\nconst markt = rowsOf('Markt neu laden').map(r => ({ ...r, d: J(r.daten, {}) })).sort((a, b) => a.stichtag.localeCompare(b.stichtag));\nconst planWarn = ($('Planen').all().map(i => i.json).find(j => j.kind === 'bericht') || {}).warnungen || [];\nconst heute = cfg.heute, Y0 = Number(heute.slice(0, 4)) - 1;\nconst warnAll = [...planWarn];\n\n// ---------- formatting ----------\nconst grp = s => s.replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.');\nconst fE = (x, d = 0) => { if (x === null || x === undefined || Number.isNaN(x)) return '–'; const n = Math.abs(x).toFixed(d).split('.'); return (x < 0 ? '−' : '') + grp(n[0]) + (d ? ',' + n[1] : '') + ' €'; };\nconst fN = (x, d = 0) => { if (x === null || x === undefined || Number.isNaN(x)) return '–'; const n = Math.abs(x).toFixed(d).split('.'); return (x < 0 ? '−' : '') + grp(n[0]) + (d ? ',' + n[1] : ''); };\nconst fP = (x, d = 1) => (x === null || x === undefined || !Number.isFinite(x)) ? '–' : (x < 0 ? '−' : '') + Math.abs(x * 100).toFixed(d).replace('.', ',') + ' %';\nconst fK = x => Math.abs(x) >= 1e6 ? fN(x / 1e6, 2) + ' Mio. €' : Math.abs(x) >= 1e4 ? fN(x / 1e3, 0) + ' T€' : fE(x);\nconst esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst deDate = s => { const [y, m, d] = String(s).split('-'); return `${d}.${m}.${y}`; };\n\n// ---------- tax (§ 32a EStG, tariff 2026, applied to every year) ----------\nconst est = x => { x = Math.floor(x); if (x <= 12348) return 0; if (x <= 17799) { const y = (x - 12348) / 1e4; return (914.51 * y + 1400) * y; }\n  if (x <= 69878) { const z = (x - 17799) / 1e4; return (173.10 * z + 2397) * z + 1034.87; } if (x <= 277825) return 0.42 * x - 11135.63; return 0.45 * x - 19470.38; };\nconst grenz = s => {\n  if (!s) return 0;\n  if (num(s.grenzsteuersatz)) return Number(s.grenzsteuersatz);\n  const split = s.splitting !== false, x = split ? s.zve / 2 : s.zve;\n  const m = (est(x + 50) - est(x - 50)) / 100, tot = split ? 2 * est(x) : est(x), frei = split ? 40700 : 20350;\n  const soli = tot <= frei ? 0 : (0.055 * tot <= 0.119 * (tot - frei) ? 0.055 : 0.119);\n  return m * (1 + Number(s.kirchensteuer || 0) + soli);\n};\nconst steuerFuer = y => [...steuer].reverse().find(s => s.jahr <= y) || steuer[0] || null;\n\n// ---------- valuation ----------\nconst bucket = (tab, v) => { if (!tab || !tab.length || v === null) return 1; const t = tab.find(b => v >= b.von && v <= b.bis); if (t) return t.faktor;\n  const s = [...tab].sort((a, b) => a.von - b.von); return v < s[0].von ? s[0].faktor : s[s.length - 1].faktor; };\nconst first = s => { const n = parseFloat(String(s ?? '').split('-')[0]); return Number.isFinite(n) ? n : null; };\nconst mietNorm = c => [2, 5, 6, 7].includes(Number(c)) ? 'vermietet' : 'unvermietet';\nconst indexReihe = m => { const rows = (m?.d.index || []).filter(r => String(r.reihe).toLowerCase().includes(String(cfg.index_reihe).toLowerCase()));\n  return rows.length ? rows : (m?.d.index || []).filter((r, i, a) => r.reihe === a[0].reihe); };\nconst periodOf = iso => `${iso.slice(0, 4)}-H${Number(iso.slice(5, 7)) <= 6 ? 1 : 2}`;\nconst idxAt = (reihe, iso) => { if (!reihe.length) return 1; const p = periodOf(iso); const s = [...reihe].sort((a, b) => a.periode.localeCompare(b.periode));\n  const hit = s.find(r => r.periode === p) || s.find(r => r.periode === iso.slice(0, 4)); if (hit) return hit.wert; return p < s[0].periode ? s[0].wert : s[s.length - 1].wert; };\nfunction bewerte(o) {\n  const m = [...markt].reverse().find(x => x.zone === String(o.boris_zone));\n  if (!m || !m.d.koeff) return null;\n  const k = m.d.koeff, n = m.d.norm, T = k.tabellen || {};\n  const zeilen = [\n    { label: 'Baujahr', norm: first(n.bj), objekt: num(o.baujahr), key: 'baujahr' },\n    { label: 'Geschosse im Objekt', norm: first(n.anzg), objekt: num(o.geschosse), key: 'geschosse' },\n    { label: 'Einheiten in der Anlage', norm: first(n.whna), objekt: num(o.einheiten_anlage), key: 'einheiten' },\n    { label: 'Wohnfläche (m²)', norm: first(n.whnfl), objekt: num(o.wohnflaeche), key: 'wohnflaeche' },\n    { label: 'Geschosslage (OG)', norm: first(n.gesla) ?? 0, objekt: num(o.geschosslage), key: 'geschosslage' },\n  ].map(z => ({ ...z, fn: bucket(T[z.key], z.norm), fo: bucket(T[z.key], z.objekt) }));\n  const ms = o.vermietet ? 'vermietet' : 'unvermietet';\n  zeilen.push({ label: 'Mietsituation', norm: mietNorm(n.miets), objekt: ms, fn: k.mietsituation[mietNorm(n.miets)] || 1, fo: k.mietsituation[ms] || 1 });\n  zeilen.push({ label: 'Ausstattung', norm: 'mittel', objekt: o.ausstattung, fn: k.ausstattung.mittel || 1, fo: k.ausstattung[o.ausstattung === 'gehoben' ? 'gehoben' : o.ausstattung] || 1 });\n  const pn = zeilen.reduce((a, z) => a * z.fn, 1), po = zeilen.reduce((a, z) => a * z.fo, 1);\n  const qm = m.irw * po / pn;\n  const poFrei = po / (k.mietsituation[ms] || 1) * (k.mietsituation.unvermietet || 1);\n  const reihe = indexReihe(m), idxNow = idxAt(reihe, `${Number(m.stichtag.slice(0, 4)) - 1}-12-31`);\n  const stellplatz = Number(o.stellplatz_wert || 0) * idxNow / idxAt(reihe, o.kaufdatum);\n  const wohnung = qm * Number(o.wohnflaeche);\n  return { m, zeilen, pn, po, qm, wohnung, stellplatz, gesamt: wohnung + stellplatz,\n    gesamtFrei: m.irw * poFrei / pn * Number(o.wohnflaeche) + stellplatz, reihe, idxNow,\n    wertAm: iso => (wohnung + stellplatz) * idxAt(reihe, iso) / idxNow };\n}\n\n// ---------- per object ----------\nconst irr = flows => { const npv = r => flows.reduce((a, f) => a + f.v / Math.pow(1 + r, f.t), 0);\n  let lo = -0.9, hi = 1; if (npv(lo) * npv(hi) > 0) return null; for (let i = 0; i < 100; i++) { const mid = (lo + hi) / 2; if (npv(lo) * npv(mid) <= 0) hi = mid; else lo = mid; } return (lo + hi) / 2; };\nconst yearFrac = (a, b) => (new Date(b) - new Date(a)) / (365.25 * 864e5);\nconst ergebnisse = objekte.map(o => {\n  const warn = []; if (o.hinweise) warn.push(...String(o.hinweise).split(/;\\s*/).filter(Boolean).map(s => 'Annahme: ' + s));\n  const w = bewerte(o); if (!w) warn.push('Kein Immobilienrichtwert mit Koeffizienten gespeichert: keine Wertermittlung');\n  const kauf = Number(o.kaufpreis), nk = Number(o.kaufnebenkosten), invest = kauf + nk;\n  const darlehen = o.darlehen.reduce((a, d) => a + Number(d.betrag || 0), 0), ek = invest - darlehen;\n  const k0 = Number(o.kaufdatum.slice(0, 4)), km = Number(o.kaufdatum.slice(5, 7));\n  const rows = [];\n  for (let y = k0; y <= Y0; y++) {\n    const r = jahre.find(x => x.schluessel === `${o.objekt}:${y}`) || null;\n    const q = J(r?.quellen, {});\n    const months = y === k0 ? 12 - km + 1 : 12;\n    rows.push({ y, months, r, q, miete: num(r?.kaltmiete) ?? mieteJahr(o, y), hausgeld: num(r?.hausgeld_nu), ruecklage: num(r?.ruecklage),\n      zinsen: num(r?.zinsen) ?? 0, tilgung: num(r?.tilgung) ?? 0, sonder: num(r?.sondertilgung) ?? 0, rest: num(r?.restschuld), status: r?.status || 'fehlt', manuell: !!r?.manuell });\n  }\n  // fill gaps: missing Hausgeld from the nearest known year (pro rata), flagged\n  for (const x of rows) {\n    if (x.hausgeld === null || x.ruecklage === null) {\n      const near = rows.filter(z => z.hausgeld !== null && z.ruecklage !== null).sort((a, b) => Math.abs(a.y - x.y) - Math.abs(b.y - x.y))[0];\n      if (near) { x.hausgeld = r2(near.hausgeld / near.months * x.months); x.ruecklage = r2(near.ruecklage / near.months * x.months); x.geschaetzt = true;\n        warn.push(`Hausgeld ${x.y} geschätzt aus ${near.y} (Abrechnung fehlt)`); }\n      else { x.hausgeld = 0; x.ruecklage = 0; x.geschaetzt = true; warn.push(`Hausgeld ${x.y} fehlt`); }\n    }\n    if (x.rest === null) { x.rest = darlehen ? null : 0; if (darlehen) warn.push(`Restschuld ${x.y} fehlt`); }\n    for (const f of x.q.fehlt || []) if (!x.geschaetzt || !/^Hausgeld/.test(f)) warn.push(`Fehlt: ${f}`);\n    for (const h of x.q.hinweise || []) warn.push(h);\n  }\n  let restPrev = darlehen;\n  for (const x of rows) {\n    if (x.rest === null) x.rest = r2(restPrev - x.tilgung);\n    restPrev = x.rest;\n    x.afa = r2(invest * Number(o.gebaeudeanteil) * Number(o.afa_satz) * x.months / 12);\n    x.vv = r2(x.miete - x.hausgeld - x.zinsen - x.afa);\n    x.satz = grenz(steuerFuer(x.y));\n    x.steuer = r2(x.vv * x.satz);\n    x.cfVor = r2(x.miete - x.hausgeld - x.ruecklage);\n    x.cfZins = r2(x.cfVor - x.zinsen);\n    x.cfTilg = r2(x.cfZins - x.tilgung);\n    x.cfSt = r2(x.cfTilg - x.steuer);\n    x.wert = w ? w.wertAm(`${x.y}-12-31`) : null;\n    x.netto = x.wert !== null ? x.wert - x.rest : null;\n  }\n  const last = rows[rows.length - 1], prevW = rows.length > 1 ? rows[rows.length - 2].wert : kauf;\n  const ym = heute.slice(0, 7), mieteNow = mieteAktuell(o, ym) * 12;\n  const fullYear = last && last.months === 12 ? last : null;\n  const ekBasis = ek + rows.reduce((a, x) => a + x.sonder, 0);\n  const kpi = {\n    invest, ek, darlehen, wert: w?.gesamt ?? null, wertFrei: w?.gesamtFrei ?? null, rest: last?.rest ?? darlehen,\n    netto: w ? w.gesamt - (last?.rest ?? darlehen) : null,\n    zuwachs: w ? w.gesamt - kauf : null,\n    zuwachsPa: w ? Math.pow(w.gesamt / kauf, 1 / Math.max(0.5, yearFrac(o.kaufdatum, w.m.stichtag))) - 1 : null,\n    brutto: mieteNow / kauf, bruttoMarkt: w ? mieteNow / w.gesamt : null,\n    nettoRendite: fullYear ? (mieteNow - fullYear.hausgeld - fullYear.ruecklage) / invest : null,\n    ekBasis, ekRendite: fullYear && ekBasis > 0 ? fullYear.cfZins / ekBasis : null,\n    ekTilg: fullYear && ekBasis > 0 ? (fullYear.cfZins + fullYear.tilgung - fullYear.sonder) / ekBasis : null,\n    ekSteuer: fullYear && ekBasis > 0 ? (fullYear.cfZins + fullYear.tilgung - fullYear.sonder - fullYear.steuer) / ekBasis : null,\n    ekWert: fullYear && ekBasis > 0 && fullYear.wert !== null ? (fullYear.cfZins + fullYear.tilgung - fullYear.sonder - fullYear.steuer + (fullYear.wert - prevW)) / ekBasis : null,\n    mieteNow, cfSt: fullYear?.cfSt ?? null, steuer: fullYear?.steuer ?? null, satz: fullYear?.satz ?? null,\n    anteil: Number(o.eigentumsanteil || 1),\n  };\n  if (w && last) kpi.irr = irr([{ t: 0, v: -ek }, ...rows.map(x => ({ t: yearFrac(o.kaufdatum, `${x.y}-12-31`), v: x.cfSt })),\n    { t: yearFrac(o.kaufdatum, `${Y0}-12-31`), v: last.wert - last.rest }]);\n  return { o, w, rows, kpi, warn: [...new Set(warn)] };\n});\n\n// ---------- charts (static SVG, reference palette slots in fixed order) ----------\nconst C = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];\nconst INK = '#191919', INK2 = '#666666', GRID = '#e6e6e6', SURF = '#ffffff';\nconst nice = v => { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p; };\nfunction lineChart({ labels, series, w = 660, h = 230, fmt = fK }) {\n  const L = 64, R = 150, T = 12, B = 26, pw = w - L - R, ph = h - T - B;\n  const vals = series.flatMap(s => s.values).filter(v => v !== null);\n  const lo = Math.min(0, ...vals), hiRaw = Math.max(...vals), step = nice((hiRaw - lo) / 4), hi = Math.ceil(hiRaw / step) * step, lo2 = Math.floor(lo / step) * step;\n  const X = i => L + (labels.length === 1 ? pw / 2 : i * pw / (labels.length - 1)), Y = v => T + ph - (v - lo2) / (hi - lo2) * ph;\n  let g = '';\n  for (let v = lo2; v <= hi + 1e-9; v += step) g += `<line x1=\"${L}\" x2=\"${L + pw}\" y1=\"${Y(v)}\" y2=\"${Y(v)}\" stroke=\"${GRID}\" stroke-width=\"1\"/><text x=\"${L - 8}\" y=\"${Y(v) + 4}\" text-anchor=\"end\" class=\"ax\">${fmt(v)}</text>`;\n  labels.forEach((l, i) => { g += `<text x=\"${X(i)}\" y=\"${h - 8}\" text-anchor=\"middle\" class=\"ax\">${esc(l)}</text>`; });\n  const ends = [];\n  series.forEach(s => {\n    const pts = s.values.map((v, i) => v === null ? null : [X(i), Y(v)]).filter(Boolean);\n    if (!pts.length) return;\n    g += `<polyline fill=\"none\" stroke=\"${s.color}\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\" points=\"${pts.map(p => p.join(',')).join(' ')}\"/>`;\n    pts.forEach(p => { g += `<circle cx=\"${p[0]}\" cy=\"${p[1]}\" r=\"4\" fill=\"${s.color}\" stroke=\"${SURF}\" stroke-width=\"2\"/>`; });\n    const lv = [...s.values].reverse().find(v => v !== null);\n    ends.push({ y: pts[pts.length - 1][1], x: pts[pts.length - 1][0], text: `${s.name}  ${fmt(lv)}`, color: s.color });\n  });\n  ends.sort((a, b) => a.y - b.y); for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 14) ends[i].y = ends[i - 1].y + 14;\n  ends.forEach(e => { g += `<circle cx=\"${e.x + 14}\" cy=\"${e.y - 4}\" r=\"4\" fill=\"${e.color}\"/><text x=\"${e.x + 22}\" y=\"${e.y}\" class=\"lbl\">${esc(e.text)}</text>`; });\n  return `<svg viewBox=\"0 0 ${w} ${h}\" width=\"100%\" role=\"img\">${g}</svg>`;\n}\nfunction stackChart({ cats, pos, neg, net, w = 660, h = 250, fmt = fK }) {\n  const L = 64, R = 12, T = 12, B = 26, pw = w - L - R, ph = h - T - B;\n  const tp = cats.map((_, i) => pos.reduce((a, s) => a + Math.max(0, s.values[i]), 0)), tn = cats.map((_, i) => neg.reduce((a, s) => a + Math.max(0, s.values[i]), 0));\n  const step = nice(Math.max(...tp, ...tn, 1) / 3), hi = Math.ceil(Math.max(...tp, 1) / step) * step, lo = -Math.ceil(Math.max(...tn, 1) / step) * step;\n  const Y = v => T + (hi - v) / (hi - lo) * ph, bw = Math.min(40, pw / cats.length * 0.5);\n  let g = '';\n  for (let v = lo; v <= hi + 1e-9; v += step) g += `<line x1=\"${L}\" x2=\"${L + pw}\" y1=\"${Y(v)}\" y2=\"${Y(v)}\" stroke=\"${v === 0 ? INK2 : GRID}\" stroke-width=\"1\"/><text x=\"${L - 8}\" y=\"${Y(v) + 4}\" text-anchor=\"end\" class=\"ax\">${fmt(v)}</text>`;\n  const seg = (x, y0, y1, color, roundEnd) => { const top = Math.min(y0, y1), hgt = Math.abs(y1 - y0); if (hgt < 0.5) return '';\n    if (!roundEnd) return `<rect x=\"${x}\" y=\"${top}\" width=\"${bw}\" height=\"${hgt}\" fill=\"${color}\"/>`;\n    const r = Math.min(4, hgt, bw / 2), up = y1 < y0;\n    return up ? `<path d=\"M${x},${y0} V${y1 + r} Q${x},${y1} ${x + r},${y1} H${x + bw - r} Q${x + bw},${y1} ${x + bw},${y1 + r} V${y0} Z\" fill=\"${color}\"/>`\n              : `<path d=\"M${x},${y0} V${y1 - r} Q${x},${y1} ${x + r},${y1} H${x + bw - r} Q${x + bw},${y1} ${x + bw},${y1 - r} V${y0} Z\" fill=\"${color}\"/>`; };\n  cats.forEach((c, i) => {\n    const x = L + (i + 0.5) * pw / cats.length - bw / 2;\n    for (const [list, sign] of [[pos, 1], [neg, -1]]) {\n      const parts = list.map(s => ({ v: Math.max(0, s.values[i]), color: s.color })).filter(p => p.v > 0);\n      let acc = 0;\n      parts.forEach((p, j) => { const y0 = Y(sign * acc), y1 = Y(sign * (acc + p.v));\n        const gap = j > 0 ? 2 * sign : 0;\n        g += seg(x, y0 - gap, y1, p.color, j === parts.length - 1); acc += p.v; });\n    }\n    if (net) { const v = net.values[i]; g += `<line x1=\"${x - 4}\" x2=\"${x + bw + 4}\" y1=\"${Y(v)}\" y2=\"${Y(v)}\" stroke=\"${INK}\" stroke-width=\"2\"/>`; }\n    g += `<text x=\"${x + bw / 2}\" y=\"${h - 8}\" text-anchor=\"middle\" class=\"ax\">${esc(c)}</text>`;\n  });\n  return `<svg viewBox=\"0 0 ${w} ${h}\" width=\"100%\" role=\"img\">${g}</svg>`;\n}\nconst legend = items => `<div class=\"legend\">${items.map(i => `<span><i style=\"background:${i.color}${i.line ? ';height:2px;border-radius:0' : ''}\"></i>${esc(i.name)}</span>`).join('')}</div>`;\n\n// ---------- HTML ----------\nconst tile = (label, value, note) => `<div class=\"tile\"><div class=\"tl\">${esc(label)}</div><div class=\"tv\">${value}</div>${note ? `<div class=\"tn\">${esc(note)}</div>` : ''}</div>`;\nconst total = k => ergebnisse.reduce((a, e) => a + (e.kpi[k] ?? 0), 0);\nconst allYears = [...new Set(ergebnisse.flatMap(e => e.rows.map(r => r.y)))].sort();\nconst sumBy = (y, f) => ergebnisse.reduce((a, e) => { const r = e.rows.find(x => x.y === y); return a + (r && r[f] !== null ? r[f] : 0); }, 0);\nconst lastIrr = (() => { const fl = []; for (const e of ergebnisse) { if (!e.w || !e.rows.length) return null;\n  const t0 = new Date(e.o.kaufdatum); fl.push({ d: t0, v: -e.kpi.ek }); e.rows.forEach(x => fl.push({ d: new Date(`${x.y}-12-31`), v: x.cfSt })); }\n  const start = new Date(Math.min(...fl.map(f => f.d))); const end = `${Y0}-12-31`;\n  const flows = fl.map(f => ({ t: (f.d - start) / (365.25 * 864e5), v: f.v }));\n  flows.push({ t: (new Date(end) - start) / (365.25 * 864e5), v: ergebnisse.reduce((a, e) => { const l = e.rows[e.rows.length - 1]; return a + l.wert - l.rest; }, 0) });\n  return irr(flows); })();\nconst stichtage = [...new Set(ergebnisse.filter(e => e.w).map(e => e.w.m.stichtag))];\n\nlet html = `<!DOCTYPE html><html lang=\"de\"><head><meta charset=\"utf-8\"><title>Immobilienbericht ${heute}</title><style>\n@page { size: A4; margin: 16mm 14mm 16mm 14mm; }\n* { box-sizing: border-box; }\nbody { font-family: \"Helvetica Neue\", Helvetica, Arial, \"Liberation Sans\", \"DejaVu Sans\", sans-serif; color: ${INK}; font-size: 9.5pt; line-height: 1.35; margin: 0; }\nh1 { font-size: 20pt; font-weight: 600; margin: 0 0 2px; } h2 { font-size: 13pt; font-weight: 600; margin: 18px 0 6px; } h3 { font-size: 10.5pt; font-weight: 600; margin: 12px 0 4px; }\n.sub { color: ${INK2}; margin-bottom: 12px; }\n.hero { font-size: 34pt; font-weight: 600; margin: 4px 0 0; } .herol { color: ${INK2}; }\n.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0 6px; }\n.tile { border: 1px solid ${GRID}; border-radius: 6px; padding: 7px 9px; } .tl { color: ${INK2}; font-size: 8pt; } .tv { font-size: 13pt; font-weight: 600; margin-top: 2px; } .tn { color: ${INK2}; font-size: 7.5pt; margin-top: 1px; }\ntable { border-collapse: collapse; width: 100%; margin: 4px 0 8px; font-variant-numeric: tabular-nums; }\nth, td { padding: 3px 6px; border-bottom: 1px solid ${GRID}; text-align: right; vertical-align: top; white-space: nowrap; } td:first-child { white-space: normal; } th { color: ${INK2}; font-weight: 500; font-size: 8pt; }\ntd:first-child, th:first-child { text-align: left; } tr.sum td { font-weight: 600; border-top: 1px solid ${INK2}; }\ntd.est { color: ${INK2}; font-style: italic; }\n.ax { font-size: 9px; fill: ${INK2}; font-variant-numeric: tabular-nums; } .lbl { font-size: 10px; fill: ${INK}; }\n.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 8pt; color: ${INK}; margin: 2px 0 2px 64px; }\n.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }\n.page { break-before: page; } .note { color: ${INK2}; font-size: 8pt; } ul.warn { margin: 4px 0; padding-left: 16px; } ul.warn li { margin: 1px 0; }\n.two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .keep { break-inside: avoid; }\n</style></head><body>\n<h1>Immobilienbericht</h1>\n<div class=\"sub\">Stand ${deDate(heute)} · Jahreswerte bis ${Y0} · Marktwerte aus dem Immobilienrichtwert zum ${stichtage.map(deDate).join(', ') || '–'} · erzeugt von n8n</div>\n<div class=\"herol\">Nettovermögen (Marktwert − Restschuld)</div>\n<div class=\"hero\">${fE(total('netto'))}</div>\n<div class=\"note\">je Eigentümer ${fE(ergebnisse.reduce((a, e) => a + (e.kpi.netto ?? 0) * e.kpi.anteil, 0))} (Eigentumsanteil ${fP(ergebnisse[0]?.kpi.anteil ?? 1, 0)})</div>\n<div class=\"tiles\">\n${tile('Marktwert', fE(total('wert')), 'vermietet; leer ' + fE(total('wertFrei')))}\n${tile('Restschuld', fE(total('rest')), `Ende ${Y0}`)}\n${tile(`Cashflow nach Steuern ${Y0}`, fE(total('cfSt')), 'nach Zins, Tilgung, Rücklage')}\n${tile('Gesamtrendite p. a.', fP(lastIrr), 'interner Zinsfuß auf das Eigenkapital, nach Steuern')}\n</div>\n<table><tr><th>Objekt</th><th>Kaufpreis</th><th>Marktwert</th><th>Wertzuwachs p. a.</th><th>Restschuld</th><th>Nettovermögen</th><th>Bruttomietrendite</th><th>EK-Rendite ${Y0}</th><th>Gesamtrendite p. a.</th></tr>\n${ergebnisse.map(e => `<tr><td>${esc(e.o.name)}</td><td>${fE(Number(e.o.kaufpreis))}</td><td>${fE(e.kpi.wert)}</td><td>${fP(e.kpi.zuwachsPa)}</td><td>${fE(e.kpi.rest)}</td><td>${fE(e.kpi.netto)}</td><td>${fP(e.kpi.brutto)}</td><td>${fP(e.kpi.ekSteuer)}</td><td>${fP(e.kpi.irr)}</td></tr>`).join('')}\n<tr class=\"sum\"><td>Summe</td><td>${fE(ergebnisse.reduce((a, e) => a + Number(e.o.kaufpreis), 0))}</td><td>${fE(total('wert'))}</td><td></td><td>${fE(total('rest'))}</td><td>${fE(total('netto'))}</td><td></td><td></td><td>${fP(lastIrr)}</td></tr></table>\n<p class=\"note\">Bruttomietrendite: aktuelle Jahreskaltmiete / Kaufpreis. EK-Rendite: Cashflow nach Zinsen + planmäßige Tilgung − Steuer, bezogen auf das eingesetzte Eigenkapital (Kaufpreis + Nebenkosten − Darlehen + Sondertilgungen). Gesamtrendite: interner Zinsfuß aus Eigenkapital, jährlichen Cashflows nach Steuern und Nettovermögen Ende ${Y0}.</p>\n<div class=\"keep\"><h3>Vermögensentwicklung (jeweils 31.12.)</h3>\n${lineChart({ labels: allYears.map(String), series: [\n  { name: 'Marktwert', color: C[0], values: allYears.map(y => sumBy(y, 'wert')) },\n  { name: 'Restschuld', color: C[1], values: allYears.map(y => sumBy(y, 'rest')) },\n  { name: 'Nettovermögen', color: C[2], values: allYears.map(y => sumBy(y, 'netto')) }] })}\n${legend([{ name: 'Marktwert', color: C[0] }, { name: 'Restschuld', color: C[1] }, { name: 'Nettovermögen', color: C[2] }])}\n<table><tr><th>31.12.</th>${allYears.map(y => `<th>${y}</th>`).join('')}</tr>\n<tr><td>Marktwert</td>${allYears.map(y => `<td>${fK(sumBy(y, 'wert'))}</td>`).join('')}</tr>\n<tr><td>Restschuld</td>${allYears.map(y => `<td>${fK(sumBy(y, 'rest'))}</td>`).join('')}</tr>\n<tr><td>Nettovermögen</td>${allYears.map(y => `<td>${fK(sumBy(y, 'netto'))}</td>`).join('')}</tr></table>\n<p class=\"note\">Frühere Marktwerte sind mit dem Preisindex des Gutachterausschusses zurückgerechnet. ${ergebnisse.filter(e => Number(e.o.kaufdatum.slice(0, 4)) > allYears[0]).map(e => `${e.o.kaufdatum.slice(0, 4)}: Kauf ${esc(e.o.name)}.`).join(' ')}</p></div>`;\n\nfor (const e of ergebnisse) {\n  const { o, w, rows, kpi } = e;\n  html += `<div class=\"page\"><h2>${esc(o.name)}</h2>\n<div class=\"sub\">Kauf ${deDate(o.kaufdatum)} für ${fE(Number(o.kaufpreis))} zzgl. ${fE(Number(o.kaufnebenkosten))} Nebenkosten · ${fN(Number(o.wohnflaeche), 1)} m² · Baujahr ${o.baujahr} · Eigentumsanteil ${fP(kpi.anteil, 0)} je Eigentümer</div>\n<div class=\"tiles\">\n${tile('Marktwert', fE(kpi.wert), w ? `${fE(w.qm)}/m² + Stellplatz ${fE(w.stellplatz)}` : '')}\n${tile('Nettovermögen', fE(kpi.netto), `je Eigentümer ${fE((kpi.netto ?? 0) * kpi.anteil)}`)}\n${tile('Bruttomietrendite', fP(kpi.brutto), `auf Marktwert ${fP(kpi.bruttoMarkt)}`)}\n${tile('Gesamtrendite p. a.', fP(kpi.irr), 'IRR auf EK, nach Steuern')}\n</div>\n<table><tr><th>Kennzahl ${Y0}</th><th>Wert</th><th>Kennzahl</th><th>Wert</th></tr>\n<tr><td>Jahreskaltmiete aktuell</td><td>${fE(kpi.mieteNow)}</td><td>Eigenkapital inkl. Sondertilgungen</td><td>${fE(kpi.ekBasis)}</td></tr>\n<tr><td>Nettomietrendite (nach Hausgeld, Rücklage)</td><td>${fP(kpi.nettoRendite)}</td><td>EK-Rendite nach Zinsen</td><td>${fP(kpi.ekRendite)}</td></tr>\n<tr><td>Wertzuwachs seit Kauf</td><td>${fE(kpi.zuwachs)} (${fP(kpi.zuwachsPa)} p. a.)</td><td>EK-Rendite mit Tilgung</td><td>${fP(kpi.ekTilg)}</td></tr>\n<tr><td>Grenzsteuersatz angesetzt</td><td>${fP(kpi.satz)}</td><td>EK-Rendite nach Steuern</td><td>${fP(kpi.ekSteuer)}</td></tr>\n<tr><td>Steuer auf V+V ${Y0} (− = Erstattung)</td><td>${fE(kpi.steuer)}</td><td>EK-Rendite mit Wertänderung</td><td>${fP(kpi.ekWert)}</td></tr></table>`;\n  if (w) html += `<div class=\"keep\"><h3>Wertermittlung (Vergleichswert nach Immobilienrichtwert)</h3>\n<table><tr><th>Merkmal</th><th>Richtwertobjekt</th><th>Faktor</th><th>Bewertungsobjekt</th><th>Faktor</th></tr>\n${w.zeilen.map(z => `<tr><td>${esc(z.label)}</td><td>${esc(z.norm ?? '–')}</td><td>${fN(z.fn, 2)}</td><td>${esc(z.objekt ?? '–')}</td><td>${fN(z.fo, 2)}</td></tr>`).join('')}\n<tr class=\"sum\"><td>Produkt</td><td></td><td>${fN(w.pn, 3)}</td><td></td><td>${fN(w.po, 3)}</td></tr></table>\n<p class=\"note\">Immobilienrichtwert ${esc(w.m.d.name)} (Zone ${esc(w.m.zone)}) zum ${deDate(w.m.stichtag)}: ${fE(w.m.irw)}/m² × ${fN(w.po, 3)} / ${fN(w.pn, 3)} = ${fE(w.qm)}/m² × ${fN(Number(o.wohnflaeche), 1)} m² = ${fE(w.wohnung)}; Stellplatz ${fE(Number(o.stellplatz_wert))} beim Kauf, indexiert ${fE(w.stellplatz)}. Unvermietet: ${fE(w.gesamtFrei)}. Keine Verkehrswertermittlung (§ 194 BauGB): Zustand, Mikrolage und Rechte sind nicht berücksichtigt. Koeffizienten ${esc(w.m.d.gelesen || '')}.</p></div>`;\n  html += `<div class=\"keep\"><h3>Cashflow je Jahr</h3>\n${stackChart({ cats: rows.map(r => String(r.y)),\n  pos: [{ name: 'Kaltmiete', color: C[0], values: rows.map(r => r.miete) }, { name: 'Steuererstattung', color: C[5], values: rows.map(r => Math.max(0, -r.steuer)) }],\n  neg: [{ name: 'Hausgeld', color: C[1], values: rows.map(r => r.hausgeld) }, { name: 'Zinsen', color: C[2], values: rows.map(r => r.zinsen) },\n        { name: 'Rücklage', color: C[3], values: rows.map(r => r.ruecklage) }, { name: 'Tilgung', color: C[4], values: rows.map(r => r.tilgung) },\n        { name: 'Steuer', color: C[6], values: rows.map(r => Math.max(0, r.steuer)) }],\n  net: { values: rows.map(r => r.cfSt) } })}\n${legend([{ name: 'Kaltmiete', color: C[0] }, { name: 'Steuererstattung', color: C[5] }, { name: 'Hausgeld (nicht umlagefähig)', color: C[1] }, { name: 'Zinsen', color: C[2] }, { name: 'Rücklage', color: C[3] }, { name: 'Tilgung', color: C[4] }, { name: 'Steuer', color: C[6] }, { name: 'Cashflow nach Steuern', color: INK, line: true }])}\n<table><tr><th></th>${rows.map(r => `<th>${r.y}${r.months < 12 ? ` (${r.months} M.)` : ''}</th>`).join('')}</tr>\n<tr><td>Kaltmiete</td>${rows.map(r => `<td>${fE(r.miete)}</td>`).join('')}</tr>\n<tr><td>Hausgeld nicht umlagefähig</td>${rows.map(r => `<td class=\"${r.geschaetzt ? 'est' : ''}\">${fE(-r.hausgeld)}</td>`).join('')}</tr>\n<tr><td>Rücklage</td>${rows.map(r => `<td class=\"${r.geschaetzt ? 'est' : ''}\">${fE(-r.ruecklage)}</td>`).join('')}</tr>\n<tr><td>Zinsen</td>${rows.map(r => `<td>${fE(-r.zinsen)}</td>`).join('')}</tr>\n<tr><td>Tilgung (davon Sondertilgung)</td>${rows.map(r => `<td>${fE(-r.tilgung)}${r.sonder ? `<br><span class=\"note\">${fE(-r.sonder)}</span>` : ''}</td>`).join('')}</tr>\n<tr><td>AfA (steuerlich)</td>${rows.map(r => `<td>${fE(r.afa)}</td>`).join('')}</tr>\n<tr><td>Ergebnis V+V</td>${rows.map(r => `<td>${fE(r.vv)}</td>`).join('')}</tr>\n<tr><td>Steuer (+ = Erstattung)</td>${rows.map(r => `<td>${fE(-r.steuer)}</td>`).join('')}</tr>\n<tr class=\"sum\"><td>Cashflow nach Steuern</td>${rows.map(r => `<td>${fE(r.cfSt)}</td>`).join('')}</tr>\n<tr><td>Restschuld 31.12.</td>${rows.map(r => `<td>${fE(r.rest)}</td>`).join('')}</tr>\n<tr><td>Marktwert 31.12.</td>${rows.map(r => `<td>${fE(r.wert)}</td>`).join('')}</tr></table>\n<p class=\"note\">Kursiv: geschätzt. Grundsteuer und umlagefähige Nebenkosten zahlt der Mieter; sie sind hier neutral. Die Rücklagenzuführung mindert den Cashflow, ist steuerlich aber erst bei Verwendung abziehbar. AfA ${fP(Number(o.afa_satz), 0)} auf ${fP(Number(o.gebaeudeanteil), 0)} Gebäudeanteil von Kaufpreis und Nebenkosten.</p></div>`;\n  if (e.warn.length) html += `<h3>Annahmen und Lücken</h3><ul class=\"warn\">${e.warn.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;\n  html += `</div>`;\n}\n\n// market page\nconst mk = [...markt].reverse()[0];\nif (mk) {\n  const reihen = [...new Set((mk.d.index || []).map(r => r.reihe))];\n  const perioden = [...new Set((mk.d.index || []).map(r => r.periode))].sort();\n  html += `<div class=\"page\"><h2>Markt</h2><div class=\"sub\">${esc(mk.d.gutachterausschuss || '')}: Preisindex Eigentumswohnungen (Weiterverkäufe)</div>\n${reihen.length ? lineChart({ labels: perioden.map(p => p.replace('-H', '/')), fmt: v => fN(v, 0), series: reihen.slice(0, 3).map((r, i) => ({ name: r.replace(/\\s*\\(.*\\)/, ''), color: C[i],\n  values: perioden.map(p => (mk.d.index.find(x => x.reihe === r && x.periode === p) || {}).wert ?? null) })) }) + legend(reihen.slice(0, 3).map((r, i) => ({ name: r, color: C[i] }))) : ''}\n<table><tr><th>Zone</th><th>Stichtag</th><th>Immobilienrichtwert</th><th>Richtwertobjekt</th><th>Quelle</th></tr>\n${markt.map(m => `<tr><td>${esc(m.d.name)} (${esc(m.zone)})</td><td>${deDate(m.stichtag)}</td><td>${fE(m.irw)}/m²</td><td>Baujahr ${esc(m.d.norm?.bj)}, ${esc(m.d.norm?.whnfl)} m², ${esc(m.d.norm?.gesla)}. OG, ${esc(m.d.norm?.whna)} Einheiten</td><td>${m.d.url ? 'BORIS.NRW' : ''}</td></tr>`).join('')}</table>\n${[...new Set(markt.flatMap(m => m.d.warnungen || []))].map(x => `<p class=\"note\">${esc(x)}</p>`).join('')}\n<h3>Steuerannahmen</h3><table><tr><th>ab Jahr</th><th>zu versteuerndes Einkommen</th><th>Splitting</th><th>Kirchensteuer</th><th>Grenzsteuersatz</th><th>Quelle</th></tr>\n${steuer.map(s => `<tr><td>${s.jahr}</td><td>${fE(s.zve)}</td><td>${s.splitting !== false ? 'ja' : 'nein'}</td><td>${fP(Number(s.kirchensteuer || 0), 0)}</td><td>${fP(grenz(s))}</td><td>${esc(s.quelle || '')}</td></tr>`).join('')}</table>\n<p class=\"note\">Grenzsteuersatz nach dem Tarif 2026 (§ 32a EStG) mit Solidaritätszuschlag und Kirchensteuer, für alle Jahre gleich angewandt. Neue Jahre in der Datentabelle immo_steuer eintragen.</p>\n${warnAll.length ? `<h3>Hinweise zum Lauf</h3><ul class=\"warn\">${warnAll.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}\n<p class=\"note\">Datenquellen: Paperless (Hausgeldabrechnungen, Darlehenskontoauszüge), n8n-Datentabellen immo_objekte, immo_jahre, immo_markt, immo_steuer (dort korrigierbar; Zeilen mit manuell = true überschreibt der Workflow nicht), Immobilienrichtwerte BORIS.NRW (Datenlizenz Deutschland – Zero – 2.0).</p></div>`;\n}\nhtml += '</body></html>';\n\nconst summary = { stand: heute, jahr: Y0, nettovermoegen: Math.round(total('netto')), marktwert: Math.round(total('wert')), restschuld: Math.round(total('rest')),\n  gesamtrendite: lastIrr, objekte: ergebnisse.map(e => ({ objekt: e.o.name, marktwert: e.kpi.wert && Math.round(e.kpi.wert), qm: e.w && Math.round(e.w.qm),\n    restschuld: e.kpi.rest, cashflow_nach_steuern: e.kpi.cfSt, brutto: e.kpi.brutto, ek_rendite: e.kpi.ekSteuer, irr: e.kpi.irr, warnungen: e.warn.length })) };\nreturn [{ json: { html_doc: html, filename: `Immobilienbericht ${heute}.pdf`, path: `/${cfg.ordner}/Immobilienbericht ${heute}.pdf`, ordner: `/${cfg.ordner}`, summary } }];\n"
+      },
+      "name": "Bericht",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4400,
+        800
+      ],
+      "id": "75892234-19b9-576b-a1db-70decc88116c"
+    },
+    {
+      "parameters": {
+        "operation": "toText",
+        "sourceProperty": "html_doc",
+        "binaryPropertyName": "files",
+        "options": {
+          "fileName": "index.html",
+          "encoding": "utf8"
+        }
+      },
+      "name": "HTML-Datei",
+      "type": "n8n-nodes-base.convertToFile",
+      "typeVersion": 1.1,
+      "position": [
+        4600,
+        800
+      ],
+      "id": "2035b3af-f981-5a87-bc73-f4e0ca84f8b3"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Konfiguration').first().json.gotenberg }}/forms/chromium/convert/html",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "files",
+              "inputDataFieldName": "files"
+            },
+            {
+              "name": "printBackground",
+              "value": "true"
+            },
+            {
+              "name": "preferCssPageSize",
+              "value": "true"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 180000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "pdf"
+            }
+          }
+        }
+      },
+      "name": "PDF erzeugen (Gotenberg)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4800,
+        800
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "id": "825b309d-70b2-5d3e-a6a3-e97c89db5114"
+    },
+    {
+      "parameters": {
+        "resource": "folder",
+        "operation": "create",
+        "path": "={{ '/' + $('Konfiguration').first().json.ordner }}"
+      },
+      "name": "Ordner anlegen",
+      "type": "n8n-nodes-base.nextCloud",
+      "typeVersion": 1.2,
+      "position": [
+        4400,
+        950
+      ],
+      "credentials": {
+        "nextCloudApi": {
+          "id": "NcDatevApi000001",
+          "name": "Nextcloud DATEV-Ablage"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "executeOnce": true,
+      "id": "d38b3321-e64c-5b81-b06b-7c9a24f9dd43"
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "path": "={{ $('Bericht').first().json.path }}",
+        "binaryDataUpload": true,
+        "binaryPropertyName": "pdf"
+      },
+      "name": "Bericht ablegen",
+      "type": "n8n-nodes-base.nextCloud",
+      "typeVersion": 1.2,
+      "position": [
+        5200,
+        800
+      ],
+      "credentials": {
+        "nextCloudApi": {
+          "id": "NcDatevApi000001",
+          "name": "Nextcloud DATEV-Ablage"
+        }
+      },
+      "id": "4ae8db12-2bae-549c-bd32-f24107df74ff"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{ json: { ...$('Bericht').first().json.summary, datei: $('Bericht').first().json.path } }];"
+      },
+      "name": "Ergebnis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5400,
+        800
+      ],
+      "id": "2d38023e-525b-5ac4-8845-bf2d919275dd"
+    }
+  ],
+  "connections": {
+    "Nachts": {
+      "main": [
+        [
+          {
+            "node": "Konfiguration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook (jetzt rechnen)": {
+      "main": [
+        [
+          {
+            "node": "Konfiguration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Konfiguration": {
+      "main": [
+        [
+          {
+            "node": "Tabelle immo_objekte",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tabelle immo_objekte": {
+      "main": [
+        [
+          {
+            "node": "Tabelle immo_jahre",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tabelle immo_jahre": {
+      "main": [
+        [
+          {
+            "node": "Tabelle immo_markt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tabelle immo_markt": {
+      "main": [
+        [
+          {
+            "node": "Tabelle immo_steuer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tabelle immo_steuer": {
+      "main": [
+        [
+          {
+            "node": "Objekte laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Objekte laden": {
+      "main": [
+        [
+          {
+            "node": "Steuer laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Steuer laden": {
+      "main": [
+        [
+          {
+            "node": "Jahre laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jahre laden": {
+      "main": [
+        [
+          {
+            "node": "Markt laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Markt laden": {
+      "main": [
+        [
+          {
+            "node": "Tags laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tags laden": {
+      "main": [
+        [
+          {
+            "node": "Typen laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Typen laden": {
+      "main": [
+        [
+          {
+            "node": "Korrespondenten laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Korrespondenten laden": {
+      "main": [
+        [
+          {
+            "node": "Dokumente laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dokumente laden": {
+      "main": [
+        [
+          {
+            "node": "Zonen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zonen": {
+      "main": [
+        [
+          {
+            "node": "BORIS abfragen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "BORIS abfragen": {
+      "main": [
+        [
+          {
+            "node": "Planen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Planen": {
+      "main": [
+        [
+          {
+            "node": "Aufteilen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aufteilen": {
+      "main": [
+        [
+          {
+            "node": "Zeile Objekt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Zeile Steuer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prompt bauen",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Jahreswerte",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fachinfo laden",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Objekte neu laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zeile Objekt": {
+      "main": [
+        [
+          {
+            "node": "Objekte speichern",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Zeile Steuer": {
+      "main": [
+        [
+          {
+            "node": "Steuer speichern",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prompt bauen": {
+      "main": [
+        [
+          {
+            "node": "LLM (Belege)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jahreswerte": {
+      "main": [
+        [
+          {
+            "node": "Jahre speichern",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fachinfo laden": {
+      "main": [
+        [
+          {
+            "node": "Fachinfo lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fachinfo lesen": {
+      "main": [
+        [
+          {
+            "node": "Koeffizienten-Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Koeffizienten-Prompt": {
+      "main": [
+        [
+          {
+            "node": "LLM (Fachinfo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "LLM (Fachinfo)": {
+      "main": [
+        [
+          {
+            "node": "Marktdaten",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Marktdaten": {
+      "main": [
+        [
+          {
+            "node": "Markt speichern",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Objekte neu laden": {
+      "main": [
+        [
+          {
+            "node": "Steuer neu laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Steuer neu laden": {
+      "main": [
+        [
+          {
+            "node": "Jahre neu laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Jahre neu laden": {
+      "main": [
+        [
+          {
+            "node": "Markt neu laden",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Markt neu laden": {
+      "main": [
+        [
+          {
+            "node": "Ordner anlegen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ordner anlegen": {
+      "main": [
+        [
+          {
+            "node": "Bericht",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bericht": {
+      "main": [
+        [
+          {
+            "node": "HTML-Datei",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTML-Datei": {
+      "main": [
+        [
+          {
+            "node": "PDF erzeugen (Gotenberg)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "PDF erzeugen (Gotenberg)": {
+      "main": [
+        [
+          {
+            "node": "Bericht ablegen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bericht ablegen": {
+      "main": [
+        [
+          {
+            "node": "Ergebnis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Berlin",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "tags": []
+}

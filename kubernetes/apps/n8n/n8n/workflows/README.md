@@ -170,6 +170,53 @@ landlord reviews the draft, builds the PDF on the Mac and sends it.
 - Credentials: Paperless and OpenRouter as in paperless-classify, the
   Nextcloud ones of datev-ablage, and the CalDAV one of mail-triage.
 
+## immo-bericht.json
+
+Replaces the property spreadsheet: keeps the figures of each rented flat in
+n8n data tables, values the flats from the official reference values and
+writes a PDF report with returns, cash flow, tax effect and charts.
+
+- Triggers: nightly at 05:30 (a new PDF on the 1st of the month or when
+  a table changed) and
+  `POST /webhook/immo-bericht` (`X-Webhook-Token` header) with an optional
+  body `{"neu": true, "jahre": [2024], "bericht": false}`. `neu` re-reads
+  every year that was not entered by hand, `jahre` only those years.
+- Data tables, created on the first run: `immo_objekte` (purchase, costs,
+  area, building data, rent history, loans, units and how the documents
+  name them, the reference value zone), `immo_steuer` (taxable income per
+  year), `immo_jahre` (rent, non-allocable Hausgeld, reserve, interest,
+  repayment, balance per object and year) and `immo_markt` (reference value,
+  coefficients and price index per zone and reference date). The seed in
+  the Code node "Konfiguration" fills the first two once; after that the
+  tables are the source and can be edited in the n8n UI. A row in
+  `immo_jahre` with `manuell = true` is never overwritten.
+- Years: from the purchase to last year. The LLM (OpenRouter, ZDR) reads the
+  object's Nebenkostenabrechnung documents (Hausgeld statements: total,
+  allocable and non-allocable cost share and reserve per unit) and the
+  lender's Kontoauszug documents (interest, repayment, special repayment,
+  balance). A split that does not add up is flagged; a total mistaken for
+  the non-allocable part is repaired; a statement that gives only the total
+  is split with the unit's share from another year. A missing loan
+  statement is derived from the neighbouring years. An incomplete year is
+  read again only when its candidate documents change.
+- Value: the Immobilienrichtwert (BORIS.NRW WMS, layer `irw_eigentumswohnungen`,
+  GetFeatureInfo at the zone's public reference point, so no object address
+  leaves the cluster) times the object's coefficients over the reference
+  object's. On a new reference date the LLM reads the coefficient tables
+  and the price index from the committee's "Örtliche Fachinformationen" PDF;
+  implausible tables keep the previous set with a warning. Earlier year-end
+  values are indexed back with that price index.
+- Tax: rental result = rent − non-allocable Hausgeld − interest − AfA (the
+  reserve is not deductible until spent), times the marginal rate from the
+  § 32a tariff (splitting, Soli, church tax) for the year's taxable income.
+- Report (Gotenberg, A4) in Nextcloud `<ordner>/Immobilienbericht <date>.pdf`:
+  net worth, value, debt, cash flow after tax and the internal rate of
+  return on equity; per object the valuation table, the yearly cash flow
+  chart and table, and every assumption or gap; a market page with the price
+  index and the tax assumptions.
+- Credentials: Paperless and OpenRouter as in paperless-classify, the
+  Nextcloud API one of datev-ablage, and the webhook header one.
+
 ## Gotchas
 
 - claude-haiku-5.5 rejects `temperature`; with `provider.require_parameters`
@@ -196,3 +243,10 @@ landlord reviews the draft, builds the PDF on the Mac and sends it.
 - Strict JSON schema on OpenRouter: a nullable enum must be written as
   `anyOf: [{type: string, enum: [...]}, {type: null}]`. `type: [string,
   null]` with `null` in the enum is rejected with HTTP 400.
+- "Retry" on a failed execution runs the workflow version of that
+  execution, not the current one: after a fix, start a new run.
+- The Nextcloud upload node takes the binary from its direct input only: a
+  node in between (folder create) drops it. Create folders earlier.
+- Data table nodes find a table by name (`dataTableId` mode `name`). A get
+  on an empty table returns no item, so set `alwaysOutputData` and filter
+  out the empty item in the Code node that reads it.
