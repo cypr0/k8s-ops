@@ -250,6 +250,41 @@ data:
         value = value.strip().lower()
         return value if SHA256_RE.match(value) else None
 
+    # Shared platforms the feeds list because someone hosted malware on them.
+    # URLhaus reports the host of a malicious URL, so one bad repository puts
+    # all of github.com on the list, and every Flux chart fetch or `git pull`
+    # then raised a level-12 alert (about 1,800 firewall and 1,600 DNS alerts
+    # from 2026-11-07 to 2026-12-26, every one for a platform like these). A
+    # hostname or address cannot tell the bad page from the rest of it.
+    #
+    # Exact hostnames, never suffixes: a dedicated bucket, workers.dev or
+    # googleusercontent.com name on a feed is one tenant and stays listed.
+    ALLOW_DOMAINS = {
+        "github.com",
+        "codeload.github.com",
+        "objects.githubusercontent.com",
+        "raw.githubusercontent.com",
+        "release-assets.githubusercontent.com",
+        "gitlab.com",
+        "www.google.com",
+        "docs.google.com",
+        "drive.google.com",
+        "storage.googleapis.com",
+        "s3-eu-west-1.amazonaws.com",
+        "www.dropbox.com",
+    }
+    # GitHub Pages and raw.githubusercontent.com, shared by every *.github.io
+    # site, including most of the Helm repositories Flux polls.
+    ALLOW_NETS = [ipaddress.ip_network("185.199.108.0/22")]
+
+    def allowed(name, key):
+        """True for a shared platform that must not be on list `name`."""
+        if name == "ioc-domains":
+            return key.rstrip(".") in ALLOW_DOMAINS
+        if name == "ioc-c2-ip":
+            return any(ipaddress.ip_address(key) in n for n in ALLOW_NETS)
+        return False
+
     # name -> (ttl_days, normaliser, [(label, url, parser), ...])
     # (label, loader) -- loader() yields raw values and raises Skipped when it
     # cannot run for a stated reason. The previous shape was (label, url,
@@ -397,6 +432,13 @@ data:
                 entries[key] = TODAY
             cutoff = TODAY - datetime.timedelta(days=ttl)
             entries = {k: d for k, d in entries.items() if d >= cutoff}
+            # After the merge, not on `fresh`: this also clears entries that
+            # were uploaded before a host was added to the allowlist.
+            dropped = sorted(k for k in entries if allowed(name, k))
+            for key in dropped:
+                del entries[key]
+            if dropped:
+                print(f"{name}: allowlisted, not uploaded: {', '.join(dropped)}")
 
             if not entries:
                 print(f"{name}: nothing to upload, leaving it untouched")

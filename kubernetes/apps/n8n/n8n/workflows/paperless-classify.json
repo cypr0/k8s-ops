@@ -87,7 +87,10 @@
           "name": "Paperless API (n8n)"
         }
       },
-      "id": "a7bdca98-3901-5d45-8753-ca62662f6a1b"
+      "id": "a7bdca98-3901-5d45-8753-ca62662f6a1b",
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
