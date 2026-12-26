@@ -299,14 +299,22 @@ matched no rule, and the securities account by region against a world index.
   yearly pot (12 x the amount) instead of a monthly limit.
 - Depot: funds are broken down to regions with the shares in `depot.etf`
   (maintained by hand, the report warns after a year), stocks by ISIN country
-  with overrides in `isin_region`. `ziel` replaces the world index as the
-  yardstick. The report shows deviations, it recommends no trades.
+  with overrides in `isin_region`. `gruppen` sets the target allocation
+  (relative weights; inside a group the regions keep their world index
+  proportions). The report works out how to reach it with new money only: how
+  much each group is short, how to split a new 100 EUR, how long that takes
+  at the current and at higher monthly amounts, and where the current
+  purchases (average of three months, matched by WKN) actually go. It flags
+  single companies above `warn_einzelwert` percent including fund holdings,
+  purchases into an overweight group and a depot export older than 45 days,
+  and lists the group shares of the last twelve exports. It does arithmetic
+  on the owner's target and names no securities to buy or sell.
 - Report month: the last month that every account's exports cover fully.
   Output is `<ordner>/Haushaltsbericht <YYYY-MM>.pdf` in Nextcloud, and the
   data table `haushalt_berichte` keeps an unchanged report from being rebuilt.
 - Pushover: one message per new report and, from day `erinnern_ab_tag` on, one
-  reminder when last month's export is missing. Messages name categories,
-  never amounts. The credential is empty in n8n and filled at runtime
+  reminder when last month's export is missing. Messages name categories and
+  the depot's group shares in percent, never amounts. The credential is empty in n8n and filled at runtime
   (`externalsecret-openrouter.yaml`).
 - Successful executions are not saved, because they would copy the bank
   statements into n8n's database.
