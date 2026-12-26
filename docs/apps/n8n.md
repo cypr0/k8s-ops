@@ -30,6 +30,7 @@ Workflow automation (Community edition), added 2026-12-13 to take over the Paper
 | `DB_POSTGRESDB_PASSWORD` | 1Password `n8n` / `N8N_POSTGRESQL_PASSWORD` | Same field as the CNPG role secret `n8n-db-role` in `database` |
 | `N8N_RUNNERS_AUTH_TOKEN` | ExternalSecrets `Password` generator (`refreshPolicy: CreatedOnce`) | Internal only; a lost Secret is simply regenerated |
 | `OPENROUTER_API_KEY` | 1Password `n8n` / `OPENROUTER_API_KEY` | A key of its own (not Hermes'), so limit, cost and revocation are separate. Becomes `CREDENTIALS_OVERWRITE_DATA` = `{"openRouterApi":{"apiKey":…}}`: every credential of type *OpenRouter* gets the key at runtime, the field stays empty in the UI and the key never lands in n8n's database. Rotate in 1Password; the pod picks it up on its next restart. |
+| Pushover token and user key | 1Password `pushover` | Also part of `CREDENTIALS_OVERWRITE_DATA`, as `httpCustomAuth`, so the credential "Pushover (n8n)" stays empty in the UI. It must remain the only empty credential of type *Custom Auth*. |
 
 | `N8N_SANDBOX_SERVICE_API_KEY` | 1Password `n8n` / `N8N_SANDBOX_API_KEY` | Admin key of the sandbox service (its `SANDBOX_API_KEYS`). The same field feeds the n8n-sandbox-ansible job, so rotating it means re-running that job, then restarting n8n. The item also holds the VM-side `N8N_SANDBOX_REGISTRATION_TOKEN` and `N8N_SANDBOX_RUNNER_API_KEY`, which n8n does not use. |
 
