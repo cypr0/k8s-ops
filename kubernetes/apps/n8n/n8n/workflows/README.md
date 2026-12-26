@@ -22,6 +22,8 @@ Classifies Paperless documents with an LLM and writes the result back.
   once because Paperless gives up after 5 s) and
   `POST /webhook/paperless-classify-dry` (same chain, writes nothing,
   answers with the proposal). Both need the `X-Webhook-Token` header.
+- "Dokument laden" retries for 15 s: Paperless can send the webhook about a
+  second before it commits the new document, and the API answers 404 until then.
 - Vocabulary (document types, tags, correspondents) is read live from
   Paperless on every run, so the workflow holds no personal data. The LLM
   answers in a strict JSON schema whose enums are that vocabulary.

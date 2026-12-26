@@ -186,6 +186,13 @@ This repo wires up the list part properly:
   their buffer. A failing source makes the Job fail but never empties
   a list. Run it by hand with
   `kubectl create job -n wazuh --from=cronjob/wazuh-ioc-feeds ioc-manual`.
+- **Shared platforms are allowlisted** (`ALLOW_DOMAINS`, `ALLOW_NETS` in the
+  script): the feeds list `github.com`, `www.google.com` or the GitHub Pages
+  addresses as soon as one page there hosted malware, and Flux and every
+  `git pull` then trip 100110/100120. Exact hostnames only, so single-tenant
+  names (S3 buckets, `workers.dev`) stay listed. The price: malware on an
+  allowlisted host no longer raises these rules. The job log names what it
+  dropped.
 - **Why not `malicious-ioc/*`:** those are the image's ~200-entry samples and
   are listed in `PERMANENT_DATA_EXCP` (`/permanent_data.env`), i.e. reset from
   the image on every start. Anything written there is lost.
