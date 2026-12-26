@@ -29,6 +29,8 @@ Classifies Paperless documents with an LLM and writes the result back.
   answers in a strict JSON schema whose enums are that vocabulary.
 - Model: `anthropic/claude-haiku-5.5` on OpenRouter, restricted to
   zero-data-retention providers (`provider.zdr`).
+- Bank statement exports and the depot CSV reach the LLM as their head only
+  (account, period); bookings and positions are cut out before the request.
 - The Code node "Prüfen & planen" validates the answer: correspondent by exact
   name, then a conservative fuzzy match, else it creates a new one. It
   rebuilds the full `custom_fields` list, because a PATCH replaces it.
@@ -269,6 +271,48 @@ writes a PDF report with returns, cash flow, tax effect and charts.
   Nextcloud API one of datev-ablage, the CalDAV one of nk-abrechnung and
   the webhook header one.
 
+## haushalt-bericht.json
+
+Monthly household report (PDF) from the bank's exports: budget against actual
+per category, yearly pots, twelve-month trend, largest expenses, bookings that
+matched no rule, and the securities account by region against a world index.
+
+- Triggers: daily at 06:15 and `POST /webhook/haushalt-bericht`
+  (`X-Webhook-Token` header), optional body `{"neu": true}` to rebuild an
+  unchanged report.
+- Input: DKB "Export Umsatzliste" PDFs and the depot CSV, uploaded to
+  Paperless. The workflow finds them by their text and reads the text layer
+  Paperless extracted, so n8n parses no PDF. (Running the PDF extraction in
+  the n8n pod starves its health probes.) Exports may overlap: per account and
+  day the newest export that covers the day wins. The booking count in the
+  export header is checked against the bookings read; a mismatch, an unknown
+  account and a gap between exports show up as notes in the report. `ab`
+  ignores older exports.
+- Categories are regex rules in the "Konfiguration" node, first match wins:
+  `n` payee, `t` payee and text, `h` merchant (the shop behind a PayPal
+  booking), `vz` sign, `konto` / `nicht_konto`, `nicht_t`; `ausnahmen` pins
+  single bookings by date and amount. The prefixes `Einnahme:`,
+  `Vermietung:` and `Sparen:` and the names `intern`, `Sondertilgung` and
+  `Einmalig` decide where a booking counts; everything else is spending. No
+  LLM is involved. The live rules are personal and stay out of this repo.
+- `budget` holds the monthly amount per category; `topf: true` makes it a
+  yearly pot (12 x the amount) instead of a monthly limit.
+- Depot: funds are broken down to regions with the shares in `depot.etf`
+  (maintained by hand, the report warns after a year), stocks by ISIN country
+  with overrides in `isin_region`. `ziel` replaces the world index as the
+  yardstick. The report shows deviations, it recommends no trades.
+- Report month: the last month that every account's exports cover fully.
+  Output is `<ordner>/Haushaltsbericht <YYYY-MM>.pdf` in Nextcloud, and the
+  data table `haushalt_berichte` keeps an unchanged report from being rebuilt.
+- Pushover: one message per new report and, from day `erinnern_ab_tag` on, one
+  reminder when last month's export is missing. Messages name categories,
+  never amounts. The credential is empty in n8n and filled at runtime
+  (`externalsecret-openrouter.yaml`).
+- Successful executions are not saved, because they would copy the bank
+  statements into n8n's database.
+- Credentials: Paperless as in paperless-classify, the Nextcloud API one of
+  datev-ablage, the webhook header one and "Pushover (n8n)".
+
 ## Gotchas
 
 - claude-haiku-5.5 rejects `temperature`; with `provider.require_parameters`
@@ -302,3 +346,5 @@ writes a PDF report with returns, cash flow, tax effect and charts.
 - Data table nodes find a table by name (`dataTableId` mode `name`). A get
   on an empty table returns no item, so set `alwaysOutputData` and filter
   out the empty item in the Code node that reads it.
+- The Nextcloud upload node answers with an item without `json`: guard
+  `$input.first().json` in the node after it.
