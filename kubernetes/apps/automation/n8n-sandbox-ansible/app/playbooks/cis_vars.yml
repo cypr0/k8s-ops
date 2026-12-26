@@ -35,6 +35,15 @@ deb13cis_rule_1_1_1_6: false
 # (runc, crun, buildah, ...). Those then deny everything; runc could not even
 # load libseccomp, so Docker was unusable.
 deb13cis_rule_1_3_1_3: false
+# DEVIATION 2.1.19 (web server): nginx is the TLS proxy in front of the
+# sandbox API (sandbox.yml); without this the role removes it every night
+# and sandbox.yml reinstalls it minutes later.
+deb13cis_nginx_server: true
+# 7.1.11: report world-writable files, do not chmod them. The role's scan
+# walks every local mount, Docker storage and container overlays included,
+# and would rewrite files inside the runner's volume each night. Sticky
+# bits on world-writable directories are still set.
+deb13cis_no_world_write_adjust: false
 # No IPv6 in the SANDBOX segment; disable it (3.1.1).
 deb13cis_ipv6_required: false
 
