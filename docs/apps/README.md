@@ -56,7 +56,7 @@ check here before assuming a gap means "not interesting."
 | Metrics Server | kube-system | [metrics-server.md](metrics-server.md) |
 | n8n | n8n | [n8n.md](n8n.md) |
 | n8n sandbox (VM 300) | automation | [n8n-sandbox.md](n8n-sandbox.md) |
-| config-backup (OPNsense) | automation | [config-backup.md](config-backup.md) |
+| config-backup (OPNsense, Proxmox host) | automation | [config-backup.md](config-backup.md) |
 | Nextcloud | nextcloud | [nextcloud.md](nextcloud.md) |
 | nextcloud-exporter | nextcloud | [nextcloud-exporter.md](nextcloud-exporter.md) |
 | OIDC RBAC | security | [oidc-rbac.md](oidc-rbac.md) |

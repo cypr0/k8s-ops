@@ -1,0 +1,128 @@
+---
+# Off-site copy of the Proxmox host's configuration: all of /etc (including
+# /etc/pve with the VM definitions), /usr/local, cron and an inventory of
+# disks, datasets, packages and routes. Same encrypt and upload stages as the
+# OPNsense job next to it.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: config-backup-pve
+spec:
+  # After the nightly proxmox-ansible run (03:15 UTC).
+  schedule: "15 6 * * *"
+  timeZone: Europe/Berlin
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: config-backup-pve
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            fsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: fetch
+              image: docker.io/alpine/git:v2.56.1@sha256:6b1d697616ee661cada7b2eb3e46202087ccb6aa14cdee2b316b3cf0f2930d06
+              command:
+                - "/bin/sh"
+                - "/scripts/fetch-pve.sh"
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: PVE_HOST
+                  value: 192.168.10.0
+              securityContext: &sc
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - "ALL"
+              resources: &resources
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 512Mi
+              volumeMounts:
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: ssh-key, mountPath: /secrets, readOnly: true}
+                - {name: work, mountPath: /work}
+                - {name: fetch-tmp, mountPath: /tmp}
+            - name: encrypt
+              image: ghcr.io/getsops/sops:v3.13.3-alpine@sha256:ae501277bf742f1662e0f881f43dd8fd6798b489a8058e921dbf6cda597140ea
+              command:
+                - "/bin/sh"
+                - "/scripts/encrypt.sh"
+              env:
+                - name: HOME
+                  value: /tmp
+                # The repository's age key (.sops.yaml): restoring needs it anyway.
+                - name: AGE_RECIPIENT
+                  value: age1y9et2axsvlxp6p3aq82ju02c9gmx72dt2nd69ag5fyh3h2y9ydfq3cnxpz
+                - name: FILE
+                  value: pve.tar.gz
+              securityContext: *sc
+              resources: *resources
+              volumeMounts:
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: work, mountPath: /work}
+          containers:
+            - name: upload
+              image: docker.io/alpine/k8s:1.37.4@sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887
+              command:
+                - "/bin/bash"
+                - "/scripts/upload.sh"
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: BUCKET
+                  value: k8s-config-backup
+                - name: PREFIX
+                  value: pve
+                - name: FILE
+                  value: pve.tar.gz
+              envFrom:
+                - secretRef:
+                    name: config-backup-s3
+              securityContext: *sc
+              resources: *resources
+              volumeMounts:
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: work, mountPath: /work, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: scripts
+              configMap:
+                name: config-backup
+                defaultMode: 0555
+            # The clear text never touches a node's disk.
+            - name: work
+              emptyDir:
+                medium: Memory
+                sizeLimit: 128Mi
+            - name: fetch-tmp
+              emptyDir:
+                medium: Memory
+                sizeLimit: 64Mi
+            - name: tmp
+              emptyDir: {}
+            # The key proxmox-ansible connects with.
+            - name: ssh-key
+              secret:
+                secretName: proxmox-ansible-credentials
+                defaultMode: 0440
+                items:
+                  - {key: PROXMOX_ANSIBLE_SSH_KEY, path: ssh_key}

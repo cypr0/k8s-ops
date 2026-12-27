@@ -5,11 +5,15 @@ kind: Kustomization
 resources:
   - ./externalsecret.yaml
   - ./cronjob.yaml
+  - ./cronjob-pve.yaml
   - ./ciliumnetworkpolicy.yaml
 configMapGenerator:
   - name: config-backup
     files:
       - scripts/fetch.sh
+      - scripts/fetch-pve.sh
+      - scripts/pve-export.sh
+      - scripts/known_hosts_pve
       - scripts/check.py
       - scripts/encrypt.sh
       - scripts/upload.sh

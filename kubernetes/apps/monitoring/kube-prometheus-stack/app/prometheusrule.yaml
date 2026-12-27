@@ -351,12 +351,12 @@ spec:
       rules:
         - alert: ConfigBackupStale
           annotations:
-            description: 'No successful off-site copy of the OPNsense configuration for over 50h. Check the last job with `kubectl -n automation get jobs` and its container logs; "the push from OPNsense has stopped" points at the firewall, not the cluster.'
-            summary: The OPNsense config backup is overdue.
+            description: 'No successful off-site copy by the CronJob {{ $labels.cronjob }} for over 50h (config-backup is OPNsense, config-backup-pve the Proxmox host). Check the last job with `kubectl -n automation get jobs` and its container logs; "the push from OPNsense has stopped" points at the firewall, not the cluster.'
+            summary: The config backup {{ $labels.cronjob }} is overdue.
           expr: |
-            time() - kube_cronjob_status_last_successful_time{namespace="automation", cronjob="config-backup"} > 180000
-            or (time() - kube_cronjob_created{namespace="automation", cronjob="config-backup"} > 180000
-              unless on (namespace, cronjob) kube_cronjob_status_last_successful_time{namespace="automation", cronjob="config-backup"})
+            time() - kube_cronjob_status_last_successful_time{namespace="automation", cronjob=~"config-backup(-pve)?"} > 180000
+            or (time() - kube_cronjob_created{namespace="automation", cronjob=~"config-backup(-pve)?"} > 180000
+              unless on (namespace, cronjob) kube_cronjob_status_last_successful_time{namespace="automation", cronjob=~"config-backup(-pve)?"})
           for: 30m
           labels:
             severity: warning
