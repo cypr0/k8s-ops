@@ -1,8 +1,8 @@
 # Open Terminal
 
 > **Namespace**  open-webui
-> **Source**     `oci://ghcr.io/bjw-s-labs/helm/app-template` (chart `app-template` v5.1.0) — `kubernetes/apps/open-webui/open-terminal/app/ocirepository.yaml`, `kubernetes/apps/open-webui/open-terminal/app/helmrelease.yaml`
-> **Hostname**   none — not externally exposed; reachable only from the `open-webui` backend pod in-cluster
+> **Source**     `oci://ghcr.io/bjw-s-labs/helm/app-template` (chart `app-template`) — `kubernetes/apps/open-webui/open-terminal/app/ocirepository.yaml`, `kubernetes/apps/open-webui/open-terminal/app/helmrelease.yaml`
+> **Hostname**   none — not externally exposed; reachable only from the `open-webui` backend pod in-cluster (and Gatus for health checks)
 
 ## What it does here
 A single-container shell sandbox (`ghcr.io/open-webui/open-terminal`) that Open WebUI's backend proxies terminal sessions to, giving users a Linux shell reachable from the WebUI chat. It runs with `OPEN_TERMINAL_MULTI_USER: "true"`, which creates a separate Linux account per WebUI user inside the *same* container — a deliberate choice over the upstream Enterprise-licensed Terminals orchestrator, which would give real per-user kernel/network isolation instead of Unix-permission isolation within a shared pod. The image's inline comment spells this out: "acceptable here, real isolation would need the (Enterprise-licensed) Terminals orchestrator".
@@ -14,10 +14,10 @@ A single-container shell sandbox (`ghcr.io/open-webui/open-terminal`) that Open 
 ## Repo layout
 | File | Purpose |
 | --- | --- |
-| `kubernetes/apps/open-webui/open-terminal/app/ocirepository.yaml` | Pins the `app-template` chart to v5.1.0 |
-| `kubernetes/apps/open-webui/open-terminal/app/helmrelease.yaml` | Container image/digest, env, probes, root securityContext, persistence |
+| `kubernetes/apps/open-webui/open-terminal/app/ocirepository.yaml` | Pins the `app-template` chart |
+| `kubernetes/apps/open-webui/open-terminal/app/helmrelease.yaml` | Container image/digest, env, probes, root securityContext, persistence, node affinity that keeps the pod off control-plane nodes |
 | `kubernetes/apps/open-webui/open-terminal/app/externalsecret.yaml` | Shared bearer token pulled from 1Password |
-| `kubernetes/apps/open-webui/open-terminal/app/ciliumnetworkpolicy.yaml` | Ingress from `open-webui` backend only; broad egress for package installs |
+| `kubernetes/apps/open-webui/open-terminal/app/ciliumnetworkpolicy.yaml` | Ingress from `open-webui` backend and Gatus only; broad egress for package installs |
 | `kubernetes/apps/open-webui/open-terminal/app/pvc.yaml` | `/home` persistence, `zfs-nfs`, RWX |
 | `kubernetes/apps/open-webui/open-terminal/app/kustomization.yaml` | Wires the above into one Kustomization |
 | `kubernetes/apps/open-webui/open-terminal/ks.yaml` | Flux Kustomization: depends on `external-secrets-stores` (namespace `security`), 1h interval |
@@ -28,14 +28,14 @@ A single-container shell sandbox (`ghcr.io/open-webui/open-terminal`) that Open 
 | `open-terminal` → target Secret `open-terminal-secret` | Item `open-terminal`, field `API_KEY`, templated into key `OPEN_TERMINAL_API_KEY` | Injected via `envFrom` into the `app` container. Per the ExternalSecret's own comment, the *same* value must also be pasted manually, once, into Open WebUI's Admin Settings → Integrations → Open Terminal — this is not automated anywhere in the repo, so it's a manual step to redo if the 1Password value ever rotates. |
 
 ## Routing & access
-- No HTTPRoute — this app is not reachable from outside the cluster at all, by design (confirmed by the CiliumNetworkPolicy's ingress rule restricting to `open-webui`/`open-webui` pods only).
+- No HTTPRoute — this app is not reachable from outside the cluster at all, by design (confirmed by the CiliumNetworkPolicy's ingress rule restricting to `open-webui`/`open-webui` pods and Gatus).
 - No SSO/OIDC of its own — access control is entirely "only the Open WebUI backend can reach port 8000," so whoever can open a terminal session inside Open WebUI (itself behind Authentik, per Open WebUI's own CNP) can reach this container.
-- CiliumNetworkPolicy: ingress limited to pods labeled `app.kubernetes.io/name: open-webui` in the `open-webui` namespace on TCP/8000; egress allows DNS to `kube-dns` plus full `world` egress on TCP/80 and TCP/443 — the comment notes this is deliberate so users can `apt`/`pip`/`npm` install and `curl`/`git clone` arbitrary hosts from inside their terminal session.
+- CiliumNetworkPolicy: ingress limited to pods labeled `app.kubernetes.io/name: open-webui` in the `open-webui` namespace and to Gatus, both on TCP/8000; egress allows DNS to `kube-dns` plus full `world` egress on TCP/80 and TCP/443 — the comment notes this is deliberate so users can `apt`/`pip`/`npm` install and `curl`/`git clone` arbitrary hosts from inside their terminal session.
 
 ## Storage
 - `open-terminal-home-pvc`: 20Gi, `storageClassName: zfs-nfs`, `ReadWriteMany`, mounted at `/home`. `/tmp` is a plain `emptyDir`, not persisted.
 - The HelmRelease pins `replicas: 1` and `strategy: Recreate` with an explicit comment: "Single writer to the shared /home PVC — never run two pods at once" — scaling this up would risk concurrent writers on the same RWX volume.
-- Backup coverage: the `open-webui` namespace (which includes this PVC) is included in Velero's daily (14-day retention), weekly (90-day), and monthly GFS schedules. Restores are no longer verified automatically — the restore-test CronJob was removed on 2026-09-20 (`docs/apps/velero.md`).
+- Backup coverage: the `open-webui` namespace (which includes this PVC) is included in Velero's daily (14-day retention), weekly (90-day), and monthly GFS schedules. A weekly restore test rotates through the backed-up namespaces (`docs/apps/velero.md`, Restore test).
 
 ## Known quirks
 - **Runs as root by design.** `securityContext.runAsNonRoot: false` / `runAsUser: 0` is explicit, not an oversight — multi-user mode manages Linux accounts and uses `sudo` for runtime package installs inside the container, which needs root. The same comment reiterates the container is not externally exposed as the compensating control.

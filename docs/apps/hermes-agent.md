@@ -1,7 +1,7 @@
 # hermes-agent
 
 > **Namespace**  hermes-agent
-> **Source**     plain manifests, hand-rolled (not the upstream `ultraworkers/hermes-agent-helm-chart` — see Known quirks), image `nousresearch/hermes-agent:v0.23.3` (upstream switched from CalVer to SemVer tags; `.renovaterc.json5` pins Renovate to `v0.x`) (`kubernetes/apps/hermes-agent/hermes-agent/app/deployment.yaml`)
+> **Source**     plain manifests, hand-rolled (not the upstream `ultraworkers/hermes-agent-helm-chart` — see Known quirks), image `nousresearch/hermes-agent` (upstream switched from CalVer to SemVer tags; `.renovaterc.json5` pins Renovate to `v0.x`) (`kubernetes/apps/hermes-agent/hermes-agent/app/deployment.yaml`)
 > **Hostname**   none — no Service, no HTTPRoute
 
 ## What it does here

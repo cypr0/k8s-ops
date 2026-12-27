@@ -103,7 +103,7 @@ Merged as #200 (`a0dea39`).
 - [x] After merge: HelmRelease Ready on 2026.8.4 (rev 104), `geoip` restarts 0, both Deployments 2/2 available (19:16 UTC)
 - [ ] The four pods started at 19:13–19:15 got 429 and run without geo data until their next restart (see Trade-off); nothing to do unless geo data is wanted before then
 - [ ] Stop the `authentik-server` HPA flapping (since 2026-10-09, ~22 new pods a day): find what spikes CPU, then e.g. a longer `behavior.scaleDown` stabilization window or a request that matches the spikes. This is what burns the MaxMind quota. Fix merged as #201 (`3df8af7`, 5-minute scale-up window); tick once the daily count of new server pods has actually dropped.
-- [ ] Re-apply the worker CPU request of ~200m (deferred 2026-10-11 only because of this sidecar; now unblocked)
+- [x] (200m live, checked 2026-12-27) Re-apply the worker CPU request of ~200m (deferred 2026-10-11 only because of this sidecar; now unblocked)
 - [x] 2026.8.4 changes client-IP extraction to the **leftmost** `X-Forwarded-For` entry when the peer is a trusted proxy (goauthentik/authentik#26353). Behind Cloudflare, which appends to a client-supplied `X-Forwarded-For`, that entry may be client-controlled; check what authentik now logs as client IP and whether the reputation policy can be gamed. It could be gamed (verified live). Fixed by #203 (`e5bddcb`), where Envoy overwrites `X-Forwarded-For`. Re-probed 2026-10-17 ~20:10 UTC: a request via a Cloudflare edge carrying `X-Forwarded-For: 192.0.2.1` was logged with the real public IP, and LAN/VPN requests with `10.10.0.2` (after #205).
 - [ ] Upstream: authentik never loads a GeoIP database that appears after process start
 

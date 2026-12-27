@@ -17,7 +17,7 @@ The n8n Assistant (Instance AI) can only build workflows with a code sandbox. Th
 - **Depended on by:** n8n ([n8n.md](n8n.md)) via `N8N_SANDBOX_SERVICE_URL`.
 - **Depends on:**
   - OPNsense rules (outside the repo).
-  - Wazuh manager: agent `n8n-sandbox.cisotop.de`.
+  - Wazuh manager: agent `n8n-sandbox.${SECRET_DOMAIN}`.
   - 1Password items `n8n` and `wazuh`.
   - GitHub, for the role clone.
 
@@ -33,7 +33,7 @@ The n8n Assistant (Instance AI) can only build workflows with a code sandbox. Th
 | File | Purpose |
 | --- | --- |
 | `kubernetes/apps/automation/n8n-sandbox-ansible/ks.yaml` | Flux Kustomization. **No** `postBuild` substitution: the playbooks use `${VAR}` for the shell and compose |
-| `.../app/cronjob.yaml` | Nightly 03:45 UTC, `alpine:3.25.0`, workers only, `activeDeadlineSeconds: 3600` |
+| `.../app/cronjob.yaml` | Nightly 03:45 UTC, plain `alpine`, workers only, `activeDeadlineSeconds: 3600` |
 | `.../app/externalsecret.yaml` | `n8n-sandbox-ansible-secret` (see Secrets) |
 | `.../app/ciliumnetworkpolicy.yaml` | Egress: DNS, `192.168.50.10:22`, world 443 (apk, GitHub) |
 | `.../app/kustomization.yaml` | `configMapGenerator`: every file below lands flat in `/scripts` |

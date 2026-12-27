@@ -9,13 +9,13 @@ Fetches `assessment/metrics.prom` from the internal GitLab repository `isms/comp
 
 ## Architecture at a glance
 - **Depends on:** GitLab (namespace `gitlab`), specifically the internal Service `gitlab.gitlab.svc.cluster.local` to read the metrics file; SOPS-encrypted secret for the GitLab API token.
-- **Depended on by:** Prometheus (namespace `monitoring`) scrapes `/metrics` every 5 minutes to populate the compliance dashboard.
+- **Depended on by:** Prometheus (namespace `monitoring`) scrapes `/metrics` every minute to populate the compliance dashboard.
 
 ## Repo layout
 | File | Purpose |
 | --- | --- |
 | `kubernetes/apps/security/isms-exporter/ks.yaml` | Flux Kustomization; no postBuild substitution (same reasoning as isms-collector: the Python script contains no `${VAR}` to be mistaken for a Flux variable, and keeping the two ISMS components symmetrical is worth more than the flexibility) |
-| `kubernetes/apps/security/isms-exporter/app/deployment.yaml` | Deployment, Service, ServiceMonitor; runs `python:3.15-alpine` with the exporter script from the ConfigMap |
+| `kubernetes/apps/security/isms-exporter/app/deployment.yaml` | Deployment, Service, ServiceMonitor; runs `python:*-alpine` with the exporter script from the ConfigMap |
 | `kubernetes/apps/security/isms-exporter/app/configmap-exporter.yaml` | The exporter script itself (`exporter.py`), stdlib-only Python |
 | `kubernetes/apps/security/isms-exporter/app/secret.sops.yaml` | SOPS-encrypted GitLab API token |
 | `kubernetes/apps/security/isms-exporter/app/ciliumnetworkpolicy.yaml` | Ingress from Prometheus only; egress to kube-dns and GitLab's Workhorse container port 8181 |
@@ -44,7 +44,7 @@ None. The exporter is stateless; it caches the fetched metrics file in memory an
 - **Deliberately stdlib-only.** Nothing is installed on top of `python:*-alpine`, so the container runs as nobody (UID 65534) with a read-only root filesystem and there is no dependency to keep current. Same reasoning as paperless-exporter (`kubernetes/apps/security/isms-exporter/app/configmap-exporter.yaml`, `kubernetes/apps/security/isms-exporter/app/deployment.yaml`).
 - **Dedicated ServiceAccount with no API token.** The exporter talks to GitLab and to nothing else—it has no business holding a credential for the Kubernetes API. Also what the cluster's own Kyverno policies `restrict-default-serviceaccount` and `restrict-token-automount` (CIS 5.1.5, 5.1.6) require. An exporter for the compliance dashboard failing the cluster's compliance policies would be a poor start (`kubernetes/apps/security/isms-exporter/app/deployment.yaml`).
 - **fsGroup required for secret readability.** Kubelet owns secret volume files as root and only applies fsGroup as their group, so without `fsGroup: 65534` the 0440 mount is root-only and the exporter dies on startup with a PermissionError (`kubernetes/apps/security/isms-exporter/app/deployment.yaml`).
-- **Slow scrape interval by design.** The ServiceMonitor scrapes every 5 minutes with a 30-second timeout. The underlying file is regenerated once a day at most, after the collector commits a snapshot at 04:00 and the pipeline assesses it. A scrape is served from the exporter's cache either way, so a faster interval would buy nothing but series churn (`kubernetes/apps/security/isms-exporter/app/deployment.yaml`).
+- **Scrape every minute, fetch every 5.** The ServiceMonitor interval is 1m (30s timeout) because at 5m, Prometheus' lookback window, instant queries intermittently returned nothing and the dashboard showed "No data". A scrape is served from the cache; GitLab is still read only every 5 minutes (`kubernetes/apps/security/isms-exporter/app/deployment.yaml`).
 
 ## Common operations
 - **View logs:** `kubectl logs -n security deployment/isms-exporter`

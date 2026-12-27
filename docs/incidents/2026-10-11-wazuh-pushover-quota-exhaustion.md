@@ -118,14 +118,14 @@ The 200m change stays a deferred action item with the GeoIP check in front of it
 - [x] Alertmanager route and `ScrapeTargetSustainedDown` expression (tested against live config and 14 days of data)
 - [x] Firecrawl Job TTL (live: both CronJobs show 86400)
 - [ ] **After MaxMind's quota resets (expected 00:00 UTC):** confirm the two not-Ready worker pods become Ready (`kubectl logs -n security <pod> -c geoip --tail=2` shows `Sleeping for 48 hours`, no 429) and that the `authentik` HelmRelease turns Ready. If it is `Stalled` with `RetriesExceeded`, a bare reconcile will not retry: `flux suspend helmrelease authentik -n security` then `flux resume helmrelease authentik -n security`. Check that `authentik-server` was never restarted in the meantime; a server restart while the quota is gone is a full SSO outage.
-- [ ] Authentik worker CPU request to ~200m: tried and reverted (see "Side effect"). Re-apply only after `kubectl logs <authentik pod> -c geoip` shows no 429, ideally right after 00:00 UTC, and watch that `authentik-server` stays Ready. Until then `KubeHpaMaxedOut` fires as a 3-day warning.
+- [x] (200m live, checked 2026-12-27) Authentik worker CPU request to ~200m: tried and reverted (see "Side effect"). Re-apply only after `kubectl logs <authentik pod> -c geoip` shows no 429, ideally right after 00:00 UTC, and watch that `authentik-server` stays Ready. Until then `KubeHpaMaxedOut` fires as a 3-day warning.
 - [x] Postmortem written (this file)
 - [x] Live verification after Flux applied it (2026-10-11 ~12:11 UTC): the manager restarted at 12:00 UTC with the new rules and 0 unique level 10+ alerts appeared between 12:01 and 12:11 (before: ~6 per 10 minutes); the deployed notifier runs as `wazuh` and records no state when the post fails; Alertmanager's running route table shows root `null`, `critical` to `pushover`, `warning` to `pushover-warning`; `ScrapeTargetSustainedDown` has the new expression
 - [ ] Confirm over a full day that the quota is flat: it went from 9,141 (11:54 UTC) to 9,145 (12:11 UTC), +4 whose sender was not identified
 - [x] Deleted the six stale Failed Jobs in `hermes-agent` and the orphaned `node-collector-5c88744994` in `trivy-system`; `kubectl get jobs -A` shows no Failed Job
 - [ ] Monitor the quota itself: Pushover exposes `remaining` on the limits API, nothing here polls it. A small CronJob exporting it, with an alert at ~70% used, would have caught this on 2026-09-30.
 - [ ] Investigate why `firecrawl-nuq-reaper`/`-cleanup` failed on 2026-09-27 (`DeadlineExceeded`, ~10 minutes); only the symptom was handled here
-- [ ] Rule 5551 (PAM failures on Proxmox, 214 alerts, all from `151.237.100.194` against `root`) is still level 10 and now at most ~4 messages a day; that volume is a handful of lines, but a root-login probe against the PVE API deserves a look at whether the host should be reachable from the internet at all
+- [ ] Rule 5551 (PAM failures on Proxmox, 214 alerts, all from `one external address` against `root`) is still level 10 and now at most ~4 messages a day; that volume is a handful of lines, but a root-login probe against the PVE API deserves a look at whether the host should be reachable from the internet at all
 - [ ] Before the next audit-log-derived rule is paged, sample an hour of real events first
 
 ---

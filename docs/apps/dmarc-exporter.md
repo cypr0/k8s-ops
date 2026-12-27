@@ -42,7 +42,7 @@ No HTTPRoute — metrics only, on port 9797.
 - `CiliumNetworkPolicy`: exporter takes ingress from Prometheus and the kubelet on 9797, egress to DNS and `mailu-front:993`. The pruning job carries its own policy with DNS and 993 only. Both need the matching ingress rule on the `mailu` policy — Cilium requires both halves.
 
 ## Storage
-One 1 Gi `zfs-nfs` PVC holding only the deduplication state (report IDs seen in the last 7 days), so a redelivered report is not counted twice. `strategy: Recreate` and a single replica, because the volume is RWO and two pods would double-count.
+One 1 Gi `zfs-nfs` PVC holding the deduplication state (report IDs seen in the last 7 days), so a redelivered report is not counted twice, and `metrics.db`, from which the counters are restored at start-up (totals survive restarts). `strategy: Recreate` and a single replica, because the volume is RWO and two pods would double-count.
 
 ## Report retention
 `cronjob-prune.yaml`, Sundays at 04:40. The exporter moves each processed report into `Archive` and anything unparseable into `Invalid`; neither is ever emptied by the exporter itself.
@@ -67,7 +67,7 @@ It searches on IMAP `BEFORE`, which matches the message's **internal date** — 
 - Check what is being parsed: `kubectl logs -n mail -l app.kubernetes.io/name=dmarc-exporter`.
 
 ## TODOs / unknowns
-- No Grafana dashboard yet — deliberately deferred until real reports have arrived, so it can be built against the labels that are actually populated rather than against the documentation.
+- The Grafana dashboard is `kubernetes/apps/monitoring/grafana/dashboards/apps/dmarc.json`. The ServiceMonitor scrapes every minute: at 5m, Prometheus' lookback window, instant queries intermittently returned nothing.
 - No alert on `dmarc_reject_total` rising. Worth adding once a baseline exists; on a domain that sends this little, any rejection is probably worth knowing about.
 - `ruf` (forensic) reporting is not enabled. It carries message-level detail and therefore personal data; whether that is wanted has not been decided.
 

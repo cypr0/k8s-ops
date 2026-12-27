@@ -1,7 +1,7 @@
 # kubelet-csr-approver
 
 > **Namespace**  kube-system
-> **Source**     OCI chart `ghcr.io/postfinance/charts/kubelet-csr-approver` (tag 1.2.16)
+> **Source**     OCI chart `ghcr.io/postfinance/charts/kubelet-csr-approver` (`kubernetes/apps/kube-system/kubelet-csr-approver/app/ocirepository.yaml`)
 > **Hostname**   (internal only, no HTTPRoute)
 
 ## What it does here
@@ -9,12 +9,12 @@ Automatically approves kubelet serving-certificate CSRs so that each node's kube
 
 ## Architecture at a glance
 - **Depends on:** kube-apiserver (watches CSR resources, approves them via the certificates.k8s.io API)
-- **Depended on by:** No apps depend on this directly; it unblocks kubelet certificate rotation for all nodes. Without it, kubelets continue to function but present self-signed certificates, which breaks tooling that validates TLS (e.g., metrics scrapers hitting kubelet endpoints).
+- **Depended on by:** `metrics-server`, which verifies kubelet certificates, and `kubectl logs`/`exec` on every node: with `serverTLSBootstrap: true` (`talos/patches/global/machine-kubelet.yaml`), these and metrics fail on a node until its CSR is approved (pods keep running). The app must be running before that patch is applied; apply it one node at a time and check `kubectl get csr` in between.
 
 ## Repo layout
 | File | Purpose |
 | --- | --- |
-| `kubernetes/apps/kube-system/kubelet-csr-approver/app/helmrelease.yaml` | Chart version (1.2.16), approval policy (DNS regex, IP prefixes), replica count (2), resource limits |
+| `kubernetes/apps/kube-system/kubelet-csr-approver/app/helmrelease.yaml` | Approval policy (DNS regex, IP prefixes), replica count (2), resource limits |
 | `kubernetes/apps/kube-system/kubelet-csr-approver/app/ocirepository.yaml` | OCI chart source (PostFinance ghcr.io registry) |
 | `kubernetes/apps/kube-system/kubelet-csr-approver/app/ciliumnetworkpolicy.yaml` | Allows ingress from Prometheus (port 8080 metrics), egress to kube-apiserver |
 | `kubernetes/apps/kube-system/kubelet-csr-approver/ks.yaml` | Flux Kustomization, 1h reconcile interval |
@@ -33,7 +33,7 @@ None. This app is stateless.
 ## Known quirks
 - **Node IP allow-list is manual.** Adding a new node to the cluster requires editing `providerIpPrefixes` in `kubernetes/apps/kube-system/kubelet-csr-approver/app/helmrelease.yaml` to include the new node's IP as a `/32`. The comment in the HelmRelease notes that the allow-list is "the node IPs one by one, not the whole server LAN, which also holds the LoadBalancer VIPs"—this prevents a compromised node from requesting a certificate for a VIP it does not own.
 - **DNS resolution is bypassed.** `bypassDnsResolution: true` is set because node names (`k8s-cp-0`, `k8s-wrk-1`, etc.) are not in DNS—CoreDNS forwards to public resolvers, which cannot resolve these internal names. The app instead relies on the explicit IP allow-list and DNS name regex to validate CSRs (`kubernetes/apps/kube-system/kubelet-csr-approver/app/helmrelease.yaml`).
-- **Talos-specific context.** The comment in `kubernetes/apps/kube-system/kubelet-csr-approver/app/helmrelease.yaml` references `talos/patches/global/machine-kubelet.yaml` (not provided in these manifests), indicating that Talos is configured to request kubelet serving certificates with the `kubernetes.io/kubelet-serving` signer. Without this app, those CSRs would remain pending indefinitely.
+- **Talos side.** `talos/patches/global/machine-kubelet.yaml` sets `serverTLSBootstrap: true`, which makes each kubelet request its serving certificate with the `kubernetes.io/kubelet-serving` signer. Without this app those CSRs stay pending.
 
 ## Common operations
 - **Add a new node:** Edit `providerIpPrefixes` in `kubernetes/apps/kube-system/kubelet-csr-approver/app/helmrelease.yaml` to include the new node's IP as a `/32`, commit, push. Flux will reconcile within 1 hour (or force with `flux reconcile kustomization kubelet-csr-approver -n flux-system`). The new node's CSR will be approved once the updated policy is live.
@@ -42,8 +42,7 @@ None. This app is stateless.
 - **View approval logs:** `kubectl logs -n kube-system -l app.kubernetes.io/name=kubelet-csr-approver` — the app logs each CSR it evaluates and whether it was approved or denied (and why).
 
 ## TODOs / unknowns
-- The `talos/patches/global/machine-kubelet.yaml` file referenced in the HelmRelease comment was not provided, so the exact Talos kubelet configuration that triggers these CSRs cannot be verified from the manifests alone.
-- No incidents referencing this app were provided, so operational failure modes (e.g., what happens if both replicas crash, or if the IP allow-list is misconfigured) are not documented here.
+- No incident doc references this app, so operational failure modes (e.g., what happens if both replicas crash, or if the IP allow-list is misconfigured) are not documented here.
 
 ---
 **Secret/IP scan:** Clean. No ExternalSecrets, no resolved credentials, no public IPs (all IPs in `providerIpPrefixes` are RFC1918 `192.168.10.x/32`).

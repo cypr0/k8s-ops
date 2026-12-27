@@ -1,7 +1,7 @@
 # Collabora
 
 > **Namespace**  nextcloud
-> **Source**     `app-template` chart v5.1.0 via OCIRepository `oci://ghcr.io/bjw-s-labs/helm/app-template` (`kubernetes/apps/nextcloud/collabora/app/ocirepository.yaml`, `helmrelease.yaml`) — wraps the `collabora/code` and `collabora/languagetool` container images, not a dedicated Collabora Helm chart
+> **Source**     `app-template` chart via OCIRepository `oci://ghcr.io/bjw-s-labs/helm/app-template` (`kubernetes/apps/nextcloud/collabora/app/ocirepository.yaml`, `helmrelease.yaml`) — wraps the `collabora/code` and `collabora/languagetool` container images, not a dedicated Collabora Helm chart
 > **Hostname**   `collabora.${SECRET_DOMAIN}` (public, via `envoy-external`)
 
 ## What it does here
@@ -14,7 +14,7 @@ WOPI-protocol Office document editing/rendering backend for Nextcloud's `richdoc
 ## Repo layout
 | File | Purpose |
 | --- | --- |
-| `kubernetes/apps/nextcloud/collabora/app/ocirepository.yaml` | Chart source: `app-template` v5.1.0 |
+| `kubernetes/apps/nextcloud/collabora/app/ocirepository.yaml` | Chart source: `app-template` |
 | `kubernetes/apps/nextcloud/collabora/app/helmrelease.yaml` | `collabora/code` + `collabora/languagetool` image tags, env, probes, resources |
 | `kubernetes/apps/nextcloud/collabora/app/externalsecret.yaml` | Basic-auth credentials for the Collabora container |
 | `kubernetes/apps/nextcloud/collabora/app/httproute.yaml` | Public route via `envoy-external`, backend `collabora-app:9980` |
@@ -46,7 +46,7 @@ No PVC — Collabora is stateless; document content and editing state live in Ne
 - **`languagetool` is a sidecar, not a separate Deployment.** Both `app` and `languagetool` are containers under the single `collabora` controller, each exposed via its own Service (`collabora-app` / `collabora-languagetool`) — easy to mistake for two independently-scalable workloads when skimming the values.
 
 ## Common operations
-- Upgrade Collabora image: edit the `app` container's `image.tag` in `helmrelease.yaml` (Renovate opens these automatically, e.g. `89f1a85`), commit, push. `reloader.stakater.com/auto: "true"` means credential rotation also triggers a pod restart automatically.
+- Upgrade Collabora image: edit the `app` container's `image.tag` in `helmrelease.yaml` (Renovate opens these automatically), commit, push. `reloader.stakater.com/auto: "true"` means credential rotation also triggers a pod restart automatically.
 - Rotate credentials: update the `collabora` 1Password item, then `kubectl annotate externalsecret nextcloud-collabora-env -n nextcloud force-sync=$(date +%s)` (or wait for the 1h `refreshInterval`).
 - Pause reconciliation: `flux suspend kustomization collabora -n flux-system` / `flux suspend helmrelease collabora -n nextcloud`.
 - Debugging a WOPI editing failure: check whether it's a 403 (allowlist/host-verification problem) vs. a timeout (network-policy/DNS problem) first — per the quirk above, both have happened here for related-but-distinct reasons.

@@ -1,11 +1,11 @@
 # Cloudflare DNS (external-dns)
 
 > **Namespace**  network
-> **Source**     `oci://ghcr.io/home-operations/charts-mirror/external-dns`, chart `external-dns` tag `1.21.1` (`kubernetes/apps/network/cloudflare-dns/app/ocirepository.yaml`, `helmrelease.yaml`) — upstream project is `kubernetes-sigs/external-dns`, configured here with `provider: cloudflare`
+> **Source**     `oci://ghcr.io/home-operations/charts-mirror/external-dns`, chart `external-dns` (`kubernetes/apps/network/cloudflare-dns/app/ocirepository.yaml`, `helmrelease.yaml`) — upstream project is `kubernetes-sigs/external-dns`, configured here with `provider: cloudflare`
 > **Hostname**   none of its own — not exposed via HTTPRoute. It *creates* DNS records for other apps' public hostnames.
 
 ## What it does here
-Runs upstream `external-dns` against the Cloudflare API to keep public DNS records in sync with two sources: HTTPRoutes parented to the `envoy-external` Gateway, and explicit `DNSEndpoint` CRDs (`extraArgs: --gateway-name=envoy-external`, `sources: [crd, gateway-httproute]`). It manages five Cloudflare zones in the same "Rosch Domains" account — `${SECRET_DOMAIN}` (primary) plus four separate apex domains: `${SECRET_SECOND_DOMAIN}` (originally added for the now-removed portfolio site, also Philipp's personal Mailu mail domain), `${SECRET_THIRD_DOMAIN}`/`${SECRET_FOURTH_DOMAIN}`/`${SECRET_FIFTH_DOMAIN}` (added later purely as Mailu-hosted personal mail domains — see `docs/apps/mailu.md`) — and is deliberately scoped to public-facing routes only; internal-only apps behind the `envoy-internal` Gateway are resolved instead by `k8s-gateway`'s split-horizon DNS, not by this controller.
+Runs upstream `external-dns` against the Cloudflare API to keep public DNS records in sync with two sources: HTTPRoutes parented to the `envoy-external` Gateway, and explicit `DNSEndpoint` CRDs (`extraArgs: --gateway-name=envoy-external`, `sources: [crd, gateway-httproute]`). It manages five Cloudflare zones in the same Cloudflare account — `${SECRET_DOMAIN}` (primary) plus four separate apex domains: `${SECRET_SECOND_DOMAIN}` (originally added for the now-removed portfolio site, also a personal Mailu mail domain), `${SECRET_THIRD_DOMAIN}`/`${SECRET_FOURTH_DOMAIN}`/`${SECRET_FIFTH_DOMAIN}` (added later purely as Mailu-hosted personal mail domains — see `docs/apps/mailu.md`) — and is deliberately scoped to public-facing routes only; internal-only apps behind the `envoy-internal` Gateway are resolved instead by `k8s-gateway`'s split-horizon DNS, not by this controller.
 
 ## Architecture at a glance
 - **Depends on:**
@@ -13,9 +13,9 @@ Runs upstream `external-dns` against the Cloudflare API to keep public DNS recor
   - CoreDNS (`kube-dns` in `kube-system`) for its own DNS resolution, and `kube-apiserver` to watch `HTTPRoute`/`DNSEndpoint`/`Service` — both explicit egress rules.
   - The public Cloudflare API (`toEntities: [world]`, port 443 only) — this is the one app in `network` whose CNP intentionally allows egress to the whole internet, scoped to 443.
 - **Depended on by:**
-  - HTTPRoutes parented to Gateway `envoy-external`: `nextcloud`, `whiteboard`, `collabora`, `flux-instance`, `authentik`, and `echo`'s inline HTTPRoute.
+  - HTTPRoutes parented to Gateway `envoy-external`: `nextcloud`, `whiteboard`, `collabora`, `flux-instance`, `authentik`, `immich`, `calendar-public`, and `echo`'s inline HTTPRoute.
   - `DNSEndpoint` CRDs: `cloudflare-tunnel`'s (the tunnel's CNAME record) and `mailu`'s (`kubernetes/apps/mail/mailu/app/dnsendpoint.yaml`) — by far the largest consumer, publishing DKIM/DMARC/autoconfig/autodiscover records across all four secondary domains (`${SECRET_SECOND_DOMAIN}` through `${SECRET_FIFTH_DOMAIN}`), plus `mail.${SECRET_DOMAIN}`'s own A record and `webmail.${SECRET_DOMAIN}`'s CNAME. MX, apex SPF TXT, and SRV records for those domains are created directly via the Cloudflare API instead — see `docs/apps/mailu.md` for why `external-dns` can't handle those record types/positions. If `cloudflare-dns`'s `domainFilters` doesn't include a CRD's zone, `external-dns` silently ignores that `DNSEndpoint` — no error, just no record.
-  - **Not** depended on by anything behind `envoy-internal` (`open-webui`, `gatus`, `grafana`, `wazuh`, `paperless-ngx`, and `nextcloud`'s internal listener) — those resolve via `k8s-gateway` instead, a separate internal-only DNS path this app has no role in.
+  - **Not** depended on by anything behind `envoy-internal` (`open-webui`, `gatus`, `grafana`, `wazuh`, `paperless-ngx`, `gitlab`, `n8n`, and `nextcloud`'s internal listener) — those resolve via `k8s-gateway` instead, a separate internal-only DNS path this app has no role in.
 
 ## Repo layout
 | File | Purpose |

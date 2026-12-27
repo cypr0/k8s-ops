@@ -4,10 +4,9 @@ Per-app operational docs, one file per app, generated per the contract in
 [`../prompts/app-docs-campaign.md`](../prompts/app-docs-campaign.md) from the
 skeleton at [`../templates/app-readme.md`](../templates/app-readme.md).
 
-Every app under `kubernetes/apps/` has a doc as of 2026-09-01 (54 apps,
-matching every leaf directory in `kubernetes/apps/` one-for-one). New apps
-added after this date won't have one yet until the campaign catches up —
-check here before assuming a gap means "not interesting."
+Every app under `kubernetes/apps/` has a doc; all of them were compared with the
+manifests on 2026-12-27. Runbooks that are not about a single app:
+[`../talos-upgrade.md`](../talos-upgrade.md).
 
 ## Index
 
@@ -24,7 +23,6 @@ check here before assuming a gap means "not interesting."
 | Cloudflare Tunnel | network | [cloudflare-tunnel.md](cloudflare-tunnel.md) |
 | CloudNativePG | database | [cloudnative-pg.md](cloudnative-pg.md) |
 | Collabora | nextcloud | [collabora.md](collabora.md) |
-| collector | isms | [collector.md](collector.md) |
 | CoreDNS | kube-system | [coredns.md](coredns.md) |
 | csi-driver-nfs | kube-system | [csi-driver-nfs.md](csi-driver-nfs.md) |
 | DMARC Exporter | mail | [dmarc-exporter.md](dmarc-exporter.md) |
@@ -66,6 +64,7 @@ check here before assuming a gap means "not interesting."
 | paperless-ngx | paperless | [paperless-ngx.md](paperless-ngx.md) |
 | plugin-barman-cloud | database | [plugin-barman-cloud.md](plugin-barman-cloud.md) |
 | Proxmox Ansible | automation | [proxmox-ansible.md](proxmox-ansible.md) |
+| pve-audit (Proxmox host, declared state) | automation | [pve-audit.md](pve-audit.md) |
 | Reloader | kube-system | [reloader.md](reloader.md) |
 | retry | velero | [retry.md](retry.md) |
 | Spegel | kube-system | [spegel.md](spegel.md) |
