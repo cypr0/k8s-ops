@@ -1,0 +1,81 @@
+---
+# Compares the Proxmox host with its declared state (playbooks/pve_state.yml)
+# once a day and fails on any difference. Reads only; docs/apps/pve-audit.md.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pve-audit
+spec:
+  # After the nightly proxmox-ansible run (03:15 UTC).
+  schedule: "30 6 * * *"
+  timeZone: Europe/Berlin
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      # Drift does not go away by trying again.
+      backoffLimit: 0
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: pve-audit
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: audit
+              image: docker.io/library/alpine:3.25.1
+              command:
+                - "/bin/sh"
+                - "/scripts/run.sh"
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: PVE_HOST
+                  value: 192.168.10.0
+                - name: PVE_PLAYBOOK
+                  value: audit.yml
+                - name: PVE_DOMAIN
+                  value: "${SECRET_DOMAIN}"
+                - name: PVE_WAN_IPV4
+                  value: "${SECRET_MAIL_PUBLIC_IP}"
+                - name: PVE_IPV6_PREFIX
+                  value: "${SECRET_PVE_IPV6_PREFIX}"
+              # root only for `apk add` at start, like the other Ansible jobs.
+              securityContext:
+                runAsUser: 0
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - "ALL"
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 384Mi
+              volumeMounts:
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: ssh-key, mountPath: /secrets, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: scripts
+              configMap:
+                name: pve-audit
+            - name: tmp
+              emptyDir:
+                medium: Memory
+                sizeLimit: 128Mi
+            # The key proxmox-ansible connects with.
+            - name: ssh-key
+              secret:
+                secretName: proxmox-ansible-credentials
+                defaultMode: 0400
+                items:
+                  - {key: PROXMOX_ANSIBLE_SSH_KEY, path: ssh_key}

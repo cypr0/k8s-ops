@@ -1,0 +1,42 @@
+auto lo
+iface lo inet loopback
+
+auto enp5s0
+iface enp5s0 inet static
+	address {{ wan_ipv4 }}/26
+	gateway {{ (wan_ipv4 ~ "/26") | pve_first_host }}
+        post-up sysctl -w net.ipv4.ip_forward=1
+        post-up sysctl -w net.ipv6.conf.all.forwarding=1
+        post-up iptables -t nat -A PREROUTING -i enp5s0 -p tcp -m multiport ! --dport 22,8006 -j DNAT --to 192.168.100.1
+        post-up iptables -t nat -A PREROUTING -i enp5s0 -p udp -j DNAT --to 192.168.100.1
+        post-up iptables -A INPUT -i enp5s0 -p tcp -m multiport --dports 111,2049,20048,20049,20050 -j DROP
+        post-up iptables -A INPUT -i enp5s0 -p udp -m multiport --dports 111,2049,20048,20050 -j DROP
+
+iface enp5s0 inet6 static
+	address {{ ipv6_prefix }}:abcd::11/128
+	gateway fe80::1
+
+auto vmbr0
+iface vmbr0 inet static
+	address 192.168.100.0/31
+	bridge-ports none
+	bridge-stp off
+	bridge-fd 0
+        post-up iptables -t nat -A POSTROUTING -s '192.168.100.1/31' -o enp5s0 -j MASQUERADE
+	post-down iptables -t nat -D POSTROUTING -s '192.168.100.1/31' -o enp5s0 -j MASQUERADE
+
+iface vmbr0 inet6 static
+	address {{ ipv6_prefix }}:abcd::1336/127
+	up ip route add {{ ipv6_prefix }}::/64 via {{ ipv6_prefix }}:abcd::1337
+
+auto vmbr1
+iface vmbr1 inet static
+	address 192.168.10.0/24
+        post-up ip route add 192.168.200.0/24 via 192.168.10.1
+        post-up ip route add 10.10.0.0/24 via 192.168.10.1
+        post-up ip route add 192.168.40.0/24 via 192.168.10.1
+	bridge-ports none
+	bridge-stp off
+	bridge-fd 0
+
+source /etc/network/interfaces.d/*

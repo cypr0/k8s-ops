@@ -1,0 +1,6 @@
+auto vmbr2
+iface vmbr2 inet manual
+	bridge-ports none
+	bridge-stp off
+	bridge-fd 0
+	post-up sysctl -qw net.ipv6.conf.vmbr2.disable_ipv6=1

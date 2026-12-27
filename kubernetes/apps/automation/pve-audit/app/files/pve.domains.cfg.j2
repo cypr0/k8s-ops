@@ -1,0 +1,16 @@
+pve: pve
+	comment Proxmox VE authentication server
+
+openid: authentik
+	comment Authentik OIDC
+	issuer-url https://id.{{ domain }}/application/o/proxmox/
+	autocreate 1
+	default 1
+	groups-autocreate 1
+	groups-claim groups
+	query-userinfo 1
+	scopes email profile proxmox groups
+	username-claim username
+
+pam: pam
+	comment Linux PAM standard authentication

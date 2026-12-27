@@ -11,3 +11,4 @@ resources:
   - ./proxmox-ansible/ks.yaml
   - ./n8n-sandbox-ansible/ks.yaml
   - ./config-backup/ks.yaml
+  - ./pve-audit/ks.yaml

@@ -1,0 +1,13 @@
+---
+# Values that must not be in the public repository (from cluster-secrets).
+domain: "{{ lookup('env', 'PVE_DOMAIN') }}"
+wan_ipv4: "{{ lookup('env', 'PVE_WAN_IPV4') }}"
+ipv6_prefix: "{{ lookup('env', 'PVE_IPV6_PREFIX') }}"
+acme_account: "le-{{ domain.split('.')[0] }}-prod"
+pve_secrets:
+  wan-gateway: "{{ (wan_ipv4 ~ '/26') | pve_first_host }}"
+  wan-ipv4: "{{ wan_ipv4 }}"
+  ipv6-prefix: "{{ ipv6_prefix }}"
+  domain: "{{ domain }}"
+vms_declared: "{{ pve_vms | pve_vm_declared(pve_vm_defaults, pve_vm_roles) }}"
+vms_actual: "{{ dict(vm_files.files | map(attribute='path') | map('basename') | map('regex_replace', '\\.conf$', '') | zip(vm_texts.results | map(attribute='content') | map('b64decode'))) }}"
