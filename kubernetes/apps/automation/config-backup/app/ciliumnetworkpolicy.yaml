@@ -1,0 +1,44 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: config-backup
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: config-backup
+  ingress: []
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    # git clone via the Service; post-DNAT container port (see gitlab's CNP).
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": gitlab
+            app.kubernetes.io/name: gitlab
+      toPorts:
+        - ports:
+            - port: "8181"
+              protocol: TCP
+    # OPNsense API, one GET for the time of the last config change.
+    - toCIDR:
+        - 192.168.10.1/32
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+    # S3 (Intercolo). The endpoint is a secret, hence no toFQDNs rule.
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

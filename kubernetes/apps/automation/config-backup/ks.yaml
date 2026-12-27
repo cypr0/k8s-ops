@@ -1,0 +1,27 @@
+---
+# postBuild only for ${SECRET_DOMAIN} in the CronJob. The scripts opt out of
+# substitution with an annotation (app/kustomization.yaml), so that their
+# shell variables survive.
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: config-backup
+  namespace: flux-system
+spec:
+  interval: 1h
+  path: ./kubernetes/apps/automation/config-backup/app
+  dependsOn:
+    - name: external-secrets-stores
+      namespace: security
+  postBuild:
+    substituteFrom:
+      - name: cluster-secrets
+        kind: Secret
+  prune: true
+  retryInterval: 2m
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  targetNamespace: automation
+  wait: false
