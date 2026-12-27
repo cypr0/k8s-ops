@@ -38,11 +38,13 @@ deb13cis_rule_1_3_1_3: false
 # No IPv6 in the SANDBOX segment; disable it (3.1.1).
 deb13cis_ipv6_required: false
 
-## Section 2 – time: same two Cloudflare servers as the cluster and the PVE
-## host (cluster.toml ntp_servers), the owner's "one time source" condition.
+## Section 2 – time: OPNsense first, Cloudflare as the reserve, like the
+## cluster and the PVE host (the owner's "one time source" condition).
 deb13cis_time_sync_tool: chrony
 deb13cis_time_pool: []
 deb13cis_time_servers:
+  - name: 192.168.50.1
+    options: iburst prefer
   - name: 162.159.200.1
     options: iburst
   - name: 162.159.200.123

@@ -1,6 +1,10 @@
+---
 machine:
   time:
     disabled: false
+    # Tried in this order: OPNsense, the common time source of all hosts,
+    # then Cloudflare.
     servers:
+      - 192.168.10.1
       - 162.159.200.1
       - 162.159.200.123
