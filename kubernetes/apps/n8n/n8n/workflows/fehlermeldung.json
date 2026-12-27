@@ -1,0 +1,93 @@
+{
+  "id": "Fehlermeldung001",
+  "name": "System: Fehlermeldung bei gescheiterten Workflows",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "name": "Workflow gescheitert",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "id": "5b0f6c1e-0001-4000-8000-000000000001"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pushover is an outside service: the error text can quote a document title,\n// an address or a mail, so only names, the status code and the id go out.\nconst RUHE_STUNDEN = 6;\nconst d = $input.first().json;\nconst ex = d.execution || {}, tr = d.trigger || {};\nconst wf = d.workflow || {};\nconst err = ex.error || tr.error || {};\nconst knoten = ex.lastNodeExecuted || (err.node && err.node.name) || (ex.id ? 'unbekannt' : 'Auslöser');\nconst roh = String(err.httpCode || err.statusCode || err.status || (err.cause && (err.cause.httpCode || err.cause.status || err.cause.code)) || err.code || '');\nconst code = /^[A-Z0-9_]{2,30}$/.test(roh) ? roh : '';\n\n// One message per workflow and step within the quiet period, so that a dead\n// mailbox or API does not send one per attempt. The next one gives the count.\nconst jetzt = Date.now(), ruhe = RUHE_STUNDEN * 3600e3;\nconst speicher = $getWorkflowStaticData('global');\nconst gemeldet = speicher.gemeldet = speicher.gemeldet || {};\nfor (const k of Object.keys(gemeldet)) if (jetzt - gemeldet[k].zeit > 7 * 24 * 3600e3) delete gemeldet[k];\nconst schluessel = (wf.id || '?') + '|' + knoten;\nconst alt = gemeldet[schluessel];\nif (alt && jetzt - alt.zeit < ruhe) { alt.unterdrueckt++; return []; }\nconst zeilen = ['Schritt: ' + knoten];\nif (code) zeilen.push('Code: ' + code);\nif (ex.id) zeilen.push('Ausführung: ' + ex.id);\nif (alt && alt.unterdrueckt) zeilen.push('Seit der letzten Meldung weitere Fehler: ' + alt.unterdrueckt);\ngemeldet[schluessel] = { zeit: jetzt, unterdrueckt: 0 };\nreturn [{ json: { titel: 'n8n: Fehler in „' + (wf.name || 'unbekannt') + '“', meldung: zeilen.join('\\n') } }];\n"
+      },
+      "name": "Meldung",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "id": "5b0f6c1e-0001-4000-8000-000000000002"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.pushover.net/1/messages.json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpCustomAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ title: $json.titel, message: $json.meldung }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "name": "Pushover",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "id": "5b0f6c1e-0001-4000-8000-000000000003",
+      "retryOnFail": true,
+      "maxTries": 5,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "httpCustomAuth": {
+          "id": "PushoverN8n00001",
+          "name": "Pushover (n8n)"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Workflow gescheitert": {
+      "main": [
+        [
+          {
+            "node": "Meldung",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Meldung": {
+      "main": [
+        [
+          {
+            "node": "Pushover",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Berlin",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "callerPolicy": "workflowsFromSameOwner"
+  }
+}

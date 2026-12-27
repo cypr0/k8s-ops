@@ -56,6 +56,12 @@ None. Workflows, credentials, executions and binary data (`N8N_DEFAULT_BINARY_DA
 
 - **Sandbox CA in a ConfigMap.** The VM's TLS proxy uses a private CA (valid to 2036-12-10); n8n trusts it through `NODE_EXTRA_CA_CERTS`, which Node.js reads only at start. After a VM rebuild, replace `configmap-sandbox-ca.yaml` with the new CA; Reloader restarts the pod.
 
+## Failure alerts
+
+- **A workflow run fails:** the workflow "System: Fehlermeldung bei gescheiterten Workflows" (`workflows/fehlermeldung.json`) sends a Pushover message. New workflows need `errorWorkflow` in their settings, see `workflows/README.md`.
+- **A workflow is inactive:** Prometheus alert `N8nWorkflowInactive`.
+- **n8n is down:** the generic `TargetDown`. Until 2026-12-27 it fired permanently, because port 5678 was missing in the egress list of the `prometheus` CiliumNetworkPolicy.
+
 ## Common operations
 - First login: open `https://n8n.${SECRET_DOMAIN}`, create the owner account, then enable MFA under *Settings → Personal*.
 - Check the sandbox path from the pod: `kubectl exec -n n8n deploy/n8n -c app -- node -e "fetch('https://192.168.50.10:8443/healthz').then(r=>r.text()).then(console.log)"` should print `{"status":"ok"}`.

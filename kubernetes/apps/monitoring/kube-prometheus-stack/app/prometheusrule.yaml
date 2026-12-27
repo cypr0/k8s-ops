@@ -331,3 +331,61 @@ spec:
           for: 1h
           labels:
             severity: warning
+    # Flux retries quietly, and a HelmRelease that rolled back keeps the old
+    # version running, so nothing else fails: Firecrawl sat on a two-week-old
+    # image in December 2026 before anybody noticed. max by () drops the
+    # reason and revision labels, which change on every retry and would restart
+    # the `for` clock. Suspended resources are skipped on purpose.
+    - name: flux
+      rules:
+        - alert: FluxResourceNotReady
+          annotations:
+            description: '{{ $labels.kind }} {{ $labels.exported_namespace }}/{{ $labels.name }} has been failing for 30m. A HelmRelease in this state may have rolled back and keep running the old version. Check `flux get all -A --status-selector ready=false`.'
+            summary: A Flux resource is failing.
+          expr: max by (kind, exported_namespace, name) (flux_resource_info{ready="False", suspended="False"}) > 0
+          for: 30m
+          labels:
+            severity: warning
+        # "Unknown" is a reconcile in progress. The longest legitimate one is
+        # a slow start-up migration (Nextcloud, Open WebUI).
+        - alert: FluxResourceStuck
+          annotations:
+            description: '{{ $labels.kind }} {{ $labels.exported_namespace }}/{{ $labels.name }} has been reconciling for 2h without a result.'
+            summary: A Flux resource is stuck reconciling.
+          expr: max by (kind, exported_namespace, name) (flux_resource_info{ready="Unknown", suspended="False"}) > 0
+          for: 2h
+          labels:
+            severity: warning
+    # Relative to the planned renewal, not a fixed number of days: the public
+    # certificates live 160h and are normally renewed two days before expiry.
+    - name: certificates
+      rules:
+        - alert: CertificateRenewalOverdue
+          annotations:
+            description: 'Certificate {{ $labels.exported_namespace }}/{{ $labels.name }} should have been renewed more than 6h ago. Check `kubectl -n {{ $labels.exported_namespace }} describe certificate {{ $labels.name }}` and its CertificateRequest and Challenge.'
+            summary: A certificate renewal is overdue.
+          expr: time() - max by (exported_namespace, name) (certmanager_certificate_renewal_timestamp_seconds > 0) > 21600
+          for: 10m
+          labels:
+            severity: warning
+        - alert: CertificateExpiresSoon
+          annotations:
+            description: 'Certificate {{ $labels.exported_namespace }}/{{ $labels.name }} expires in less than 24h and has not been renewed.'
+            summary: A certificate is about to expire.
+          expr: min by (exported_namespace, name) (certmanager_certificate_expiration_timestamp_seconds > 0) - time() < 86400
+          for: 10m
+          labels:
+            severity: critical
+    # Failed runs are reported by n8n itself (workflow "Fehlermeldung"). This
+    # covers what it cannot see: `n8n import:workflow` deactivates a workflow
+    # until it is published again, and an inactive one never fails.
+    - name: n8n
+      rules:
+        - alert: N8nWorkflowInactive
+          annotations:
+            description: 'n8n has fewer active workflows than within the last 24h. Publish the missing one again; if it was switched off on purpose, this clears after a day.'
+            summary: An n8n workflow was deactivated.
+          expr: max(n8n_active_workflow_count) < max(max_over_time(n8n_active_workflow_count[24h]))
+          for: 15m
+          labels:
+            severity: warning
