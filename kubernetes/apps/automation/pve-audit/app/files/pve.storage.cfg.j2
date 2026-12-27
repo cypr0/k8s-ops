@@ -1,0 +1,21 @@
+dir: local
+	path /var/lib/vz
+	content import,vztmpl,iso,backup
+
+zfspool: zfs-vms
+	pool rpool/vms
+	content images,rootdir
+	mountpoint /rpool/vms
+	sparse 0
+
+dir: zfs-isos
+	path /rpool/isos
+	content iso
+	prune-backups keep-all=1
+	shared 0
+
+zfspool: zfs-k8s
+	pool rpool/k8s
+	content images,rootdir
+	mountpoint /rpool/k8s-rwx
+	sparse 0

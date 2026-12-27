@@ -1,0 +1,27 @@
+---
+# Sets the harmless VM settings from pve_state.yml (pve_vm_apply_keys: start
+# order, autostart, name, tags). They change the VM's definition only, not the
+# running machine. Started by hand, see docs/apps/pve-audit.md.
+- name: Apply the harmless VM settings
+  hosts: all
+  become: true
+  gather_facts: false
+  vars_files:
+    - pve_state.yml
+    - vars.yml
+  tasks:
+    - name: Read the VMs
+      ansible.builtin.import_tasks: read_vms.yml
+
+    - name: Set what differs
+      ansible.builtin.command:
+        argv:
+          - qm
+          - set
+          - "{{ item[0] }}"
+          - "--{{ item[1] }}"
+          - "{{ item[2] }}"
+      loop: "{{ vms_actual | pve_vm_changes(vms_declared, pve_vm_apply_keys) }}"
+      loop_control:
+        label: "VM {{ item[0] }}: {{ item[1] }} = {{ item[2] }}"
+      changed_when: true

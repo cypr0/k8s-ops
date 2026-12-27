@@ -1,0 +1,35 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: pve-audit
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: pve-audit
+  ingress: []
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    # SSH to the Proxmox host. Its vmbr1 address really is .0.
+    - toCIDR:
+        - 192.168.10.0/32
+      toPorts:
+        - ports:
+            - port: "22"
+              protocol: TCP
+    # apk add (Alpine mirror).
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

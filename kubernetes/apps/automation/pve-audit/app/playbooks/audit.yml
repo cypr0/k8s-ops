@@ -1,0 +1,97 @@
+---
+# Compares the Proxmox host with pve_state.yml. Read only: find, slurp and
+# commands that only print. Fails if anything differs, which raises the
+# PveAuditFailed alert.
+- name: Audit the Proxmox host
+  hosts: all
+  become: true
+  gather_facts: false
+  vars_files:
+    - pve_state.yml
+    - vars.yml
+  tasks:
+    - name: Read the VMs
+      ansible.builtin.import_tasks: read_vms.yml
+
+    - name: Read the declared files
+      ansible.builtin.slurp:
+        src: "{{ item.path }}"
+      loop: "{{ pve_files }}"
+      loop_control:
+        label: "{{ item.path }}"
+      register: files
+      # A missing file is a finding, not an error; anything else is.
+      failed_when: files is failed and 'not found' not in (files.msg | default('')) and 'No such file' not in (files.msg | default(''))
+
+    - name: Read the users and permissions
+      ansible.builtin.slurp:
+        src: /etc/pve/user.cfg
+      register: user_cfg
+
+    - name: List the ZFS filesystems
+      ansible.builtin.command: zfs list -H -t filesystem -o name
+      register: zfs_list
+      changed_when: false
+
+    - name: Read the ZFS properties set by hand
+      ansible.builtin.command: zfs get -Hp -s local -t filesystem -o name,property,value all
+      register: zfs_props
+      changed_when: false
+
+    - name: Read the health of the pools
+      ansible.builtin.command: zpool status -x
+      register: zpool
+      changed_when: false
+
+    - name: List the disks
+      ansible.builtin.command: smartctl --scan-open -j
+      register: disk_scan
+      changed_when: false
+
+    # smartctl's exit code is a bit mask; the report says what is wrong.
+    - name: Read the disks' health
+      ansible.builtin.command: smartctl -j -a {{ item.name }}
+      loop: "{{ (disk_scan.stdout | from_json).devices }}"
+      loop_control:
+        label: "{{ item.name }}"
+      register: disks
+      changed_when: false
+      failed_when: "'smart_status' not in disks.stdout"
+
+    - name: Run the CIS checks (the script the Wazuh agent uses)
+      ansible.builtin.command: /usr/local/lib/isms/pve-sca --all
+      register: cis
+      changed_when: false
+      failed_when: false
+
+    - name: Compare the files
+      ansible.builtin.set_fact:
+        file_findings: >-
+          {{ file_findings | default([])
+             + ((item.content | b64decode) if item.content is defined else none)
+             | pve_file_drift(lookup('ansible.builtin.template', '/scripts/' ~ item.item.template), item.item.path, item.item.ignore | default(none)) }}
+      loop: "{{ files.results }}"
+      loop_control:
+        label: "{{ item.item.path }}"
+      no_log: true
+
+    - name: Collect the findings
+      ansible.builtin.set_fact:
+        findings: >-
+          {{ (file_findings
+              + (vms_actual | pve_vm_drift(vms_declared, pve_vm_ignore))
+              + (zfs_list.stdout | pve_zfs_drift(zfs_props.stdout, pve_zfs))
+              + (user_cfg.content | b64decode | pve_access_drift(pve_users, pve_tokens, pve_group_members, pve_acl))
+              + ([] if zpool.stdout == 'all pools are healthy' else ['ZFS pool: ' ~ (zpool.stdout_lines | join(' '))])
+              + (disks.results | map(attribute='stdout') | pve_disk_findings(pve_disk_max_wear_percent))
+              + (cis.stdout | pve_cis_drift(pve_cis_accepted)))
+             | pve_mask(pve_secrets) }}
+      no_log: true
+
+    - name: Result
+      ansible.builtin.assert:
+        that: findings | length == 0
+        success_msg: >-
+          No drift: {{ pve_files | length }} files, {{ vms_actual | length }} VMs, {{ pve_zfs | length }} ZFS filesystems,
+          users and permissions, {{ disks.results | length }} disks and the CIS checks are as declared.
+        fail_msg: "{{ findings }}"

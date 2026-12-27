@@ -1,0 +1,40 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/kustomization
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ./cronjob.yaml
+  - ./ciliumnetworkpolicy.yaml
+# All files land flat in /scripts (playbooks refer to each other by name).
+configMapGenerator:
+  - name: pve-audit
+    files:
+      - files/apt.ceph.sources.j2
+      - files/apt.debian.sources.j2
+      - files/apt.proxmox.sources.j2
+      - files/apt.pve-enterprise.sources.j2
+      - files/exports.j2
+      - files/hostname.j2
+      - files/hosts.j2
+      - files/kernel-cmdline.j2
+      - files/modprobe.zfs.conf.j2
+      - files/network.interfaces.j2
+      - files/network.vmbr2.j2
+      - files/nfs-kernel-server.j2
+      - files/nfs.conf.j2
+      - files/pve.datacenter.cfg.j2
+      - files/pve.domains.cfg.j2
+      - files/pve.node.config.j2
+      - files/pve.storage.cfg.j2
+      - files/resolv.conf.j2
+      - playbooks/apply.yml
+      - playbooks/audit.yml
+      - playbooks/pve_state.yml
+      - playbooks/read_vms.yml
+      - playbooks/vars.yml
+      - scripts/known_hosts
+      - scripts/pve_state.py
+      - scripts/run.sh
+    options:
+      annotations:
+        kustomize.toolkit.fluxcd.io/substitute: disabled

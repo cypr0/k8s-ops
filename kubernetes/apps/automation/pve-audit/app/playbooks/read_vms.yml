@@ -1,0 +1,23 @@
+---
+- name: The secret values must have come through
+  ansible.builtin.assert:
+    that:
+      - domain | length > 0
+      - wan_ipv4 is match('^[0-9.]+$')
+      - ipv6_prefix | length > 0
+    fail_msg: a key is missing in cluster-secrets (see vars.yml)
+    quiet: true
+
+- name: Find the VM definitions
+  ansible.builtin.find:
+    paths: /etc/pve/nodes/proxmox/qemu-server
+    patterns: "*.conf"
+  register: vm_files
+
+- name: Read the VM definitions
+  ansible.builtin.slurp:
+    src: "{{ item.path }}"
+  loop: "{{ vm_files.files }}"
+  loop_control:
+    label: "{{ item.path | basename }}"
+  register: vm_texts
