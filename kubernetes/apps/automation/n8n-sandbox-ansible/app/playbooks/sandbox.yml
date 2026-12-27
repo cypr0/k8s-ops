@@ -23,11 +23,12 @@
   vars:
     sandbox_dir: /opt/n8n-sandbox
     tls_dir: /etc/n8n-sandbox/tls
-    sandbox_version: "1.19.0"
+    # Renovate updates these three together (customManagers in .renovaterc.json5);
+    # upstream only supports them on the same version. The nightly run rolls them out.
     sandbox_images:
-      api: "ghcr.io/n8n-io/n8n-sandbox-service-api:1.19.0@sha256:052c3e2eb273d6b001307b878e6b8ce99467b3f18fbfeb810cea9909c92eac86"
-      runner: "ghcr.io/n8n-io/n8n-sandbox-service-runner-dind:1.19.0@sha256:2bc1aae09488295fddd29e1af772f4b703a7807c1ab6773b3008d9d4026fd5f4"
-      sandbox: "ghcr.io/n8n-io/n8n-sandbox-service-sandbox:1.19.0@sha256:83d7cf8eb48ec0a5098f66fed2d02939490065f57e83f59a78e8fd9c0428d953"
+      api: "ghcr.io/n8n-io/n8n-sandbox-service-api:1.20.0@sha256:7a94255f7438e3ad012284336d19ee37e376c049b099136976d4e00134dd7cf7"
+      runner: "ghcr.io/n8n-io/n8n-sandbox-service-runner-dind:1.20.0@sha256:6700afedf9ef37504fdcdbc478055906645acd0ec9f4094b00f20e5f7b1227ab"
+      sandbox: "ghcr.io/n8n-io/n8n-sandbox-service-sandbox:1.20.0@sha256:7329399137fe8e7e2b7ad88bb29d7a2b3e176cf6872edc8236b29390b4bb98f2"
     listen_ip: "192.168.50.10"
     tls_names:
       - "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_AGENT_NAME') | mandatory }}"
@@ -135,7 +136,7 @@
         group: root
         mode: "0644"
         content: |
-          # Managed by Ansible (n8n-sandbox-ansible/sandbox.yml). Version {{ sandbox_version }}.
+          # Managed by Ansible (n8n-sandbox-ansible/sandbox.yml).
           name: n8n-sandbox
           volumes:
             sandbox-tls:
