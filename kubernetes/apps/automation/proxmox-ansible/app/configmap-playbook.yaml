@@ -1242,14 +1242,16 @@ data:
           # The trailing "cypr0" is only a label for authorized_keys.
           - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYRsPt1fwbOyxdlFb3Owe0qscK3UIbCuBhcEsy6gqSi cypr0"
 
-        # Time: the same two servers as the Talos nodes (their NTP controller
-        # uses machine.time.servers from talos/patches/global/machine-time.yaml,
-        # which is also cluster.toml ntp_servers), not the Debian pool. `present`
-        # switches chrony over once both servers have answered, `absent` brings
+        # Time: the same servers as the Talos nodes (their NTP controller
+        # uses machine.time.servers from talos/patches/global/machine-time.yaml),
+        # not the Debian pool: OPNsense first and preferred, Cloudflare as the
+        # reserve while OPNsense (a VM on this host) is down. `present`
+        # switches chrony over once all of them have answered, `absent` brings
         # the stock sources back. See cis_wave2_time.yml for the order of steps
         # and the rollback.
         cis_time_state: present
         cis_time_servers:
+          - 192.168.10.1
           - 162.159.200.1
           - 162.159.200.123
         cis_time_sources_file: 10-cloudflare.sources
@@ -2145,9 +2147,10 @@ data:
 
   cis_wave2_time.yml: |-
     ---
-    # Wave 2, time: the host takes its time from the same two servers as the
+    # Wave 2, time: the host takes its time from the same servers as the
     # Talos nodes (talos/patches/global/machine-time.yaml), instead of the
-    # Debian pool that chrony ships with. Decided 2026-10-17.
+    # Debian pool that chrony ships with. Decided 2026-10-17; OPNsense as the
+    # common, preferred source since 2026-12-27.
     #
     # The Wazuh policy has no check for the servers themselves, only for
     # chrony's user (2.3.3.2) and for the service being enabled and active
@@ -2270,7 +2273,7 @@ data:
               # Managed by proxmox-ansible (CIS wave 2, time). Do not edit.
               # The same servers as the Talos nodes use.
               {% for s in cis_time_servers %}
-              server {{ s }} iburst
+              server {{ s }} iburst{{ ' prefer' if loop.first else '' }}
               {% endfor %}
             owner: root
             group: root
