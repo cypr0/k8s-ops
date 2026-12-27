@@ -113,17 +113,20 @@ spec:
         # Backup objects were `completed` and the metric still read 0. The
         # cluster's status.lastSuccessfulBackup is empty for the same reason.
         #
-        # So the failure side is watched instead, and via changes() rather
-        # than an age comparison. An age test would stay lit for a day after
-        # one failure and would not clear when the next backup succeeded,
-        # which is how an alert teaches people to ignore it. changes() fires
-        # on a *new* failure timestamp and clears an hour later.
+        # So the failure side is watched instead: fire while the newest failure
+        # is less than an hour old. That is long enough to notify, and it does
+        # not stay lit until the next daily backup, which is how an alert
+        # teaches people to ignore it.
+        #
+        # Not changes(): only the primary exports the timestamp, a replica
+        # exports 0, so every failover presented an old failure as a new one
+        # (2026-12-27, node upgrades, failure from October). max() by namespace
+        # is independent of which pod is the primary.
         - alert: CNPGBaseBackupFailed
           annotations:
             description: 'A CloudNativePG base backup failed in namespace {{ $labels.namespace }}. WAL archiving can keep working while this fails, and WAL without a base backup cannot be restored. Check `kubectl -n database get backups.postgresql.cnpg.io` and the barman-cloud plugin sidecar log.'
             summary: CloudNativePG base backup failed.
-          expr: changes(cnpg_collector_last_failed_backup_timestamp[1h]) > 0
-          for: 5m
+          expr: time() - max by (namespace) (cnpg_collector_last_failed_backup_timestamp) < 3600
           labels:
             severity: critical
         # The archiver hands WAL segments to the object store continuously.
