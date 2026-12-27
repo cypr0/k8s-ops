@@ -345,6 +345,21 @@ spec:
           for: 1h
           labels:
             severity: warning
+    # A failed run already raises KubeJobFailed. This one covers the job not
+    # running at all, and a first run that never succeeded.
+    - name: backup-config
+      rules:
+        - alert: ConfigBackupStale
+          annotations:
+            description: 'No successful off-site copy of the OPNsense configuration for over 50h. Check the last job with `kubectl -n automation get jobs` and its container logs; "the push from OPNsense has stopped" points at the firewall, not the cluster.'
+            summary: The OPNsense config backup is overdue.
+          expr: |
+            time() - kube_cronjob_status_last_successful_time{namespace="automation", cronjob="config-backup"} > 180000
+            or (time() - kube_cronjob_created{namespace="automation", cronjob="config-backup"} > 180000
+              unless on (namespace, cronjob) kube_cronjob_status_last_successful_time{namespace="automation", cronjob="config-backup"})
+          for: 30m
+          labels:
+            severity: warning
     # Flux retries quietly, and a HelmRelease that rolled back keeps the old
     # version running, so nothing else fails: Firecrawl sat on a two-week-old
     # image in December 2026 before anybody noticed. max by () drops the

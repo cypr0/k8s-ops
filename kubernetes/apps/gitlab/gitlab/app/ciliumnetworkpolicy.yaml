@@ -53,6 +53,15 @@ spec:
         - ports:
             - port: "8181"
               protocol: TCP
+    # config-backup: clones the OPNsense config to copy it to S3.
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": automation
+            app.kubernetes.io/name: config-backup
+      toPorts:
+        - ports:
+            - port: "8181"
+              protocol: TCP
     - fromEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": monitoring
