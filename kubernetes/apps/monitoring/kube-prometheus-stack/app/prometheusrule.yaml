@@ -245,6 +245,20 @@ spec:
           for: 30m
           labels:
             severity: warning
+    # The CIS evidence chain (isms-collector-v2 -> isms/evidence), watched at
+    # the CronJob until isms-exporter serves metrics of the new assessment. The
+    # name deliberately lacks the ISMS prefix: externalsecret.yaml mutes ISMS*
+    # while the exporter still serves the retired assessment.
+    - name: evidence-collector
+      rules:
+        - alert: EvidenceCollectorStale
+          annotations:
+            description: 'isms-collector-v2 has not finished successfully for over 36h, so at least one daily evidence snapshot is missing. Check `kubectl -n security get jobs` and the log of the last job.'
+            summary: The ISMS evidence snapshot is overdue.
+          expr: time() - kube_cronjob_status_last_successful_time{namespace="security", cronjob="isms-collector-v2"} > 129600
+          for: 30m
+          labels:
+            severity: warning
     - name: isms-posture
       rules:
         # The one invariant the whole tailoring rests on: the untriaged
