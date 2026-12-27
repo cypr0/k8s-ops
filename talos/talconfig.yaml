@@ -8,7 +8,7 @@ endpoint: https://192.168.10.100:6443
 additionalApiServerCertSans: &sans
   - "127.0.0.1"
   - "192.168.10.100"
-  - "k8s.cisotop.de"
+  - "k8s.${clusterDomain}"
 additionalMachineCertSans: *sans
 
 clusterPodNets:

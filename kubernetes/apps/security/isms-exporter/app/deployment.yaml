@@ -55,7 +55,7 @@ spec:
               containerPort: 9878
               protocol: TCP
           env:
-            # The in-cluster Service, not gitlab.cisotop.de. The hostname
+            # The in-cluster Service, not gitlab.${SECRET_DOMAIN}. The hostname
             # resolves to envoy-internal, so going through it would loop out
             # to the gateway and back for a request that never needs to leave
             # the cluster -- the collector reaches GitLab the same way.

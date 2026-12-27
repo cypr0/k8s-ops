@@ -10,7 +10,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: gatus
   ingress:
-    # External access via Envoy Gateway (status.cisotop.de)
+    # External access via Envoy Gateway (status.${SECRET_DOMAIN})
     - fromEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": network
@@ -37,7 +37,7 @@ spec:
               protocol: TCP
   egress:
     # DNS — L7 dns rule required so Cilium learns the IPs behind the toFQDNs
-    # entries below (*.cisotop.de, api.pushover.net); otherwise external health
+    # entries below (*.${SECRET_DOMAIN}, api.pushover.net); otherwise external health
     # checks via toFQDNs are dropped.
     - toEndpoints:
         - matchLabels:
@@ -182,7 +182,7 @@ spec:
               protocol: TCP
             - port: "443"
               protocol: TCP
-    # id.cisotop.de is resolved in-cluster to the envoy-internal gateway by the
+    # id.${SECRET_DOMAIN} is resolved in-cluster to the envoy-internal gateway by the
     # CoreDNS rewrite, so Gatus health checks against it go to the Envoy proxy
     # (post-DNAT container port 10443) rather than out to the internet.
     - toEndpoints:
@@ -193,7 +193,7 @@ spec:
         - ports:
             - port: "10443"
               protocol: TCP
-    # Other external HTTPS endpoints (echo.cisotop.de, Pushover, etc.).
+    # Other external HTTPS endpoints (echo.${SECRET_DOMAIN}, Pushover, etc.).
     - toEntities:
         - world
       toPorts:

@@ -20,7 +20,7 @@ spec:
     matchLabels:
       app.kubernetes.io/name: k8s-gateway
   ingress:
-    # Public DNS queries via LoadBalancer (OPNsense Split-DNS for cisotop.de)
+    # Public DNS queries via LoadBalancer (OPNsense Split-DNS for ${SECRET_DOMAIN})
     # Cilium policy is evaluated POST-DNAT, so we need the container port (1053)
     # not the service port (53). The "world" entity includes external clients
     # like OPNsense that query via the LoadBalancer IP.

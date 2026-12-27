@@ -64,7 +64,7 @@ spec:
     # ingress rules below therefore allow the CONTAINER ports 10080/10443, not
     # the service ports 80/443 (using 80/443 silently dropped everything).
     #
-    # Cloudflare Tunnel forwards all *.cisotop.de traffic to
+    # Cloudflare Tunnel forwards all *.${SECRET_DOMAIN} traffic to
     # envoy-external.network.svc:443 -> container 10443 (primary public path).
     - fromEndpoints:
         - matchLabels:
@@ -115,8 +115,8 @@ spec:
         - ports:
             - port: "19001"
               protocol: TCP
-    # In-cluster OIDC clients reach Authentik (id.cisotop.de) via envoy-internal.
-    # CoreDNS hosts plugin resolves id.cisotop.de to envoy-internal ClusterIP.
+    # In-cluster OIDC clients reach Authentik (id.${SECRET_DOMAIN}) via envoy-internal.
+    # CoreDNS hosts plugin resolves id.${SECRET_DOMAIN} to envoy-internal ClusterIP.
     # These pods then connect to ClusterIP:443 which is DNAT'd to container:10443.
     # Policy is evaluated POST-DNAT, so we allow container port 10443.
     # Grafana: OIDC token exchange with Authentik
@@ -128,7 +128,7 @@ spec:
         - ports:
             - port: "10443"
               protocol: TCP
-    # Gatus: health check against id.cisotop.de (Authentik SSO)
+    # Gatus: health check against id.${SECRET_DOMAIN} (Authentik SSO)
     - fromEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": monitoring
@@ -154,7 +154,7 @@ spec:
         - ports:
             - port: "10443"
               protocol: TCP
-    # Paperless: OIDC discovery/token exchange with Authentik (id.cisotop.de)
+    # Paperless: OIDC discovery/token exchange with Authentik (id.${SECRET_DOMAIN})
     - fromEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": paperless
@@ -163,7 +163,7 @@ spec:
         - ports:
             - port: "10443"
               protocol: TCP
-    # Open WebUI: OIDC discovery/token exchange with Authentik (id.cisotop.de)
+    # Open WebUI: OIDC discovery/token exchange with Authentik (id.${SECRET_DOMAIN})
     - fromEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": open-webui
@@ -172,7 +172,7 @@ spec:
         - ports:
             - port: "10443"
               protocol: TCP
-    # Nextcloud: OIDC discovery/token exchange with Authentik (id.cisotop.de)
+    # Nextcloud: OIDC discovery/token exchange with Authentik (id.${SECRET_DOMAIN})
     - fromEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": nextcloud
@@ -181,7 +181,7 @@ spec:
         - ports:
             - port: "10443"
               protocol: TCP
-    # Immich: OIDC discovery/token exchange with Authentik (id.cisotop.de)
+    # Immich: OIDC discovery/token exchange with Authentik (id.${SECRET_DOMAIN})
     - fromEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": immich
@@ -190,7 +190,7 @@ spec:
         - ports:
             - port: "10443"
               protocol: TCP
-    # GitLab: OIDC discovery/token exchange with Authentik (id.cisotop.de)
+    # GitLab: OIDC discovery/token exchange with Authentik (id.${SECRET_DOMAIN})
     - fromEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": gitlab
@@ -199,7 +199,7 @@ spec:
         - ports:
             - port: "10443"
               protocol: TCP
-    # Collabora: WOPI CheckFileInfo callback to cloud.cisotop.de (envoy-internal)
+    # Collabora: WOPI CheckFileInfo callback to cloud.${SECRET_DOMAIN} (envoy-internal)
     - fromEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": nextcloud
@@ -209,7 +209,7 @@ spec:
             - port: "10443"
               protocol: TCP
     # kube-apiserver: OIDC discovery/JWKS fetch for the "kubernetes" application
-    # (id.cisotop.de). apiserver static pods are hostNetwork, so Cilium sees
+    # (id.${SECRET_DOMAIN}). apiserver static pods are hostNetwork, so Cilium sees
     # this as the reserved kube-apiserver identity rather than a normal pod.
     - fromEntities:
         - kube-apiserver

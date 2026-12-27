@@ -45,7 +45,8 @@ export ANSIBLE_PIPELINING=True
 export ANSIBLE_PYTHON_INTERPRETER=auto_silent
 
 # Playbooks read their secrets from the environment (see externalsecret.yaml).
-export N8N_SANDBOX_AGENT_NAME=n8n-sandbox.cisotop.de
+# The domain comes from cluster-secrets (cronjob.yaml), not from this public repo.
+export N8N_SANDBOX_AGENT_NAME="n8n-sandbox.${CLUSTER_DOMAIN:?}"
 
 # ANSIBLE_CHECK=1: report only (check mode + diff), change nothing.
 check=""

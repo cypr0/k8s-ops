@@ -105,7 +105,7 @@ configuration:
       - path: /healthz
   jwt:
     - issuer:
-        url: https://id.cisotop.de/application/o/kubernetes/
+        url: https://id.${clusterDomain}/application/o/kubernetes/
         audiences:
           - kubernetes
       claimMappings:

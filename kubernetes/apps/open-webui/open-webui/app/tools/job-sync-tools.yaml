@@ -117,7 +117,7 @@ spec:
             - name: TOOL_DIR
               value: "/tool-src"
             - name: TOOL_OWNER_EMAIL
-              value: "mail@cisotop.de"
+              value: "mail@${SECRET_DOMAIN}"
             - name: LOG_LEVEL
               value: "INFO"
             # Home for any transient files the OWUI import writes.
