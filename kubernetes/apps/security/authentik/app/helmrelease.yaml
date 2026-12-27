@@ -218,21 +218,18 @@ spec:
         targetCPUUtilizationPercentage: 70
       resources:
         requests:
-          # Deliberately still 50m. Measured over 14 days (Prometheus, summed
-          # over replicas) the worker needs p50 100m, p99 133m, max 243m, so at
-          # 50m (+10m geoip) the HPA's 70% target sits far below baseline and
-          # it holds 2 of 2 replicas: KubeHpaMaxedOut keeps firing (a warning,
-          # repeated every 3d). 200m would fix that (one replica at ~48%, p99
-          # ~63%; 100m would not, 91-121%).
-          # 200m was tried on 2026-10-11 and reverted: ANY change to this pod
-          # template restarts the pods, each new pod's geoip sidecar downloads
-          # from MaxMind, and that day's quota was already used up (429), so
-          # the new pods never became Ready and Helm's upgrade AND its rollback
-          # both timed out. See
-          # docs/incidents/2026-10-11-wazuh-pushover-quota-exhaustion.md.
-          # Since the geoip wrapper (postRenderers above, 2026-10-17) a 429
-          # no longer keeps a pod NotReady, so 200m can be re-applied.
-          cpu: 50m
+          # Measured over 14 days (Prometheus, summed over replicas) the worker
+          # needs p50 100m, p99 133m, max 243m. At 50m the HPA's 70% target sat
+          # far below that baseline: it held 2 of 2 replicas and
+          # KubeHpaMaxedOut fired permanently. At 200m one replica runs at
+          # ~48%, p99 ~63%.
+          # A change here restarts the pods, and each new pod's geoip sidecar
+          # downloads from MaxMind. That broke the first attempt (2026-10-11,
+          # quota used up, see
+          # docs/incidents/2026-10-11-wazuh-pushover-quota-exhaustion.md); since
+          # the geoip wrapper (postRenderers above) a 429 no longer keeps a
+          # pod NotReady.
+          cpu: 200m
           memory: 512Mi
         limits:
           memory: 1Gi
