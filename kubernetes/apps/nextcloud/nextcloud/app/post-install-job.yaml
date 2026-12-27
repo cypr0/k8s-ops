@@ -15,9 +15,9 @@ spec:
         app.kubernetes.io/component: post-install
     spec:
       restartPolicy: OnFailure
+      # No fsGroup: on this NFS storage the kubelet would chown every file on
+      # each start, and this Job is recreated hourly. See helmrelease.yaml.
       securityContext:
-        fsGroup: 82
-        fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
       containers:
