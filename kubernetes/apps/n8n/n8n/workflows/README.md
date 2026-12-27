@@ -356,3 +356,22 @@ matched no rule, and the securities account by region against a world index.
   out the empty item in the Code node that reads it.
 - The Nextcloud upload node answers with an item without `json`: guard
   `$input.first().json` in the node after it.
+
+## fehlermeldung.json
+
+Reports failed runs of all other workflows through Pushover.
+
+- Trigger: Error Trigger. A workflow is covered when its settings carry
+  `"errorWorkflow": "Fehlermeldung001"`; add that to every new workflow, and
+  import this one first. Manual runs in the editor do not trigger it.
+- The message names workflow, step, status code and execution id, never the
+  error text: that can quote a document title, an address or a mail, and
+  Pushover is an outside service. The full error is in n8n under Executions.
+- One message per workflow and step within six hours; the next one says how
+  many were held back in between.
+- Not covered: nodes set to continue on error, and workflows that are
+  inactive (`import:workflow` deactivates them until `publish:workflow`).
+  The Prometheus alert `N8nWorkflowInactive` watches the latter, and the
+  generic `TargetDown` covers n8n itself being down.
+- Test: `POST /webhook/paperless-classify-dry` with a document id that does
+  not exist. It fails after 15 s and writes nothing.
