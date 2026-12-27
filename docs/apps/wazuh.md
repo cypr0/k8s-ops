@@ -26,9 +26,9 @@ Three workloads, all single-replica:
 
 | Workload | Image | Role |
 | --- | --- | --- |
-| `wazuh-manager-master` (StatefulSet) | `wazuh/wazuh-manager:4.14.7` | Agent enrollment + event reception, rule engine, Wazuh API |
-| `wazuh-indexer` (StatefulSet) | `wazuh/wazuh-indexer:4.14.7` | OpenSearch 2.19 fork; stores alerts and vulnerability state |
-| `wazuh-dashboard` (Deployment) | `wazuh/wazuh-dashboard:4.14.7` | OpenSearch Dashboards fork with the Wazuh plugin |
+| `wazuh-manager-master` (StatefulSet) | `wazuh/wazuh-manager` | Agent enrollment + event reception, rule engine, Wazuh API |
+| `wazuh-indexer` (StatefulSet) | `wazuh/wazuh-indexer` | OpenSearch 2.19 fork; stores alerts and vulnerability state |
+| `wazuh-dashboard` (Deployment) | `wazuh/wazuh-dashboard` | OpenSearch Dashboards fork with the Wazuh plugin |
 
 - **Depends on:** cert-manager (internal PKI), external-secrets → 1Password item
   `wazuh`, Authentik (OIDC login), Envoy Gateway (`envoy-internal`), Cilium LB
@@ -113,7 +113,7 @@ and store the hash next to the plaintext in the same 1Password item.
 - **Agents:** `192.168.10.111`, its own Cilium VIP, ports 1514 (events) and 1515
   (enrollment). LAN and VPN only — no port forward on OPNsense.
 - **Wazuh API (55000):** cluster-internal only. Clients: the dashboard, the IOC
-  feed CronJob, hermes-agent's `wazuh-mcp` (`hermes-soc`), the setup Job and the
+  feed CronJob, the setup Job and the
   ISMS collector (`isms-collector`, role `isms_collector`: `agent:read`,
   `sca:read` and `syscollector:read` only; on the indexer `search` on
   `wazuh-alerts-*` and `wazuh-states-vulnerabilities-*` with DLS/FLS).
@@ -135,8 +135,8 @@ Worth being explicit about, because it looks like duplication and is not:
   `/wazuh-config-mount/api/configuration/ssl/` into the PVC on every start;
   Reloader restarts the manager when cert-manager renews it. The setup Job and
   the ISMS collector verify the API against the CA (the collector pins the
-  public CA certificate). The dashboard, the IOC feed CronJob and `wazuh-mcp`
-  still connect without verification.
+  public CA certificate). The dashboard and the IOC feed CronJob still connect
+  without verification.
 - **Agents** do not verify the manager's certificate at all
   (`ssl_verify_host: no`); enrollment is authenticated by the shared password.
 
@@ -383,8 +383,8 @@ A file that is confirmed malicious is **moved**, never deleted, into
 
 Falcosidekick sends warning+ events as JSON over remote syslog to the
 `wazuh-syslog` ClusterIP Service (514/UDP). `<allowed-ips>` includes the pod
-CIDR 10.42.0.0/16; the wazuh-manager CiliumNetworkPolicy narrows 514/UDP to
-the falcosidekick pods.
+CIDR 10.42.0.0/16; the wazuh-manager CiliumNetworkPolicy narrows 514/UDP from
+pods to Falcosidekick and Fluent Bit (the API audit below).
 
 | Rule | Falco priority | Level |
 | --- | --- | --- |
@@ -563,21 +563,24 @@ stable detection message to key a rule on.
 
 ## Common operations
 
-- **Enroll an agent** (Debian/Proxmox):
+- **Enroll an agent** (Debian/Proxmox). Set `V` to an agent version no newer
+  than the manager's:
   ```sh
-  curl -sO https://packages.wazuh.com/4.x/apt/pool/main/w/wazuh-agent/wazuh-agent_4.14.7-1_amd64.deb
+  V=<version>-1
+  curl -sO https://packages.wazuh.com/4.x/apt/pool/main/w/wazuh-agent/wazuh-agent_${V}_amd64.deb
   WAZUH_MANAGER='192.168.10.111' WAZUH_REGISTRATION_PASSWORD='<WAZUH_AUTHD_PASS>' \
-    dpkg -i ./wazuh-agent_4.14.7-1_amd64.deb
+    dpkg -i ./wazuh-agent_${V}_amd64.deb
   systemctl enable --now wazuh-agent
   ```
 - **Enroll an agent** (macOS, Apple Silicon — use `intel64` instead of `arm64`
   on an Intel Mac):
   ```sh
-  curl -O https://packages.wazuh.com/4.x/macos/wazuh-agent-4.14.7-1.arm64.pkg
+  V=<version>-1
+  curl -O https://packages.wazuh.com/4.x/macos/wazuh-agent-${V}.arm64.pkg
   echo "WAZUH_MANAGER='192.168.10.111'
-  WAZUH_AGENT_NAME='macbook.cisotop.de'
+  WAZUH_AGENT_NAME='macbook.<SECRET_DOMAIN>'
   WAZUH_REGISTRATION_PASSWORD='<WAZUH_AUTHD_PASS>'" > /tmp/wazuh_envs
-  sudo installer -pkg wazuh-agent-4.14.7-1.arm64.pkg -target /
+  sudo installer -pkg wazuh-agent-${V}.arm64.pkg -target /
   sudo launchctl bootstrap system /Library/LaunchDaemons/com.wazuh.agent.plist
   ```
   Two things worth knowing before you do this:
@@ -593,13 +596,13 @@ stable detection message to key a rule on.
 ### Agent naming
 
 Wazuh registers an agent under the host's **short** hostname unless told
-otherwise, which is why the firewall arrived as `secsrv.cisotop.de` (its
+otherwise, which is why the firewall arrived as `secsrv.${SECRET_DOMAIN}` (its
 hostname *is* the FQDN) while Proxmox arrived as bare `proxmox`. Set the name
 explicitly at enrollment instead:
 
 | Host | Mechanism |
 | --- | --- |
-| Proxmox | `<enrollment><agent_name>` in the agent's `ossec.conf` plus `agent-auth -A proxmox.cisotop.de` (agent stopped meanwhile), both driven by the Ansible playbook |
+| Proxmox | `<enrollment><agent_name>` in the agent's `ossec.conf` plus `agent-auth -A proxmox.${SECRET_DOMAIN}` (agent stopped meanwhile), both driven by the Ansible playbook |
 | macOS | `WAZUH_AGENT_NAME` in `/tmp/wazuh_envs` before `installer` |
 | OPNsense | nothing to do — already enrolls as its FQDN |
 
@@ -654,6 +657,3 @@ kubectl exec -n wazuh wazuh-manager-master-0 -- \
   each night adds a burst of level-3 "Audit: Command" alerts. Deliberately not
   filtered (a stolen Ansible key should stay visible); revisit if the volume
   turns out to hurt.
-- **Proxmox SSH faces the internet:** ~5,000 invalid-user attempts a week
-  from ~550 IPs, most of the alert volume. Key-only auth makes it harmless, but
-  restricting port 22 at the provider firewall would remove the noise at source.

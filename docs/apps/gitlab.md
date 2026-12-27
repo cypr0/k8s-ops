@@ -1,7 +1,7 @@
 # GitLab
 
 > **Namespace**  `gitlab`
-> **Source**     `app-template` chart v5.3.0 via `OCIRepository` `oci://ghcr.io/bjw-s-labs/helm/app-template` (`kubernetes/apps/gitlab/gitlab/app/ocirepository.yaml`, `helmrelease.yaml`), image `docker.io/gitlab/gitlab-ce:19.5.1-ce.0` (Omnibus)
+> **Source**     `app-template` chart via `OCIRepository` `oci://ghcr.io/bjw-s-labs/helm/app-template` (`kubernetes/apps/gitlab/gitlab/app/ocirepository.yaml`, `helmrelease.yaml`), image `docker.io/gitlab/gitlab-ce` (Omnibus)
 > **Hostname**   `gitlab.${SECRET_DOMAIN}` (HTTPS) and `gitlab-ssh.${SECRET_DOMAIN}` (Git over SSH, `192.168.10.112`). Internal only: the `HTTPRoute` attaches to `envoy-internal` alone, nothing in `envoy-external` or cloudflare-tunnel.
 
 ## What it does here
@@ -9,7 +9,7 @@ Single-user GitLab CE for IaC and compliance-as-code that must not leave the LAN
 
 ## Architecture at a glance
 - **Depends on:** CNPG cluster `postgres` (database `gitlabdb`, role `gitlabusr`), Authentik (OIDC), ExternalSecret → 1Password item `gitlab`, `zfs-nfs` StorageClass, envoy-internal.
-- **Depended on by:** [gitlab-runner](gitlab-runner.md) (polls the API, clones over the Service), the Grafana dashboard `GitLab`, Gatus.
+- **Depended on by:** [gitlab-runner](gitlab-runner.md) (polls the API, clones over the Service), the Grafana dashboard `GitLab`, Gatus, `isms-collector` (pushes evidence), `isms-exporter` (reads metrics over the API) and `automation/config-backup` (clones the OPNsense config repository).
 - **Not used:** Dragonfly (GitLab does not support it as Redis), bundled nginx, Let's Encrypt, KAS, container registry, bundled Prometheus.
 
 ## Repo layout
@@ -21,7 +21,7 @@ Single-user GitLab CE for IaC and compliance-as-code that must not leave the LAN
 | `kubernetes/apps/gitlab/gitlab/app/httproute.yaml` | `envoy-internal` only; Envoy overwrites `X-Forwarded-For` |
 | `kubernetes/apps/gitlab/gitlab/app/service-ssh.yaml` | LoadBalancer `192.168.10.112:22`, `coredns.io/hostname` for the internal A record |
 | `kubernetes/apps/gitlab/gitlab/app/podmonitor.yaml` | Four exporters: Rails `/-/metrics` :8181, Workhorse :9229, Sidekiq :8082, Gitaly :9236 |
-| `kubernetes/apps/gitlab/gitlab/app/ciliumnetworkpolicy.yaml` | Ingress: Envoy, runner namespace, Gatus, Prometheus, SSH from LAN CIDRs. Egress: DNS, CNPG :5432, Envoy :10443 (OIDC), world :443 |
+| `kubernetes/apps/gitlab/gitlab/app/ciliumnetworkpolicy.yaml` | Ingress: Envoy, runner namespace, `isms-collector` (:8181, collector v2 also :22), `isms-exporter`, `config-backup`, Gatus, Prometheus, SSH from LAN CIDRs. Egress: DNS, CNPG :5432, Envoy :10443 (OIDC), world :443 |
 | `kubernetes/apps/database/cloudnative-pg/databases/{database,externalsecret}-gitlab.yaml`, `cluster/cluster.yaml` | Database (extensions `pg_trgm`, `btree_gist`, `amcheck`), role `gitlabusr` and its password |
 | `kubernetes/apps/security/authentik/app/blueprints/11-gitlab-oidc.yaml`, `externalsecret-gitlab-oidc.yaml` | OIDC provider/application, group `gitlab-users` |
 | `kubernetes/apps/monitoring/grafana/dashboards/apps/gitlab.json` | Dashboard `GitLab` in the folder "Anwendungen" |

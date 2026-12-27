@@ -1,11 +1,11 @@
 # nextcloud-exporter
 
 > **Namespace**  nextcloud
-> **Source**     `bjw-s-labs/app-template` chart v5.1.0 via `OCIRepository` (`kubernetes/apps/nextcloud/nextcloud-exporter/app/ocirepository.yaml`)
+> **Source**     `bjw-s-labs/app-template` chart via `OCIRepository` (`kubernetes/apps/nextcloud/nextcloud-exporter/app/ocirepository.yaml`)
 > **Hostname**   none — internal-only, no HTTPRoute in this app's directory
 
 ## What it does here
-A `Deployment` running `ghcr.io/xperimental/nextcloud-exporter:0.9.1` that scrapes Nextcloud's `serverinfo` API and re-exposes it as Prometheus metrics on `:9205` (`kubernetes/apps/nextcloud/nextcloud-exporter/app/helmrelease.yaml`), under one Flux Kustomization (`kubernetes/apps/nextcloud/nextcloud-exporter/ks.yaml`).
+A `Deployment` running `ghcr.io/xperimental/nextcloud-exporter` that scrapes Nextcloud's `serverinfo` API and re-exposes it as Prometheus metrics on `:9205` (`kubernetes/apps/nextcloud/nextcloud-exporter/app/helmrelease.yaml`), under one Flux Kustomization (`kubernetes/apps/nextcloud/nextcloud-exporter/ks.yaml`).
 
 A second component, `nextcloud-stats-exporter`, used to sit alongside it: a CronJob that polled the same API every 15 minutes and bulk-indexed the result into OpenSearch for dashboards there. It was removed on 2026-09-20 with OpenSearch itself. Nothing was lost in terms of data — the Prometheus exporter above reads the same `serverinfo` endpoint; what went away is a second copy of it in a second store.
 
@@ -16,7 +16,7 @@ A second component, `nextcloud-stats-exporter`, used to sit alongside it: a Cron
 ## Repo layout
 | File | Purpose |
 | --- | --- |
-| `kubernetes/apps/nextcloud/nextcloud-exporter/app/ocirepository.yaml` | Pins `app-template` chart to v5.1.0 |
+| `kubernetes/apps/nextcloud/nextcloud-exporter/app/ocirepository.yaml` | Pins the `app-template` chart version |
 | `kubernetes/apps/nextcloud/nextcloud-exporter/app/helmrelease.yaml` | `nextcloud-exporter` Deployment: image, env, probes, resources |
 | `kubernetes/apps/nextcloud/nextcloud-exporter/app/servicemonitor.yaml` | Prometheus scrape config for the Deployment |
 | `kubernetes/apps/nextcloud/nextcloud-exporter/app/ciliumnetworkpolicy.yaml` | Network policy for the Deployment |
@@ -31,7 +31,7 @@ This app owns no ExternalSecret of its own.
 
 ## Routing & access
 - No HTTPRoute; internal-only (ClusterIP Service).
-- `ciliumnetworkpolicy.yaml`: ingress allowed only from `prometheus` pods in the `monitoring` namespace on `:9205`; egress to kube-dns and to the `nextcloud` Service on port 80 (nginx). A comment there notes Cilium evaluates egress against the container port post-DNAT.
+- `ciliumnetworkpolicy.yaml`: ingress allowed only from `prometheus` pods in the `monitoring` namespace on `:9205`; egress to kube-dns and to the `nextcloud` pods on port 80 (the nginx container behind Service port 8080). A comment there notes Cilium evaluates egress against the container port post-DNAT.
 - No SSO/OIDC — it authenticates to Nextcloud with the shared admin credentials above, not via Authentik.
 - Grafana ships a dashboard built on this exporter's metrics.
 

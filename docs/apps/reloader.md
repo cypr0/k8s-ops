@@ -1,7 +1,7 @@
 # Reloader
 
 > **Namespace**  kube-system
-> **Source**     `oci://ghcr.io/stakater/charts/reloader`, chart `reloader` v2.2.16 / app `v1.4.21` (`kubernetes/apps/kube-system/reloader/app/ocirepository.yaml`, `helmrelease.yaml`)
+> **Source**     `oci://ghcr.io/stakater/charts/reloader`, chart `reloader` (`kubernetes/apps/kube-system/reloader/app/ocirepository.yaml`, `helmrelease.yaml`)
 > **Hostname**   none — cluster-internal controller, no HTTPRoute
 
 ## What it does here
@@ -9,15 +9,15 @@ Watches ConfigMaps/Secrets cluster-wide and triggers rolling restarts of any Dep
 
 ## Architecture at a glance
 - **Depends on:** nothing — stateless, no ExternalSecret of its own, no persistent storage. Talks only to the Kubernetes API server via a cluster-wide `ClusterRole`/`ClusterRoleBinding` (`watchGlobally: true`, no `namespaceSelector`/`ignoreNamespaces` set).
-- **Depended on by (11 apps across 6 namespaces, grepped for the two annotation families):**
-  - `secret.reloader.stakater.com/reload` (restart on specific named Secrets): `security/authentik` (`kubernetes/apps/security/authentik/app/helmrelease.yaml` — 6 secrets incl. `authentik-secret` + 5 OIDC client secrets), `monitoring/grafana`, `network/cloudflare-dns`, `paperless/paperless-ngx`, `open-webui/open-webui`, `open-webui/open-terminal`.
-  - `reloader.stakater.com/auto: "true"` (restart on *any* referenced ConfigMap/Secret change): `paperless/paperless-ngx`, `open-webui/open-webui`, `open-webui/open-terminal` (both annotation styles), `nextcloud/whiteboard`, `nextcloud/collabora`, `security/onepassword-connect`, `network/cloudflare-tunnel`, `monitoring/gatus`.
+- **Depended on by** every workload carrying one of the annotation families (`grep -rn "reloader.stakater.com" kubernetes/apps/` is the authoritative list):
+  - `secret.reloader.stakater.com/reload` (restart on specific named Secrets): e.g. `security/authentik` (its own secret, the OIDC client secrets, Pushover and LDAP), `monitoring/grafana`, `network/cloudflare-dns`, `immich`, `gitlab`, `mail/calendar-public` (also uses `configmap.reloader.stakater.com/reload`), `mail/dmarc-exporter`, `paperless/paperless-ngx`, `open-webui/open-webui`, `open-webui/open-terminal`.
+  - `reloader.stakater.com/auto: "true"` (restart on *any* referenced ConfigMap/Secret change): e.g. `paperless/paperless-ngx`, `open-webui/open-webui`, `open-webui/open-terminal`, `immich`, `gitlab`, `n8n`, `nextcloud/whiteboard`, `nextcloud/collabora`, `security/onepassword-connect`, `security/wazuh`, `network/cloudflare-tunnel`, `monitoring/gatus`.
   - If `reloader`'s pod is down, none of these apps fail immediately — they just keep running on stale config/secret values until someone restarts them by hand.
 
 ## Repo layout
 | File | Purpose |
 | --- | --- |
-| `kubernetes/apps/kube-system/reloader/app/helmrelease.yaml` | Chart values — security context, resources, podMonitor (see Known quirks: some of these values are set at the wrong key path for this chart version) |
+| `kubernetes/apps/kube-system/reloader/app/helmrelease.yaml` | Chart values — security context, resources, podMonitor (resources and security contexts must sit under `reloader.deployment`, see Known quirks) |
 | `kubernetes/apps/kube-system/reloader/app/ocirepository.yaml` | OCI chart source pin (`ghcr.io/stakater/charts/reloader`, tag) |
 | `kubernetes/apps/kube-system/reloader/app/ciliumnetworkpolicy.yaml` | Ingress from Prometheus + kubelet probes; egress to CoreDNS + kube-apiserver |
 | `kubernetes/apps/kube-system/reloader/ks.yaml` | Flux Kustomization (`targetNamespace: kube-system`, `interval: 1h`) |
@@ -34,10 +34,8 @@ None. `reloader` has no `ExternalSecret` of its own — it only *reads* other ap
 No PVCs — fully stateless.
 
 ## Known quirks
-- **Chart version bumped 2.2.14 → 2.2.16 same-day by Renovate** (`ocirepository.yaml`, commit `a2305bb` on `main`), bringing app version v1.4.19 → v1.4.21.
-- **Live pod is `BestEffort` QoS despite `helmrelease.yaml` defining `resources.requests`/`limits`** (`kubernetes/apps/kube-system/reloader/app/helmrelease.yaml`, `reloader.resources`) — re-verified fresh against the live pod: `status.qosClass` is `BestEffort`, and the rendered container's `resources:` field is empty. Root cause: `helm get values reloader -n kube-system -a` shows chart v2.2.16 actually consumes `reloader.deployment.resources` (nested under `deployment:`), while this repo's `helmrelease.yaml` sets the sibling top-level key `reloader.resources` — a dead/unused key in this chart version. The same misplacement affects `reloader.containerSecurityContext` and part of `reloader.securityContext` (`runAsGroup: 65534` never lands in the rendered pod spec); only `reloader.readOnlyRootFileSystem` happens to be wired at the top level and does take effect. Fix would be moving `resources`/`securityContext`/`containerSecurityContext` under `reloader.deployment.*` — not applied here per the no-fixes-on-this-branch rule; surfaced for a follow-up.
-- One practical consequence of the missing `resources` block: the container's `GOMAXPROCS`/`GOMEMLIMIT` env vars are wired via `resourceFieldRef` against `limits.cpu`/`limits.memory` — with no container limit set, the downward API falls back to the node's allocatable capacity for that divisor, so these aren't actually constraining the process to the values intended in `helmrelease.yaml`.
-- Being `BestEffort` used to matter more acutely: per operational memory (not a repo file), `reloader` was among the pods repeatedly cgroup-OOM-killed on `k8s-cp-0`/`k8s-cp-1` during a 2026-08-13 memory-pressure incident precisely because BestEffort pods are first in line for kernel OOM kill. That specific risk is now largely closed off — control-plane nodes carry a `NoSchedule` taint as of the incident's remediation (`talos/patches/controller/cluster.yaml`, `allowSchedulingOnControlPlanes: false`), so ordinary workloads — including `reloader` — can no longer land there at all. The QoS/resources gap itself is still open, independent of that mitigation.
+- **The chart reads `resources`, `securityContext` and `containerSecurityContext` only under `reloader.deployment`.** One level higher they are silently ignored: the pod ran `BestEffort` without a memory limit and without the intended capability drop until this was fixed in October 2026 (commits `b20d7834`, `2be19bf6`). After any change there, check the rendered pod, not just Git.
+- Reloader was among the pods repeatedly OOM-killed on the control-plane nodes during the 2026-08 memory-pressure incident (operational memory, not a repo file). Control-plane nodes now carry a `NoSchedule` taint (`talos/patches/controller/cluster.yaml`, `allowSchedulingOnControlPlanes: false`), so it can no longer land there.
 
 ## Common operations
 - Upgrade chart: edit `ocirepository.yaml` `spec.ref.tag` (Renovate does this automatically), commit, push — Flux reconciles the `OCIRepository` within `interval: 15m` and the `HelmRelease` within `interval: 1h`, or force with `flux reconcile helmrelease reloader -n kube-system`.
@@ -46,8 +44,7 @@ No PVCs — fully stateless.
 - Verify QoS after any resources/securityContext change: `kubectl get pod -n kube-system -l app.kubernetes.io/name=reloader -o jsonpath='{.status.qosClass}'`.
 
 ## TODOs / unknowns
-- The `reloader.deployment.resources` vs `reloader.resources` key-path mismatch (Known quirks) should be fixed in `helmrelease.yaml` in a follow-up, dedicated commit — not bundled with this docs change.
-- Have not verified whether any of the 8 `reloader.stakater.com/auto: "true"` apps have ever actually triggered an unwanted restart from an unrelated ConfigMap change (auto mode reloads on *any* referenced ConfigMap/Secret, not just ones an operator expects) — no incident found in `docs/incidents/` or repo history referencing `reloader` by name.
+- Have not verified whether any of the `reloader.stakater.com/auto: "true"` apps have ever actually triggered an unwanted restart from an unrelated ConfigMap change (auto mode reloads on *any* referenced ConfigMap/Secret, not just ones an operator expects) — no incident found in `docs/incidents/` or repo history referencing `reloader` by name.
 
 ---
 _Cite every non-obvious claim with a repo-root-relative file path (e.g. `kubernetes/apps/security/authentik/app/helmrelease.yaml`), not a bare filename — this doc lives under `docs/apps/`, so relative paths must resolve from there._

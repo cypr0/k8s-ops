@@ -1,25 +1,25 @@
 # Immich
 
 > **Namespace**  `immich`
-> **Source**     OCI chart `ghcr.io/bjw-s-labs/helm/app-template` (v5.1.0), wrapping upstream `ghcr.io/immich-app/immich-server` and `immich-machine-learning` v3.1.0 images
+> **Source**     OCI chart `ghcr.io/bjw-s-labs/helm/app-template` , wrapping upstream `ghcr.io/immich-app/immich-server` and `immich-machine-learning` images
 > **Hostname**   `media.${SECRET_DOMAIN}` (both external and internal gateways)
 
 ## What it does here
-Self-hosted photo and video management platform. Provides mobile-app-compatible media upload, ML-powered face detection and duplicate detection, reverse geocoding, and OIDC-backed SSO via Authentik. Backs onto a dedicated CNPG PostgreSQL cluster (`immichdb`) with pgvector extension, shared Dragonfly (Redis-compatible) instance for job queues, and a 500Gi NFS-backed PVC for media storage.
+Self-hosted photo and video management platform. Provides mobile-app-compatible media upload, ML-powered face detection and duplicate detection, reverse geocoding, and OIDC-backed SSO via Authentik. Backs onto the database `immichdb` on the shared CNPG PostgreSQL cluster (with pgvector), shared Dragonfly (Redis-compatible) instance for job queues, and a 500Gi NFS-backed PVC for media storage.
 
 ## Architecture at a glance
-- **Depends on:** CNPG cluster `postgres` (namespace `database`, database `immichdb`, declared in `kubernetes/apps/database/cloudnative-pg/databases/database-immich.yaml`), Dragonfly (namespace `database`, DB index 2), ExternalSecret → 1Password items `immich` and `dragonfly`, NFS storage class `zfs-nfs`, Authentik OIDC (blueprint `kubernetes/apps/security/authentik/app/blueprints/07-immich-oidc.yaml`, issuer `https://id.${SECRET_DOMAIN}/application/o/immich/`), and the shared `envoy-proxy` CiliumNetworkPolicy in `kubernetes/apps/network/envoy-gateway/app/` (see Routing & access)
-- **Depended on by:** End-users via mobile apps and web UI, plus one API consumer added later: Open WebUI's `immich_photos` Tool (`kubernetes/apps/open-webui/open-webui/app/tools/immich_photos.py`, the `immich-mcp` mirror for hermes-agent was removed 2026-12-13). It authenticates with an **Immich API key that has to be minted by hand**; there is no service-account concept here, and this instance is OIDC-only with `passwordLogin.enabled: false`, so nothing can provision one automatically. It is read-mostly and refuses `DELETE` outright.
+- **Depends on:** CNPG cluster `postgres` (namespace `database`, database `immichdb`, declared in `kubernetes/apps/database/cloudnative-pg/databases/database-immich.yaml`), Dragonfly (namespace `database`, DB index 2), ExternalSecret → 1Password items `immich`, `dragonfly` and `mailu` (SMTP login), NFS storage class `zfs-nfs`, Authentik OIDC (blueprint `kubernetes/apps/security/authentik/app/blueprints/07-immich-oidc.yaml`, issuer `https://id.${SECRET_DOMAIN}/application/o/immich/`), and the shared `envoy-proxy` CiliumNetworkPolicy in `kubernetes/apps/network/envoy-gateway/app/` (see Routing & access)
+- **Depended on by:** End-users via mobile apps and web UI, plus one API consumer added later: Open WebUI's `immich_photos` Tool (`kubernetes/apps/open-webui/open-webui/app/tools/immich_photos.py`). It authenticates with an **Immich API key that has to be minted by hand**; there is no service-account concept here, and this instance is OIDC-only with `passwordLogin.enabled: false`, so nothing can provision one automatically. It is read-mostly and refuses `DELETE` outright.
 
 ## Repo layout
 | File | Purpose |
 | --- | --- |
-| `kubernetes/apps/immich/immich/app/helmrelease.yaml` | Chart version, two-container pod (immich-server + immich-machine-learning), resource limits, probes |
+| `kubernetes/apps/immich/immich/app/helmrelease.yaml` | Image tags, two-container pod (immich-server + immich-machine-learning), resource limits, probes, node affinity off the control plane |
 | `kubernetes/apps/immich/immich/app/externalsecret.yaml` | Pulls DB credentials, JWT secret, Redis password, OAuth client secret; templates `immich.json` config file |
 | `kubernetes/apps/immich/immich/app/httproute.yaml` | Routes `media.${SECRET_DOMAIN}` to immich-server service on port 2283, 1h request timeout |
-| `kubernetes/apps/immich/immich/app/ciliumnetworkpolicy.yaml` | Ingress from envoy-external/internal + Gatus; egress to DNS, database (PostgreSQL + Dragonfly), Authentik OIDC, external (map tiles, SMTP, version checks) |
+| `kubernetes/apps/immich/immich/app/ciliumnetworkpolicy.yaml` | Ingress from envoy-external/internal + Gatus; egress to DNS, database (PostgreSQL + Dragonfly), Authentik OIDC, external HTTPS (map tiles, version checks) and Mailu (SMTP) |
 | `kubernetes/apps/immich/immich/app/pvc.yaml` | 500Gi RWX NFS-backed media storage (`zfs-nfs` StorageClass) |
-| `kubernetes/apps/immich/immich/app/ocirepository.yaml` | Flux OCIRepository for bjw-s app-template chart v5.1.0 |
+| `kubernetes/apps/immich/immich/app/ocirepository.yaml` | Flux OCIRepository for the bjw-s app-template chart |
 | `kubernetes/apps/immich/immich/ks.yaml` | Kustomization with 15m timeout, depends on `cloudnative-pg-databases`, `csi-driver-nfs`, `external-secrets-stores` |
 
 ## Secrets
@@ -27,6 +27,7 @@ Self-hosted photo and video management platform. Provides mobile-app-compatible 
 | --- | --- | --- |
 | `immich` | `immich` → `IMMICH_POSTGRESQL_USERNAME`, `IMMICH_POSTGRESQL_PASSWORD`, `IMMICH_JWT_SECRET`, `IMMICH_OPENID_CLIENT_ID`, `IMMICH_OPENID_CLIENT_SECRET` | Templated into `immich-secret`; DB credentials and JWT secret as env vars, OAuth client ID/secret embedded in `immich.json` config file |
 | `immich` | `dragonfly` → `DRAGONFLY_PASSWORD` | Templated as `REDIS_PASSWORD` env var (shared Dragonfly instance password, not a separate immich-specific credential) |
+| `immich` | `mailu` → `MAILU_NOREPLY_USERNAME`, `MAILU_NOREPLY_PASSWORD` | SMTP login for notifications, embedded in `immich.json` |
 
 The `immich.json` config file is mounted as a Secret volume (not ConfigMap) at `/usr/src/app/immich.json` because it embeds the OAuth client secret — see inline comment in `kubernetes/apps/immich/immich/app/externalsecret.yaml`.
 
@@ -34,14 +35,14 @@ The `immich.json` config file is mounted as a Secret volume (not ConfigMap) at `
 - **Gateway:** Both `envoy-external` and `envoy-internal` (namespace `network`), HTTPS section, hostname `media.${SECRET_DOMAIN}` — accessible from WAN (via cloudflare-tunnel, presumed from gateway name) and LAN
 - **SSO:** OIDC via Authentik, issuer `https://id.${SECRET_DOMAIN}/application/o/immich/`, auto-launch and auto-register enabled, password login disabled (`passwordLogin.enabled: false` in `immich.json` template)
 - **Timeouts:** 1h request and backend request timeout (HTTPRoute spec) — accommodates large photo/video uploads
-- **CiliumNetworkPolicy:** Allows ingress from envoy (both gateways), Gatus health checks, and the two API consumers on :2283 (Open WebUI's pod and `immich-mcp` in the `hermes-agent` namespace); egress to DNS, database namespace (PostgreSQL + Dragonfly), Authentik OIDC via envoy-internal (:10443), same-namespace (immich-server ↔ immich-machine-learning), and world (HTTPS + SMTP for map tiles, reverse geocoding, version checks, email notifications)
+- **CiliumNetworkPolicy:** Allows ingress from envoy (both gateways), Gatus health checks, and Open WebUI's pod on :2283; egress to DNS, database namespace (PostgreSQL + Dragonfly), Authentik OIDC via envoy-internal (:10443), same-namespace (immich-server ↔ immich-machine-learning), world on 443 (map tiles, reverse geocoding, version checks), and Mailu's `front` on 587 (notification mail)
 - **Envoy's own egress policy needs a matching entry too — this bit the initial rollout.** `kubernetes/apps/network/envoy-gateway/app/ciliumnetworkpolicy.yaml` (the shared `envoy-proxy` CiliumNetworkPolicy governing the Envoy pods themselves, not this app's own CNP) is a centralized per-backend allow-list every app fronted by Envoy must be added to on **both** sides: an egress rule for Envoy → `immich` namespace port 2283, and an ingress rule for `immich` → Envoy port 10443 (Immich's own OIDC discovery/token calls to Authentik). Cilium enforces policy on both ends of a connection, so Immich's own CNP allowing ingress from Envoy isn't sufficient by itself — confirmed live as a real `503 upstream_reset_before_response_started{connection_timeout}` on every request until both entries were added.
 - **Client IP is set by Envoy, not by the client (since 2026-10-17).** The route's `RequestHeaderModifier` overwrites `X-Forwarded-For` and `X-Real-IP` with `%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%`, for both Gateways. Immich trusts loopback, linklocal and uniquelocal as proxies (`IMMICH_TRUSTED_PROXIES` is unset). On the LAN path it therefore skipped the `192.168.10.x` node IP that Envoy appended and returned whatever the client had put in XFF. The Cloudflare path was already correct. The only consumer is the failed-login warning log, and password login is disabled, so this is hygiene rather than a live hole. Background: `docs/apps/envoy-gateway.md` (Client IP).
 
 ## Storage
 - **PVC:** `immich-media`, 500Gi, `ReadWriteMany`, StorageClass `zfs-nfs` (NFS-backed via csi-driver-nfs)
 - **Mount:** `/usr/src/app/upload` in both containers
-- **Backup:** the `immich` namespace is **not** in any Velero `Schedule`'s `includedNamespaces` (`kubernetes/apps/velero/schedules/schedule-{daily,weekly,monthly}.yaml` only cover `nextcloud`, `paperless`, `open-webui`, `hermes-agent`) — the 500Gi media PVC has no backup coverage at all today. CNPG's own barman-cloud backup of `immichdb` (daily 02:00, 14-day retention, per `immich.json`'s `backup.database` stanza) only covers the database — not the actual photo/video files. Worth deciding whether to add `immich` to Velero's schedules.
+- **Backup:** the `immich` namespace is in the Velero schedules (`kubernetes/apps/velero/schedules/`), so the media PVC is covered, and the weekly restore test rotates through it (`docs/apps/velero.md`). The database is backed up separately by the CNPG cluster's barman-cloud job (`docs/apps/plugin-barman-cloud.md`). In addition, `immich.json`'s `backup.database` stanza makes Immich itself write a database dump daily at 02:00 and keep 14.
 
 ## Known quirks
 - **Default 500GB storage quota via an OIDC claim, new users only.** Authentik's blueprint (`kubernetes/apps/security/authentik/app/blueprints/07-immich-oidc.yaml`) returns a `quota` claim (a plain number in GiB — confirmed from Immich's own source, `auth.service.ts`, which multiplies the claim by 1024³) for the `quota` scope, which Immich's own config now explicitly requests (`"scope": "openid email profile quota"` in `externalsecret.yaml`) — Authentik only includes a scope mapping's claims for scopes the client actually requests, same reason `groups` is requested explicitly everywhere else. **This only applies at first-time auto-registration** (confirmed from source: `quotaSizeInBytes` is set in the user-creation branch, with no corresponding update on the existing-user login path) — an account created before this claim existed keeps whatever quota it already had, silently, even after logging in again. One existing non-admin account was found with `quotaSizeInBytes = 0` (a literal zero-byte quota, not unlimited — `defaultStorageQuota: 0` produces a real `0` via `storageQuota * GiB`, not `null`; only an explicitly-empty/`null` claim means unlimited) and was fixed by hand: `UPDATE "user" SET "quotaSizeInBytes" = 536870912000 WHERE email = '...';` via `psql` against the `immichdb` database. Check any other pre-existing accounts the same way if this comes up again.
@@ -58,10 +59,9 @@ The `immich.json` config file is mounted as a Secret volume (not ConfigMap) at `
 - **Upgrade immich image version:** Edit `kubernetes/apps/immich/immich/app/helmrelease.yaml` (change `image.tag` for `immich-server` and/or `immich-machine-learning`), commit, push; Flux reconciles within 1h or force with `flux reconcile helmrelease immich -n immich`.
 - **Rotate a secret:** Update the 1Password item (`immich` or `dragonfly`), then `kubectl annotate externalsecret immich -n immich force-sync=$(date +%s)` (or wait for the default refresh interval). Note that rotating the Dragonfly password affects all Dragonfly consumers cluster-wide.
 - **Pause reconciliation:** `flux suspend kustomization immich -n immich` (pauses the entire app) or `flux suspend helmrelease immich -n immich` (pauses only the HelmRelease, leaves ExternalSecret/HTTPRoute/PVC active).
-- **Check database backup status:** Database backups are configured in `immich.json` (daily 02:00, 14-day retention) — check CNPG cluster status with `kubectl get cluster postgres -n database -o yaml` and look for backup completion timestamps.
+- **Check database backup status:** check the CNPG backups with `kubectl get backups.postgresql.cnpg.io -n database`; Immich's own dumps are configured in `immich.json` (`backup.database`).
 
 ## TODOs / unknowns
-- **PVC backup coverage:** confirmed not covered by any Velero schedule (see Storage above) — needs a decision, not just documentation.
 - Whether VectorChord will ever be worth revisiting for better search relevance than plain pgvector — not evaluated; no observed quality problem with pgvector so far.
 
 ---

@@ -71,7 +71,7 @@ None beyond letting the OOM-killed pod restart under the standard Deployment sel
 ## Action items
 - [x] Preventive change committed (`7134f21`)
 - [x] Postmortem written (this file)
-- [ ] Re-verify with a fresh restore-test run that the current `excludedResources` list is still sufficient given every app added to Velero's backup scope since 2026-07-05 (e.g. Immich, added later per `109e37b`) — not re-verified in this postmortem pass
+- [x] (superseded by the weekly restore test rebuilt on 2026-12-21, PR 369, which passes) Re-verify with a fresh restore-test run that the current `excludedResources` list is still sufficient given every app added to Velero's backup scope since 2026-07-05 (e.g. Immich, added later per `109e37b`) — not re-verified in this postmortem pass
 - [ ] Confirm the Velero server's current 1Gi memory limit is still adequate given cluster growth since this fix, cross-referencing the later Trivy OOM (`docs/apps/trivy.md`) which was itself caused by restore-test-induced burst scanning load
 
 ---

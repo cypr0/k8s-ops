@@ -47,7 +47,7 @@ Retries failed scheduled backups for both Velero and CloudNativePG when transien
 
 ## TODOs / unknowns
 - The script logic assumes phases `Completed` / `InProgress` / `New` / `Failed` for Velero and `completed` / `running` / `started` / `failed` for CNPG. If either project adds new phases, the "is it still running" check may need adjustment.
-- No alert exists yet to notify when this job itself fails (it has `failedJobsHistoryLimit: 3` but no PrometheusRule watching it).
+- No custom alert watches this job; a failed run is only covered by the chart's generic `KubeJobFailed` rule.
 
 ---
 

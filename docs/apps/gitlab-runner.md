@@ -1,7 +1,7 @@
 # GitLab Runner
 
 > **Namespace**  `gitlab-runner`
-> **Source**     HelmRepository `https://charts.gitlab.io`, chart `gitlab-runner` v0.94.1 (`kubernetes/apps/gitlab-runner/gitlab-runner/app/helmrepository.yaml`, `helmrelease.yaml`), images `docker.io/gitlab/gitlab-runner:alpine-v19.5.1` and helper `docker.io/gitlab/gitlab-runner-helper:x86_64-v19.5.1`
+> **Source**     HelmRepository `https://charts.gitlab.io`, chart `gitlab-runner` (`kubernetes/apps/gitlab-runner/gitlab-runner/app/helmrepository.yaml`, `helmrelease.yaml`), images `docker.io/gitlab/gitlab-runner` and helper `docker.io/gitlab/gitlab-runner-helper`
 > **Hostname**   none (outbound only)
 
 ## What it does here
@@ -35,7 +35,7 @@ None. No cache or artifact store is configured; artifacts go to GitLab.
 ## Known quirks
 - **`unregisterRunners: false` on purpose.** With an authentication token the chart's default would delete the runner in GitLab on every pod shutdown.
 - **Job images and registries:** the chart defaults to `registry.gitlab.com`; both runner and helper image are pinned to Docker Hub to stay inside `restrict-image-registries`. Pipelines using other registries show up as audit findings.
-- **Keep the runner on the same minor version as GitLab** (`19.5.x`); bump `helmrelease.yaml` (chart and both image tags) together with the GitLab image.
+- **Keep the runner on the same minor version as GitLab** ; bump `helmrelease.yaml` (chart and both image tags) together with the GitLab image. The `helper_image` tag sits inside the `config.toml` string and has to be edited by hand if Renovate does not pick it up.
 - Verified on a trial instance with these exact values: runner registers, a job pod starts, clones via the Service and finishes successfully.
 
 ## Common operations

@@ -1,20 +1,20 @@
 # Spegel
 
 > **Namespace**  kube-system
-> **Source**     `spegel` OCIRepository, chart `spegel` v0.7.4 (`kubernetes/apps/kube-system/spegel/app/ocirepository.yaml`, `kubernetes/apps/kube-system/spegel/app/helmrelease.yaml`)
+> **Source**     `spegel` OCIRepository, chart `spegel` (`kubernetes/apps/kube-system/spegel/app/ocirepository.yaml`, `kubernetes/apps/kube-system/spegel/app/helmrelease.yaml`)
 > **Hostname**   none — cluster-internal only, no HTTPRoute
 
 ## What it does here
-A stateless peer-to-peer OCI image mirror: one DaemonSet pod per node (confirmed live — `kubectl get daemonset -n kube-system spegel` shows 8/8, one per node) that hooks into each node's containerd via a mirror-config directory and a local registry endpoint, so a node pulling an image layer another node already has gets it from that peer instead of hitting the upstream registry again. It exists to cut redundant pulls against upstream registry rate limits/bandwidth during rolling deploys, node replacements, or the 5-worker fleet all pulling the same image ("P2P image distribution — nodes share layers to avoid repeated registry pulls").
+A stateless peer-to-peer OCI image mirror: one DaemonSet pod per node (confirmed live — `kubectl get daemonset -n kube-system spegel` shows one per node) that hooks into each node's containerd via a mirror-config directory and a local registry endpoint, so a node pulling an image layer another node already has gets it from that peer instead of hitting the upstream registry again. It exists to cut redundant pulls against upstream registry rate limits/bandwidth during rolling deploys, node replacements, or the worker fleet all pulling the same image ("P2P image distribution — nodes share layers to avoid repeated registry pulls").
 
 ## Architecture at a glance
-- **Depends on:** CoreDNS — bootstrap ordering installs `kube-system/spegel` only after `kube-system/coredns` (`bootstrap/helmfile/apps.yaml:29-34`), and its CiliumNetworkPolicy egress explicitly allows DNS to `k8s-app: kube-dns` for resolving upstream registries on cache miss. No ExternalSecret, no database, no cache backend — genuinely stateless besides a per-node hostPath cache.
-- **Depended on by:** everything that pulls container images, transitively — `cert-manager` is bootstrapped right after it (`needs: ['kube-system/spegel']`, `bootstrap/helmfile/apps.yaml:36-41`), i.e. it's meant to be up before the rest of the bootstrap chain starts pulling images. Nothing breaks outright if it's down (containerd falls back to the upstream registry per mirror semantics), it just loses the peer-cache benefit and puts more load on upstream registries.
+- **Depends on:** CoreDNS — bootstrap ordering installs `kube-system/spegel` only after `kube-system/coredns` (`bootstrap/helmfile/apps.yaml`), and its CiliumNetworkPolicy egress explicitly allows DNS to `k8s-app: kube-dns` for resolving upstream registries on cache miss. No ExternalSecret, no database, no cache backend — genuinely stateless besides a per-node hostPath cache.
+- **Depended on by:** everything that pulls container images, transitively — `cert-manager` is bootstrapped right after it (`needs: ['kube-system/spegel']`, `bootstrap/helmfile/apps.yaml`), i.e. it's meant to be up before the rest of the bootstrap chain starts pulling images. Nothing breaks outright if it's down (containerd falls back to the upstream registry per mirror semantics), it just loses the peer-cache benefit and puts more load on upstream registries.
 
 ## Repo layout
 | File | Purpose |
 | --- | --- |
-| `kubernetes/apps/kube-system/spegel/app/ocirepository.yaml` | Chart source: `oci://ghcr.io/spegel-org/helm-charts/spegel`, tag `0.7.4` |
+| `kubernetes/apps/kube-system/spegel/app/ocirepository.yaml` | Chart source: `oci://ghcr.io/spegel-org/helm-charts/spegel`, version pin |
 | `kubernetes/apps/kube-system/spegel/app/helmrelease.yaml` | containerd integration paths, registry hostPort, resources, security contexts |
 | `kubernetes/apps/kube-system/spegel/app/ciliumnetworkpolicy.yaml` | P2P/host/metrics traffic rules |
 | `kubernetes/apps/kube-system/spegel/app/kustomization.yaml` | Wires the three resources above |
