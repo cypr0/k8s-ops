@@ -30,12 +30,27 @@ reset-node ip:
     talhelper gencommand reset --node "{{ ip }}" \
         --extra-flags="--reboot --system-labels-to-wipe STATE --system-labels-to-wipe EPHEMERAL --graceful=false --wait=false" | bash
 
-[doc('Upgrade Kubernetes')]
+[doc('Upgrade Kubernetes, with health checks before and after')]
 [group('talos')]
-upgrade-k8s:
-    talhelper gencommand upgrade-k8s --extra-flags "--to '$(yq '.kubernetesVersion' talenv.yaml)'" | bash
+upgrade-k8s *args:
+    ./upgrade.sh kubernetes {{ args }}
 
 [doc('Upgrade Talos on a single node')]
 [group('talos')]
 upgrade-node ip:
     talhelper gencommand upgrade --node "{{ ip }}" --extra-flags "--timeout=10m" | bash
+
+[doc('Check cluster health and show what an upgrade would do (changes nothing)')]
+[group('talos')]
+upgrade-check:
+    ./upgrade.sh check
+
+[doc('Rolling upgrade of Talos, node by node with health checks')]
+[group('talos')]
+upgrade-talos *args:
+    ./upgrade.sh talos {{ args }}
+
+[doc('Rolling upgrade of Talos, then Kubernetes, with health checks')]
+[group('talos')]
+upgrade-all *args:
+    ./upgrade.sh all {{ args }}
