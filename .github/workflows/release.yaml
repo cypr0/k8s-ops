@@ -53,5 +53,6 @@ jobs:
       - name: Create Release
         env:
           GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          GH_REPO: "${{ github.repository }}"
           TAG: "${{ steps.determine-next-tag.outputs.result }}"
         run: gh release create "$TAG" --generate-notes

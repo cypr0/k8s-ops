@@ -2,7 +2,7 @@
 
 A single Kubernetes cluster, homelab-run, deployed with [Talos Linux](https://github.com/siderolabs/talos) and managed entirely through GitOps with [Flux](https://github.com/fluxcd/flux2). Everything the cluster runs — infrastructure, security tooling, and applications — is declared in this repo and reconciled automatically; nothing is applied by hand.
 
-Originally scaffolded from [onedr0p/cluster-template](https://github.com/onedr0p/cluster-template) (credit where due — see [Acknowledgements](#-acknowledgements)), it has since grown into its own thing: 7 nodes, 54 applications, and an in-repo documentation system (see [Documentation](#-documentation) below) covering every app plus every notable incident.
+Originally scaffolded from [onedr0p/cluster-template](https://github.com/onedr0p/cluster-template) (credit where due — see [Acknowledgements](#-acknowledgements)), it has since grown into its own thing: 7 nodes, about 60 applications, and an in-repo documentation system (see [Documentation](#-documentation) below) covering every app plus every notable incident.
 
 ## 🧱 Stack
 
@@ -18,7 +18,7 @@ Originally scaffolded from [onedr0p/cluster-template](https://github.com/onedr0p
 | Databases | [CloudNativePG](https://cloudnative-pg.io/) (Postgres), [Dragonfly](https://github.com/dragonflydb/dragonfly) (Redis-compatible cache) |
 | Backups | [Velero](https://velero.io/) + Kopia, off-site to S3 |
 | Security | [Kyverno](https://kyverno.io/), [Falco](https://falco.org/), [Trivy Operator](https://github.com/aquasecurity/trivy-operator) |
-| Observability | [kube-prometheus-stack](https://github.com/prometheus-operator/kube-prometheus-stack), [Grafana](https://grafana.com/), [Loki](https://grafana.com/oss/loki/), [OpenSearch](https://opensearch.org/), [Gatus](https://gatus.io/) |
+| Observability | [kube-prometheus-stack](https://github.com/prometheus-operator/kube-prometheus-stack), [Grafana](https://grafana.com/), [Loki](https://grafana.com/oss/loki/) + [Alloy](https://grafana.com/oss/alloy/), [Gatus](https://gatus.io/) |
 | Identity | [Authentik](https://goauthentik.io/) — OIDC SSO in front of every user-facing app |
 | Mail | [Mailu](https://mailu.io/) — SMTP/IMAP + Roundcube webmail, own public LoadBalancer IP (raw TCP mail protocols bypass Envoy/Cloudflare Tunnel) |
 | Dependency automation | [Renovate](https://www.mend.io/renovate) |
@@ -50,10 +50,10 @@ Every doc is required to ground its claims in an actual file path in this repo, 
 Tooling is pinned via [mise](https://mise.jdx.dev/) (`.mise.toml`) — `mise install` gets every CLI (`talosctl`, `talhelper`, `flux2`, `helm`, `sops`, etc.) at the exact versions this repo expects.
 
 ```sh
-just init          # generate cluster.toml, age key, deploy key from samples
-just configure      # render kubernetes/ + talos/ config from cluster.toml
-just talos bootstrap # install Talos across all nodes
-just kube bootstrap  # install cilium/coredns/flux, sync to repo state
+just init             # generate cluster.toml, age key, deploy key from samples
+just configure        # render kubernetes/ + talos/ config from cluster.toml
+just bootstrap talos  # install Talos across all nodes, fetch kubeconfig
+just bootstrap apps   # install cilium/coredns/flux, sync to repo state
 ```
 
 Talos node config changes go through `talhelper`:
