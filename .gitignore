@@ -12,6 +12,8 @@
 # Kubernetes
 kubeconfig
 talosconfig
+# etcd snapshots from talos/upgrade.sh (the whole cluster state)
+/talos/clusterconfig/*.db
 # Misc.
 .claude/
 .private/

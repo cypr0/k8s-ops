@@ -61,8 +61,8 @@ Talos node config changes go through `talhelper`:
 ```sh
 just talos generate-config
 just talos apply-node <ip>       # apply without reboot where possible
-just talos upgrade-node <ip>     # Talos OS version bump (reboot)
-just talos upgrade-k8s           # Kubernetes version bump
+just talos upgrade-check          # cluster health + what an upgrade would do (changes nothing)
+just talos upgrade-all            # rolling Talos + Kubernetes upgrade, see docs/talos-upgrade.md
 ```
 
 ## 🐛 Debugging
