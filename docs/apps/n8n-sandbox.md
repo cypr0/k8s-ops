@@ -1,7 +1,7 @@
 # n8n sandbox (VM 300 + n8n-sandbox-ansible)
 
 > **Namespace**  automation (the job); the service itself runs outside Kubernetes on VM 300
-> **Source**     plain manifests: `CronJob` + generated `ConfigMap` (`kubernetes/apps/automation/n8n-sandbox-ansible/app/`); upstream `n8n-io/n8n-sandbox-service` 1.19.0 (images digest-pinned in `sandbox.yml`); CIS role `ansible-lockdown/DEBIAN13-CIS` 1.1.1 (MIT, pinned tag + commit in `run.sh`)
+> **Source**     plain manifests: `CronJob` + generated `ConfigMap` (`kubernetes/apps/automation/n8n-sandbox-ansible/app/`); upstream `n8n-io/n8n-sandbox-service` 1.20.0 (images digest-pinned in `sandbox.yml`); CIS role `ansible-lockdown/DEBIAN13-CIS` 1.1.1 (MIT, pinned tag + commit in `run.sh`)
 > **Hostname**   none. The sandbox API is `https://192.168.50.10:8443`, reachable only from the K8s nodes
 
 ## What it does here
@@ -95,9 +95,9 @@ Wazuh's stock SCA policy `cis_debian13` scored 76 % after hardening. Most of the
 
 ## Common operations
 - **Manual run:** `kubectl create job -n automation --from=cronjob/n8n-sandbox-ansible n8n-sandbox-ansible-manual`, then `kubectl logs -n automation -f job/n8n-sandbox-ansible-manual`.
-- **Dry run (check mode + diff):** `kubectl create job -n automation --from=cronjob/n8n-sandbox-ansible n8n-sandbox-ansible-check --dry-run=client -o yaml | yq '.spec.template.spec.containers[0].env += [{"name":"ANSIBLE_CHECK","value":"1"}]' | kubectl apply -f -`.
+- **Dry run (check mode + diff):** `kubectl create job -n automation --from=cronjob/n8n-sandbox-ansible n8n-sandbox-ansible-check --dry-run=client -o yaml | yq '.spec.template.spec.containers[0].env += [{"name":"ANSIBLE_CHECK","value":"1"}]' | kubectl apply -f -`. It ends with a failure in `prepare.yml`: check mode skips the `findmnt` probe, so the play lists the first-time disk migration and a reboot. Nothing is changed.
 - **Health:** from an n8n pod, `node -e "fetch('https://192.168.50.10:8443/healthz').then(r=>r.text()).then(console.log)"`. On the VM, `sudo docker compose -f /opt/n8n-sandbox/compose.yaml ps` and `… logs sandbox-runner-1`.
-- **Upgrade the sandbox service:** bump the three image references (tag + digest) in `sandbox.yml` together; upstream supports them only as one release.
+- **Upgrade the sandbox service:** Renovate opens one pull request for the three images in `sandbox.yml` (`n8n-sandbox` group, no automerge); upstream supports them only as one release. The nightly run rolls them out. Debian packages, Docker included, are updated by every nightly run (CIS 1.2.2.1); a new kernel needs a manual reboot.
 - **Rotate a stack secret:** change it in 1Password, run the job (the stack is recreated), then restart n8n if the API key changed.
 - **Renew the TLS server cert** (825 days, issued 2026-12-13): delete `/etc/n8n-sandbox/tls/server.crt` on the VM and run the job. The CA (valid to 2036-12-10) stays, so n8n needs no change.
 - **Rebuild the VM:**
