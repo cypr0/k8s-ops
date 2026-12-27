@@ -90,7 +90,7 @@ spec:
                   set -euo pipefail
 
                   # Plain HTTP to the ClusterIP Service, not the public
-                  # hostname: gitlab.cisotop.de resolves to envoy-internal,
+                  # hostname: gitlab.<domain> resolves to envoy-internal,
                   # which this namespace has no route to. Same path the CI
                   # runner uses for cloning.
                   REPO="http://isms-collector:${GIT_TOKEN}@gitlab.gitlab.svc.cluster.local/isms/compliance-as-code.git"
@@ -98,7 +98,7 @@ spec:
                   cd /work
                   git clone --depth 1 --quiet "$REPO" repo
                   cd repo
-                  git config user.email "isms-collector@cisotop.de"
+                  git config user.email "isms-collector@noreply.invalid"
                   git config user.name "ISMS Collector"
 
                   # The harvester tolerates individual sources failing and

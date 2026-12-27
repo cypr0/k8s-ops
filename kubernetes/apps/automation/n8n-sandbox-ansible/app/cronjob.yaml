@@ -40,6 +40,12 @@ spec:
               command:
                 - "/bin/sh"
                 - "/scripts/run.sh"
+              env:
+                - name: CLUSTER_DOMAIN
+                  valueFrom:
+                    secretKeyRef:
+                      name: cluster-secrets
+                      key: SECRET_DOMAIN
               envFrom:
                 - secretRef:
                     name: n8n-sandbox-ansible-secret

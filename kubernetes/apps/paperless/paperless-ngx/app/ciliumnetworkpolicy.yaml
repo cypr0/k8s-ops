@@ -126,9 +126,9 @@ spec:
               protocol: TCP
             - port: "9443"
               protocol: TCP
-    # Authentik via id.cisotop.de: CoreDNS resolves the hostname to the
+    # Authentik via id.${SECRET_DOMAIN}: CoreDNS resolves the hostname to the
     # envoy-internal ClusterIP, which is DNAT'd to the envoy container port
-    # 10443. The OIDC discovery/token calls (server_url = https://id.cisotop.de)
+    # 10443. The OIDC discovery/token calls (server_url = https://id.${SECRET_DOMAIN})
     # take this path, NOT the direct authentik rule above. Policy is enforced
     # post-DNAT, so allow the container port 10443.
     - toEndpoints:

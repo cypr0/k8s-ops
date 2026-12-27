@@ -32,7 +32,7 @@ spec:
               protocol: UDP
             - port: "7844"
               protocol: TCP
-    # Forward all *.cisotop.de traffic to envoy-external (the actual ingress backend)
+    # Forward all *.${SECRET_DOMAIN} traffic to envoy-external (the actual ingress backend)
     # Note: envoy-external service maps 443->10443 and 80->10080, so we need the container ports
     - toEndpoints:
         - matchLabels:

@@ -1,7 +1,7 @@
 {
  "title": "ISMS — Compliance as Code",
  "uid": "isms-compliance",
- "description": "Compliance posture of the cisotop platform against BSI Grundschutz++, derived from the committed assessment in the internal GitLab repository isms/compliance-as-code. Every value comes from scripts/metrics.py in that repository; nothing here recomputes a verdict. Read the top row first: an assessment of stale evidence is not an assessment, and a compliance figure without its evidence-basis split is the most misleading number this dashboard can show.",
+ "description": "Compliance posture of the platform against BSI Grundschutz++, derived from the committed assessment in the internal GitLab repository isms/compliance-as-code. Every value comes from scripts/metrics.py in that repository; nothing here recomputes a verdict. Read the top row first: an assessment of stale evidence is not an assessment, and a compliance figure without its evidence-basis split is the most misleading number this dashboard can show.",
  "tags": [
   "isms",
   "compliance",

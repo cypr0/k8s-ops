@@ -92,7 +92,7 @@ data:
       rm -f /tmp/ssh/id
       exit 0
     fi
-    git -c user.name="ISMS Collector" -c user.email="isms-collector@cisotop.de" commit -q \
+    git -c user.name="ISMS Collector" -c user.email="isms-collector@${SECRET_DOMAIN}" commit -q \
       -m "chore(evidence): snapshot $$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
       -m "isms-collector-v2, tooling $${ISMS_TOOLING_COMMIT}."
     git push -q origin HEAD:main

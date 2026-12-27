@@ -105,7 +105,7 @@ spec:
               # here. originServerName stays pinned to external.${SECRET_DOMAIN}
               # -- that's just the origin-side TLS SNI cloudflared presents to
               # Envoy Gateway's existing wildcard cert; Envoy still routes by
-              # the real HTTP Host header to the philipp-rosch-site HTTPRoute
+              # the real HTTP Host header to the HTTPRoute of that site
               # regardless.
               - hostname: "${SECRET_SECOND_DOMAIN}"
                 originRequest:

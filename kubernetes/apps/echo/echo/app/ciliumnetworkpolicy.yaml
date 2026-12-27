@@ -1,5 +1,5 @@
 ---
-# Echo server: test/demo service, exposed via Envoy Gateway (echo.cisotop.de)
+# Echo server: test/demo service, exposed via Envoy Gateway (echo.${SECRET_DOMAIN})
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:

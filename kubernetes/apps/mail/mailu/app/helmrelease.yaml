@@ -446,7 +446,7 @@ spec:
           }
           # Phishing: a bank, tax-office or payment brand in the From
           # display name, sent from a domain that isn't the brand's
-          # ("Elster Anwender <calma1@galenpharm.com>"). 24 hits in all
+          # ("Elster Anwender <someone@unrelated.example>"). 24 hits in all
           # 35,580 stored messages of both mailboxes (ELSTER, Volksbank,
           # Postbank, N26, Santander, Deutsche Bank, Consorsbank, Telekom,
           # Netflix), all phishing or spam. f-i.de (the Sparkassen's IT
