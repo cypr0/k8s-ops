@@ -32,7 +32,7 @@ spec:
         deny:
           conditions:
             all:
-              - key: "{{ length(request.object.rules[?contains(resources || `[]`, '*') || contains(verbs || `[]`, '*') || contains(apiGroups || `[]`, '*')]) }}"
+              - key: "{{ length((request.object.rules || `[]`)[?contains(resources || `[]`, '*') || contains(verbs || `[]`, '*') || contains(apiGroups || `[]`, '*')]) }}"
                 operator: GreaterThan
                 value: 0
     - name: no-bind-impersonate-escalate
@@ -47,7 +47,7 @@ spec:
         deny:
           conditions:
             all:
-              - key: "{{ length(request.object.rules[?contains(verbs || `[]`, 'bind') || contains(verbs || `[]`, 'impersonate') || contains(verbs || `[]`, 'escalate')]) }}"
+              - key: "{{ length((request.object.rules || `[]`)[?contains(verbs || `[]`, 'bind') || contains(verbs || `[]`, 'impersonate') || contains(verbs || `[]`, 'escalate')]) }}"
                 operator: GreaterThan
                 value: 0
     - name: no-sensitive-resource-access
@@ -66,24 +66,24 @@ spec:
         deny:
           conditions:
             any:
-              - key: "{{ length(request.object.rules[?contains(resources || `[]`, 'secrets') && (contains(verbs || `[]`, 'get') || contains(verbs || `[]`, 'list') || contains(verbs || `[]`, 'watch'))]) }}"
+              - key: "{{ length((request.object.rules || `[]`)[?contains(resources || `[]`, 'secrets') && (contains(verbs || `[]`, 'get') || contains(verbs || `[]`, 'list') || contains(verbs || `[]`, 'watch'))]) }}"
                 operator: GreaterThan
                 value: 0
-              - key: "{{ length(request.object.rules[?contains(resources || `[]`, 'pods') && contains(verbs || `[]`, 'create')]) }}"
+              - key: "{{ length((request.object.rules || `[]`)[?contains(resources || `[]`, 'pods') && contains(verbs || `[]`, 'create')]) }}"
                 operator: GreaterThan
                 value: 0
-              - key: "{{ length(request.object.rules[?contains(resources || `[]`, 'persistentvolumes') && contains(verbs || `[]`, 'create')]) }}"
+              - key: "{{ length((request.object.rules || `[]`)[?contains(resources || `[]`, 'persistentvolumes') && contains(verbs || `[]`, 'create')]) }}"
                 operator: GreaterThan
                 value: 0
-              - key: "{{ length(request.object.rules[?contains(resources || `[]`, 'nodes/proxy')]) }}"
+              - key: "{{ length((request.object.rules || `[]`)[?contains(resources || `[]`, 'nodes/proxy')]) }}"
                 operator: GreaterThan
                 value: 0
-              - key: "{{ length(request.object.rules[?contains(resources || `[]`, 'certificatesigningrequests/approval') && contains(verbs || `[]`, 'update')]) }}"
+              - key: "{{ length((request.object.rules || `[]`)[?contains(resources || `[]`, 'certificatesigningrequests/approval') && contains(verbs || `[]`, 'update')]) }}"
                 operator: GreaterThan
                 value: 0
-              - key: "{{ length(request.object.rules[?(contains(resources || `[]`, 'validatingwebhookconfigurations') || contains(resources || `[]`, 'mutatingwebhookconfigurations')) && (contains(verbs || `[]`, 'create') || contains(verbs || `[]`, 'update') || contains(verbs || `[]`, 'patch') || contains(verbs || `[]`, 'delete'))]) }}"
+              - key: "{{ length((request.object.rules || `[]`)[?(contains(resources || `[]`, 'validatingwebhookconfigurations') || contains(resources || `[]`, 'mutatingwebhookconfigurations')) && (contains(verbs || `[]`, 'create') || contains(verbs || `[]`, 'update') || contains(verbs || `[]`, 'patch') || contains(verbs || `[]`, 'delete'))]) }}"
                 operator: GreaterThan
                 value: 0
-              - key: "{{ length(request.object.rules[?contains(resources || `[]`, 'serviceaccounts/token') && contains(verbs || `[]`, 'create')]) }}"
+              - key: "{{ length((request.object.rules || `[]`)[?contains(resources || `[]`, 'serviceaccounts/token') && contains(verbs || `[]`, 'create')]) }}"
                 operator: GreaterThan
                 value: 0
