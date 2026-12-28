@@ -108,6 +108,12 @@ spec:
             # every index read-only instead of degrading gracefully.
             - name: cluster.routing.allocation.disk.threshold_enabled
               value: "false"
+            # The defaults (60 s and 30 s) are too tight for loading all rules:
+            # 58 s measured. After a timeout no new rule becomes active.
+            - name: plugins.content_manager.security_analytics.sync_timeout_seconds
+              value: "600"
+            - name: plugins.content_manager.security_analytics.detector_timeout_seconds
+              value: "300"
             - name: OPENSEARCH_JAVA_OPTS
               value: "-Xms2g -Xmx2g -Dlog4j2.formatMsgNoLookups=true"
           ports:

@@ -88,7 +88,7 @@ The v4 versions are in Git before v5 (`75148776`,
 | ExternalSecret | 1Password fields | Used for |
 | --- | --- | --- |
 | `wazuh-5-credentials` | item `wazuh`: `WAZUH5_INDEXER_ADMIN_PASSWORD`, `WAZUH5_INDEXER_KIBANASERVER_PASSWORD`, `WAZUH5_INDEXER_MANAGER_PASSWORD`, `WAZUH5_API_PASSWORD`, `WAZUH5_WUI_PASSWORD` | the built-in accounts: indexer `admin`, `kibanaserver`, `wazuh-manager`; API `wazuh`, `wazuh-internal-client` |
-| `wazuh-authd-pass` | item `wazuh`: `WAZUH_AUTHD_PASS` | enrollment password |
+| `wazuh-authd-pass` | item `wazuh`: `WAZUH_AUTHD_PASS` | enrollment password, 4.x agents only (OPNsense) |
 | `wazuh-cluster-key` | item `wazuh`: `WAZUH_CLUSTER_KEY` | manager cluster key, exactly 32 alphanumeric characters |
 | `wazuh-dashboard-oidc` | item `wazuh`: `WAZUH_OIDC_CLIENT_ID`, `WAZUH_OIDC_CLIENT_SECRET`, `WAZUH_COOKIE_SECRET` | dashboard login |
 | `wazuh-pushover` | item `pushover`: `ALERTMANAGER_PUSHOVER_API_TOKEN`, `PUSHOVER_USER_KEY` | Pushover alerts, written into the indexer by the setup Job |
@@ -156,6 +156,17 @@ allows 10 own monitors.
 
 ## Agents
 
+### Versions
+
+The manager distributes agent upgrades together with its CA (dashboard: Agents
+management, or `agent_upgrade -a <id>` in the manager pod). A 4.x agent gets
+the task within 15 minutes and needs port 1517 for v5. The playbooks for Proxmox
+and the n8n sandbox only hold the package and keep the agent running. The
+OPNsense plugin has no v5 agent, so the firewall stays on 4.x.
+
+A new host enrolls with a one-time token: "Deploy new agent" in the dashboard
+prints the install command. Afterwards run `apt-mark hold wazuh-agent`.
+
 ### Agent configuration is central
 
 `agent.conf` in `configmap-agents.yaml` is pushed to every agent
@@ -218,7 +229,9 @@ proxmox-ansible installs auditd with `/etc/audit/rules.d/60-wazuh.rules`, and
 - **The indexer needs a local disk.** Wazuh 5.0 refreshes the index after every
   single rule it loads. On NFS that never finishes
   ([wazuh-indexer#2244](https://github.com/wazuh/wazuh-indexer/issues/2244)): the
-  manager logs `Synchronization skipped`, and no event is indexed. Hence the
+  manager logs `Synchronization skipped`, and no event is indexed. On the local
+  disk it takes about a minute, just short of the default limit of 60 s, hence the
+  higher `sync_timeout_seconds` in the StatefulSet. The
   volume in `persistentvolume-indexer.yaml`: a Talos user volume on `k8s-wrk-3`
   (`talos/talconfig.yaml`). The indexer pauses while that node reboots, and its
   indices are lost if the node is reset. They are in no backup.

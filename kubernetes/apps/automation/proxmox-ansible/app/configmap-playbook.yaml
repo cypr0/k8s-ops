@@ -213,24 +213,6 @@ data:
               + (lookup('env', 'RPC_ALLOWED_NETS') | default('', true)).split(',')
                 | map('trim') | reject('equalto', '') | list)
              | reject('equalto', '192.168.10.0/24') | unique | list }}
-        wazuh_manager: "192.168.10.111"
-        # Must not exceed the manager's version -- an agent newer than its
-        # manager is unsupported. Bump together with the image tags in
-        # kubernetes/apps/security/wazuh/app/.
-        # The manager also pushes WPK upgrades to agents, so the installed
-        # version can move ahead of this pin; with a stale pin the apt task
-        # below tries a downgrade and fails the whole play (2026-09-27: agent
-        # was already 4.14.8-1 while this still said 4.14.7-1).
-        wazuh_agent_version: "4.14.8-1"
-        wazuh_authd_pass: "{{ lookup('env', 'WAZUH_AUTHD_PASS') }}"
-        # Wazuh names an agent after the host's SHORT hostname, so this machine
-        # would appear as bare "proxmox" next to the firewall's
-        # "secsrv.${SECRET_DOMAIN}". Overridden at enrollment only -- the PVE node
-        # name itself stays "proxmox", because renaming a Proxmox node rewrites
-        # /etc/pve/nodes/<name> and every guest, storage and replication entry
-        # beneath it. Editing /etc/hosts would not help either: the agent reads
-        # the kernel hostname, not the resolver's idea of the FQDN.
-        wazuh_agent_name: "proxmox.${SECRET_DOMAIN}"
 
       tasks:
 
@@ -821,8 +803,8 @@ data:
         # ── Wazuh Agent ─────────────────────────────────────────────────────
         # Reports this host to the in-cluster Wazuh manager (see
         # kubernetes/apps/security/wazuh/): file integrity monitoring,
-        # rootcheck, software inventory and vulnerability detection. Only the
-        # install and enrollment live here; what the agent monitors beyond its
+        # rootcheck, software inventory and vulnerability detection. What
+        # the agent monitors beyond its
         # packaged defaults is pushed centrally from the manager's agent.conf
         # (kubernetes/apps/security/wazuh/app/configmap-agents.yaml).
         #
@@ -834,136 +816,32 @@ data:
         # vmbr0, which raced the kernel's own connected vmbr1 route and, after a
         # Proxmox reboot, won - blackholing all host-to-K8s traffic, NFS included.
         # Do not re-add that route.
-        - name: Fetch the Wazuh signing key
-          ansible.builtin.get_url:
-            url: https://packages.wazuh.com/key/GPG-KEY-WAZUH
-            dest: /usr/share/keyrings/wazuh.gpg.key
-            mode: "0644"
+        # The manager distributes agent upgrades and its CA. This play only
+        # checks that the agent is enrolled and holds the package, so that apt
+        # never moves it past the manager. Installing on a new host:
+        # docs/apps/wazuh.md, section Agents.
+        - name: Is the Wazuh agent installed and enrolled?
+          ansible.builtin.stat:
+            path: /var/ossec/etc/client.keys
+          register: wazuh_client_keys
 
-        - name: Convert the Wazuh key into a keyring
-          ansible.builtin.command:
-            cmd: >-
-              gpg --batch --yes --dearmor
-              -o /usr/share/keyrings/wazuh.gpg
-              /usr/share/keyrings/wazuh.gpg.key
-            creates: /usr/share/keyrings/wazuh.gpg
+        - name: Stop if it is not
+          ansible.builtin.assert:
+            that: wazuh_client_keys.stat.exists and wazuh_client_keys.stat.size > 0
+            fail_msg: >-
+              No enrolled Wazuh agent. v5 enrolls with a one-time token, see
+              docs/apps/wazuh.md, section Agents.
+            quiet: true
 
-        - name: Add the Wazuh apt repository
-          ansible.builtin.apt_repository:
-            repo: >-
-              deb [signed-by=/usr/share/keyrings/wazuh.gpg]
-              https://packages.wazuh.com/4.x/apt/ stable main
-            filename: wazuh
-            state: present
-            update_cache: yes
+        - name: Remove the 4.x package source
+          ansible.builtin.file:
+            path: /etc/apt/sources.list.d/wazuh.list
+            state: absent
 
-        - name: Install the Wazuh agent
-          ansible.builtin.apt:
-            name: "wazuh-agent={{ wazuh_agent_version }}"
-            state: present
-          notify: Restart wazuh-agent
-
-        # This play also runs "Apply security and safe upgrades" further up.
-        # Without a hold, that would eventually pull the agent past the
-        # manager's version and break the pairing.
-        - name: Hold the agent at the manager's version
+        - name: Hold the agent, the manager upgrades it
           ansible.builtin.dpkg_selections:
             name: wazuh-agent
             selection: hold
-
-        - name: Point the agent at the manager
-          ansible.builtin.replace:
-            path: /var/ossec/etc/ossec.conf
-            regexp: '<address>[^<]*</address>'
-            replace: "<address>{{ wazuh_manager }}</address>"
-          notify: Restart wazuh-agent
-
-        # Wazuh 4.x auto-enrolls on first start and uses this file when it is
-        # present. agent-auth below picks it up from the same path, so the
-        # password never has to appear on a command line where `ps` would show it.
-        - name: Install the enrollment password
-          ansible.builtin.copy:
-            content: "{{ wazuh_authd_pass }}"
-            dest: /var/ossec/etc/authd.pass
-            owner: root
-            group: wazuh
-            mode: "0640"
-          no_log: true
-          notify: Restart wazuh-agent
-
-        # The agent enrolls itself whenever its key stops working, and without
-        # this block it does so under the SHORT hostname. That undid the
-        # agent-auth below every night (2026-12-02..06): agent-auth re-keyed to
-        # the FQDN, the still-running agent lost its key, re-enrolled itself as
-        # "proxmox" six minutes later and overwrote client.keys -- so the FQDN
-        # entry stayed "never connected" and the manager's agent.conf for
-        # proxmox.${SECRET_DOMAIN} never reached the host. With the name pinned
-        # here, any self-enrollment uses the FQDN as well.
-        # Our block is the only <enrollment> allowed: a second one (from an
-        # installer run with WAZUH_* variables) would leave it unclear which
-        # agent_name wins, so fail instead of guessing.
-        - name: Read the agent configuration
-          ansible.builtin.slurp:
-            src: /var/ossec/etc/ossec.conf
-          register: wazuh_ossec_conf
-
-        - name: Refuse a second enrollment block
-          ansible.builtin.assert:
-            that: >-
-              (wazuh_ossec_conf.content | b64decode
-               | regex_replace('(?s)<!-- BEGIN k8s-ops enrollment -->.*?<!-- END k8s-ops enrollment -->', '')
-               | regex_findall('<enrollment>') | length) == 0
-            fail_msg: >-
-              /var/ossec/etc/ossec.conf already has an <enrollment> block of its
-              own; remove it (or merge its settings into the managed one) first.
-            quiet: true
-
-        - name: Pin the name the agent enrolls under
-          ansible.builtin.blockinfile:
-            path: /var/ossec/etc/ossec.conf
-            marker: "    <!-- {mark} k8s-ops enrollment -->"
-            insertbefore: '</client>'
-            block: |2
-                  <enrollment>
-                    <enabled>yes</enabled>
-                    <agent_name>{{ wazuh_agent_name }}</agent_name>
-                  </enrollment>
-          notify: Restart wazuh-agent
-
-        # Register explicitly as well, but only when the name on record
-        # actually differs, otherwise every nightly run would re-key and restart
-        # the agent. client.keys holds a single line: "<id> <name> <ip> <key>".
-        # The agent is stopped first: a running agent that loses its key
-        # re-enrolls on its own and overwrites what agent-auth just wrote. It
-        # is started again right away (not via the handler at the end of the
-        # play) so that it comes up with the new key and the pinned name.
-        - name: Read the name the agent is registered under
-          ansible.builtin.slurp:
-            src: /var/ossec/etc/client.keys
-          register: wazuh_client_keys
-          failed_when: false
-
-        - name: Re-register the agent under its fully-qualified name
-          when: >-
-            ((wazuh_client_keys.content | default('') | b64decode).split() + ['', ''])[1]
-            != wazuh_agent_name
-          block:
-            - name: Stop the agent before re-keying it
-              ansible.builtin.service:
-                name: wazuh-agent
-                state: stopped
-
-            - name: Register the agent under its fully-qualified name
-              ansible.builtin.command:
-                cmd: >-
-                  /var/ossec/bin/agent-auth
-                  -m {{ wazuh_manager }}
-                  -A {{ wazuh_agent_name }}
-
-            - name: Start the agent with its new key
-              ansible.builtin.service:
-                name: wazuh-agent
-                state: started
 
         - name: Enable and start the Wazuh agent
           ansible.builtin.service:
