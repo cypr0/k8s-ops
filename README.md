@@ -65,6 +65,10 @@ just talos upgrade-check          # cluster health + what an upgrade would do (c
 just talos upgrade-all            # rolling Talos + Kubernetes upgrade, see docs/talos-upgrade.md
 ```
 
+## 🛟 Disaster recovery
+
+[k8s-dr](https://github.com/cypr0/k8s-dr) restores the most important services (Nextcloud, Paperless-ngx, n8n, Authentik and their Postgres databases) from the off-site backups on a single rented VM, for the day the Proxmox host is gone. It reads its manifests from this repo's `main` branch, so a change to one of these apps also changes the restore. The first unattended drill took 19 minutes ([drill reports](https://github.com/cypr0/k8s-dr/blob/main/docs/drills.md)).
+
 ## 🐛 Debugging
 
 ```sh
