@@ -43,12 +43,12 @@ None.
 - **Short-lived tokens.** The `kubernetes-oidc-provider` in the blueprint sets `access_token_validity: minutes=10` / `refresh_token_validity: days=30` — an interactive `kubectl` session will exercise the OIDC refresh flow frequently.
 
 ## Common operations
+- **Log in with kubectl or k9s:** the `oidc@kubernetes` context in `~/.kube/config` runs `kubectl oidc-login get-token` with `--listen-address=127.0.0.1:18000` and a self-signed certificate for `localhost` (`--local-server-cert`, `--local-server-key`), which the Mac has to trust. Address and port must match `redirect_uris` in the blueprint. Test: `kubectl --context oidc@kubernetes auth whoami`.
 - **Grant/revoke cluster-admin:** add or remove the user from Authentik's `k8s-admins` group (Directory > Groups > k8s-admins > Users in the Authentik UI) — no change to this repo required.
 - **Add a lower-privileged tier:** would require a second Authentik group (added to the `08-kubernetes-oidc.yaml` blueprint or a new one) plus a second `ClusterRoleBinding` here bound to a less powerful `ClusterRole` — neither exists today.
 - **Force reconcile:** `flux reconcile kustomization oidc-rbac -n security` (`interval: 1h` per `ks.yaml`).
 
 ## TODOs / unknowns
-- No `kubectl`/`kubelogin` client-side OIDC exec-plugin configuration was found anywhere in this repo — it presumably lives on the operator's local machine, outside git.
 - Whether a lower-privileged (non-cluster-admin) RBAC tier is planned is unknown — flagged above as a gap, not confirmed as a plan.
 - Single commit in this app's history (`fef017b`, 2026-07-04) — no evidence yet of this binding being exercised against a live login or touched by any incident.
 
