@@ -19,7 +19,7 @@ spec:
               protocol: UDP
             - port: "53"
               protocol: TCP
-    # SSH to dnssrv through the site-to-site tunnel (OPNsense rule 265:
+    # SSH to dnssrv through the site-to-site tunnel (OPNsense rule 224:
     # Mgmt_K8s_Nodes -> Dnssrv_Host:22).
     - toCIDR:
         - 192.168.40.250/32

@@ -15,7 +15,7 @@
 The check covers DNS answers (public, internal, blocked, broken DNSSEC signature), Pi-hole settings and blocklists, open ports, failed units, services, certificate, undervoltage, SSH settings, automatic updates and free space.
 
 ## Path
-The pods reach the Pi through the site-to-site tunnel: OPNsense rule 265 (`Mgmt_K8s_Nodes` to `Dnssrv_Host`, port 22, logged). The agent uses rule 160 to reach `192.168.10.111:1517`.
+The pods reach the Pi through the site-to-site tunnel: OPNsense rule 224 (`Mgmt_K8s_Nodes` to `Dnssrv_Host`, port 22, logged). The agent uses rule 146 to reach `192.168.10.111:1517`.
 
 ## Repo layout
 | File | Purpose |
