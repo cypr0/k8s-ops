@@ -1,0 +1,23 @@
+---
+# Lets the reports controller scan the RBAC objects themselves. Without it the
+# restrict-rbac-least-privilege and restrict-cluster-admin-binding policies are
+# only evaluated at admission and never show up in a policy report. Read-only;
+# Secrets stay out on purpose.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kyverno:view-rbac
+  labels:
+    rbac.kyverno.io/aggregate-to-reports-controller: "true"
+rules:
+  - apiGroups:
+      - rbac.authorization.k8s.io
+    resources:
+      - roles
+      - clusterroles
+      - rolebindings
+      - clusterrolebindings
+    verbs:
+      - get
+      - list
+      - watch

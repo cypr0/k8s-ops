@@ -6,3 +6,4 @@ kind: Kustomization
 resources:
   - ./rbac.yaml
   - ./psa-probe.yaml
+  - ./backup-jobs.yaml

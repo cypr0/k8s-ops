@@ -67,7 +67,7 @@ until the agents were connected to v5**.
 
 | Integration | Events | Rules |
 | --- | --- | --- |
-| `opnsense` | packet filter, DNS queries, logins, Suricata alerts | traffic to and lookups of known malicious targets, logins, IDS alerts caused from inside |
+| `opnsense` | packet filter, DNS queries, audit log (logins, configuration changes, backend actions), Suricata alerts | traffic to and lookups of known malicious targets, logins, configuration changes, IDS alerts caused from inside |
 | `falco` | Falco alerts | by priority; known malicious targets |
 | `kube-audit` | Kubernetes API audit, prefiltered by Fluent Bit | RBAC and webhook changes outside Flux, exec, secrets, denied and anonymous requests |
 | `isms` | summary lines of Proxmox and OPNsense | none |

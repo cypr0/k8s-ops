@@ -65,7 +65,7 @@ spec:
                 - name: HOME
                   value: /tmp
                 - name: ISMS_TOOLING_COMMIT
-                  value: &tooling ca89541d66d94ed680ee498f517cb9aed5487e05
+                  value: &tooling 3b5e14e5801857dfbd26873525b85269420cf886
                 - name: TOOLING_USER
                   valueFrom:
                     secretKeyRef:
