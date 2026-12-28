@@ -96,6 +96,7 @@
           - curl
           - git
           - openssl
+          - ufw
           - unattended-upgrades
         state: present
         update_cache: true
@@ -141,7 +142,6 @@
       ansible.builtin.copy:
         dest: /boot/firmware/cmdline.txt
         content: "{{ (dnssrv_words + (dnssrv_wanted | difference(dnssrv_words))) | join(' ') }}\n"
-        backup: true
         mode: "0755"
       notify: Reboot
 

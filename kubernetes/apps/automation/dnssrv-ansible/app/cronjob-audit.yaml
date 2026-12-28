@@ -6,8 +6,6 @@ kind: CronJob
 metadata:
   name: dnssrv-audit
 spec:
-  # Until the new card runs and scripts/known_hosts holds its key.
-  suspend: true
   schedule: "0 7 * * *"
   timeZone: Europe/Berlin
   concurrencyPolicy: Forbid

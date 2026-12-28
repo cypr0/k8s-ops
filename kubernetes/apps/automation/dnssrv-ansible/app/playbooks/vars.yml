@@ -35,6 +35,7 @@ pihole_settings:
     - "{{ dnssrv_ipv4 }} {{ dnssrv_fqdn }}"
     - "{{ dnssrv_router }} fritzbox.{{ dnssrv_domain }}"
     - "192.168.10.1 secsrv.{{ dnssrv_domain }}"
+    - "192.168.10.0 vmsrv.{{ dnssrv_domain }}"
     - "192.168.40.150 scan.{{ dnssrv_domain }}"
     - "192.168.10.104 mail.{{ dnssrv_domain }}"
     - "192.168.10.101 ai.{{ dnssrv_domain }}"

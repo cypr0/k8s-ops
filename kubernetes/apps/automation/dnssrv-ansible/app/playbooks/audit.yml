@@ -84,8 +84,10 @@
       changed_when: false
       failed_when: false
 
-    - name: Certificate valid for another 14 days
-      ansible.builtin.command: openssl x509 -in /etc/pihole/dnssrv.pem -noout -checkend 1209600
+    # It lives for six days and is renewed 53 hours before its end; the nightly
+    # run copies it. Less than 48 hours left means that this did not work.
+    - name: Certificate valid for another 48 hours
+      ansible.builtin.command: openssl x509 -in /etc/pihole/dnssrv.pem -noout -checkend 172800
       register: certificate
       changed_when: false
       failed_when: false
@@ -96,6 +98,12 @@
       register: power
       changed_when: false
       failed_when: false
+
+    - name: Time servers
+      ansible.builtin.shell:
+        cmd: chronyc -n sources | awk '/^\^/ {print $2}' | sort
+      register: time_servers
+      changed_when: false
 
     - name: SSH settings
       ansible.builtin.command: sshd -T
@@ -145,6 +153,7 @@
           {%- endfor -%}
           {%- if certificate.rc != 0 -%}{%- set _ = p.append('certificate missing or about to expire') -%}{%- endif -%}
           {%- if power.stdout != 'throttled=0x0' -%}{%- set _ = p.append('power or temperature: ' ~ power.stdout) -%}{%- endif -%}
+          {%- if time_servers.stdout_lines != ['192.168.10.1', '192.168.40.1'] -%}{%- set _ = p.append('time servers: ' ~ time_servers.stdout_lines | join(', ')) -%}{%- endif -%}
           {%- if 'passwordauthentication no' not in sshd.stdout_lines -%}{%- set _ = p.append('SSH accepts passwords') -%}{%- endif -%}
           {%- if 'permitrootlogin no' not in sshd.stdout_lines -%}{%- set _ = p.append('SSH lets root in') -%}{%- endif -%}
           {%- if not updates.stat.exists or (ansible_facts['date_time']['epoch'] | int - updates.stat.mtime) > 259200 -%}
