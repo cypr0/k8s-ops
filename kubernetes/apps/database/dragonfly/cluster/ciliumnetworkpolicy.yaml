@@ -28,6 +28,22 @@ spec:
         - ports:
             - port: "9999"
               protocol: TCP
+    # The operator assigns the master role through the admin port, and the
+    # replicas copy from the master through it. Without this no pod gets
+    # role=master and the Service has no endpoints. An operator version from
+    # June 2026 created a NetworkPolicy "dragonfly" that allowed both; v1.9.0
+    # did not create it on a new cluster (restore drill, 2026-12-28).
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": database
+            app.kubernetes.io/name: dragonfly-operator
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": database
+            app.kubernetes.io/name: dragonfly
+      toPorts:
+        - ports:
+            - port: "9999"
+              protocol: TCP
   egress:
     - toEntities:
         - cluster
