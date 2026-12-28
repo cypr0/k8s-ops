@@ -1,0 +1,30 @@
+---
+# Settings Talos 1.14/1.15 adds to configs of NEW clusters. This cluster was
+# upgraded and runs without them. Each one changes how the nodes behave, so
+# adopt them one at a time by deleting the block here.
+#
+# Sandbox around kubelet, CRI and pods.
+apiVersion: v1alpha1
+kind: SecurityProfileConfig
+$patch: delete
+---
+# nosuid, nodev and noexec on /var.
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: EPHEMERAL
+$patch: delete
+---
+# Memory reserved for the host, as an explicit setting.
+apiVersion: v1alpha1
+kind: WorkloadResourceConfig
+$patch: delete
+---
+# SMART polling; the disks are virtual.
+apiVersion: v1alpha1
+kind: DiskSMARTConfig
+$patch: delete
+---
+# KubePrism asks the API servers for /readyz instead of only connecting.
+apiVersion: v1alpha1
+kind: KubePrismConfig
+readinessCheck: false

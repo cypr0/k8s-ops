@@ -1,0 +1,27 @@
+---
+# The cluster for topf (https://postfinance.github.io/topf/). Everything else
+# about the machine config is in patches/, see patches/README.md.
+clusterName: kubernetes
+clusterEndpoint: https://#{ kubernetes.api.addr }#:6443
+# renovate: datasource=docker depName=ghcr.io/siderolabs/installer
+talosVersion: v1.15.0
+# renovate: datasource=docker depName=ghcr.io/siderolabs/kubelet
+kubernetesVersion: v1.38.0
+secretsPath: talsecret.sops.yaml
+patchesDir: patches
+nodes:
+  #% for item in nodes | sort(attribute='controller', reverse=true) %#
+  - host: "#{ item.name }#"
+    ip: "#{ item.address }#"
+    role: #{ 'control-plane' if item.controller else 'worker' }#
+    schematicId: "#{ item.schematic_id }#"
+    #% if item.secureboot | default(false, true) %#
+    secureboot: true
+    #% endif %#
+    data:
+      disk: "#{ item.disk }#"
+      mac: "#{ item.mac_addr | lower }#"
+      mtu: #{ item.mtu | default(1500, true) }#
+      encryptDisk: #{ item.encrypt_disk | default(false, true) | string | lower }#
+      kernelModules: #{ item.kernel_modules | default([], true) | tojson }#
+  #% endfor %#

@@ -1,3 +1,4 @@
+---
 # CIS Talos Benchmark 5.3.1 / 5.3.2: Talos Ingress Firewall (default-deny).
 #
 # This is a SECOND firewall layer below Cilium NetworkPolicy, enforced by Talos

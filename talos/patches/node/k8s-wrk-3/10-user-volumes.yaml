@@ -1,0 +1,9 @@
+---
+# /var/mnt/wazuh-indexer on the node's own disk, for the Wazuh indexer
+# (kubernetes/apps/security/wazuh/app/persistentvolume-indexer.yaml). A
+# directory on the EPHEMERAL partition: survives reboots and upgrades, not a
+# reset of the node.
+apiVersion: v1alpha1
+kind: UserVolumeConfig
+name: wazuh-indexer
+volumeType: directory

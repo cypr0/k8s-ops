@@ -26,7 +26,7 @@ spec:
       #
       # Upstream's privileged `increase-the-vm-max-map-count` is absent:
       # vm.max_map_count is set on every node by
-      # talos/patches/global/machine-sysctls.yaml, which is what makes the
+      # talos/patches/all/50-sysctls.yaml, which is what makes the
       # baseline Pod Security level of this namespace possible.
       initContainers:
         # The image accepts credentials and certificates only as regular files

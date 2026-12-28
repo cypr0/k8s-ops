@@ -22,7 +22,7 @@ Collects compliance evidence once a day (04:30) and commits it to `isms/evidence
 | 3 | `push` | SSH deploy key with write access to `isms/evidence` only | commits `latest/` and pushes; runs no tooling code |
 
 - Binaries come from their upstream images as read-only ImageVolumes (`talosctl`, `topf`, `openssl`); every image is pinned by digest.
-- Talos access needs `talos/patches/controller/talos-api-access.yaml` (namespace `security`, role `os:reader`), applied to the control-plane nodes.
+- Talos access needs `talos/patches/control-plane/20-talos-api-access.yaml` (namespace `security`, role `os:reader`), applied to the control-plane nodes.
 - `isms-probe` is a ServiceAccount without any binding. The collector mints a 10-minute token of it for the http-probe checks (Role `isms-collector-probe-token`, `resourceNames: [isms-probe]`).
 - Trust is pinned in the ConfigMap `isms-collector-v2`: the public Wazuh CA, Let's Encrypt's roots for the OPNsense GUI (reached as `secsrv.${SECRET_DOMAIN}` through `hostAliases`) and GitLab's SSH host key.
 - Roles in `kube-system`, `network` and `default` live in `xns/` with their own Flux Kustomization `isms-collector-xns`, because `targetNamespace` would move them into `security`.

@@ -1,15 +1,17 @@
-# Talos Patching
+# Talos patches
 
-This directory contains Kustomization patches that are added to the talhelper configuration file.
+[topf](https://postfinance.github.io/topf/) builds the machine config of each node
+from `../topf.yaml` (nodes, versions, installer schematic) and the patches here.
+Patches are [strategic merge patches](https://docs.siderolabs.com/talos/latest/configure-your-talos-cluster/system-configuration/patching),
+applied in this order and alphabetically within a directory; later ones win:
 
-<https://www.talos.dev/v1.7/talos-guides/configuration/patching/>
+- `all/`: every node
+- `control-plane/` or `worker/`: nodes with that role
+- `node/<hostname>/`: that one node
 
-## Patch Directories
+`*.yaml.tpl` files are Go templates, filled per node (`.Node.Host`, `.Node.IP`,
+`.Node.Data.*`, `.Data.*` from `topf.yaml`). `*.sops.yaml` files are decrypted on
+the fly; a file cannot be both. Lists are appended, not replaced: to replace one,
+delete it in an earlier patch (`30-etcd-encryption-reset.yaml`).
 
-Under this `patches` directory, there are several sub-directories that can contain patches that are added to the talhelper configuration file.
-Each directory is optional and therefore might not created by default.
-
-- `global/`: patches that are applied to both the controller and worker configurations
-- `controller/`: patches that are applied to the controller configurations
-- `worker/`: patches that are applied to the worker configurations
-- `${node-hostname}/`: patches that are applied to the node with the specified name
+`just talos diff` compares the result with the running nodes and changes nothing.

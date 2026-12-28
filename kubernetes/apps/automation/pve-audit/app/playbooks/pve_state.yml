@@ -81,7 +81,7 @@ pve_vms:
       net2: virtio=BC:24:11:E5:48:90,bridge=vmbr2,firewall=1,queues=8
       scsi0: zfs-vms:vm-{id}-disk-0,iothread=1,size=120G
       tags: mgmt-manual;net-lan;net-sandbox;net-wan;os-opnsense;role-firewall
-  # MAC addresses of the Talos nodes: same values as in talos/talconfig.yaml.
+  # MAC addresses of the Talos nodes: same values as in talos/topf.yaml.
   "110": {role: k8s-cp, config: {name: k8s-cp-0, net0: "virtio=BC:24:11:BF:B4:39,bridge=vmbr1,firewall=1,queues=8"}}
   "111": {role: k8s-cp, config: {name: k8s-cp-1, net0: "virtio=BC:24:11:2E:3B:34,bridge=vmbr1,firewall=1,queues=8"}}
   "112": {role: k8s-cp, config: {name: k8s-cp-2, net0: "virtio=BC:24:11:E1:3F:7D,bridge=vmbr1,firewall=1,queues=8"}}

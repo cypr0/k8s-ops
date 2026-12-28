@@ -9,7 +9,7 @@ Automatically approves kubelet serving-certificate CSRs so that each node's kube
 
 ## Architecture at a glance
 - **Depends on:** kube-apiserver (watches CSR resources, approves them via the certificates.k8s.io API)
-- **Depended on by:** `metrics-server`, which verifies kubelet certificates, and `kubectl logs`/`exec` on every node: with `serverTLSBootstrap: true` (`talos/patches/global/machine-kubelet.yaml`), these and metrics fail on a node until its CSR is approved (pods keep running). The app must be running before that patch is applied; apply it one node at a time and check `kubectl get csr` in between.
+- **Depended on by:** `metrics-server`, which verifies kubelet certificates, and `kubectl logs`/`exec` on every node: with `serverTLSBootstrap: true` (`talos/patches/all/30-kubelet.yaml`), these and metrics fail on a node until its CSR is approved (pods keep running). The app must be running before that patch is applied; apply it one node at a time and check `kubectl get csr` in between.
 
 ## Repo layout
 | File | Purpose |
@@ -33,7 +33,7 @@ None. This app is stateless.
 ## Known quirks
 - **Node IP allow-list is manual.** Adding a new node to the cluster requires editing `providerIpPrefixes` in `kubernetes/apps/kube-system/kubelet-csr-approver/app/helmrelease.yaml` to include the new node's IP as a `/32`. The comment in the HelmRelease notes that the allow-list is "the node IPs one by one, not the whole server LAN, which also holds the LoadBalancer VIPs"—this prevents a compromised node from requesting a certificate for a VIP it does not own.
 - **DNS resolution is bypassed.** `bypassDnsResolution: true` is set because node names (`k8s-cp-0`, `k8s-wrk-1`, etc.) are not in DNS—CoreDNS forwards to public resolvers, which cannot resolve these internal names. The app instead relies on the explicit IP allow-list and DNS name regex to validate CSRs (`kubernetes/apps/kube-system/kubelet-csr-approver/app/helmrelease.yaml`).
-- **Talos side.** `talos/patches/global/machine-kubelet.yaml` sets `serverTLSBootstrap: true`, which makes each kubelet request its serving certificate with the `kubernetes.io/kubelet-serving` signer. Without this app those CSRs stay pending.
+- **Talos side.** `talos/patches/all/30-kubelet.yaml` sets `serverTLSBootstrap: true`, which makes each kubelet request its serving certificate with the `kubernetes.io/kubelet-serving` signer. Without this app those CSRs stay pending.
 
 ## Common operations
 - **Add a new node:** Edit `providerIpPrefixes` in `kubernetes/apps/kube-system/kubelet-csr-approver/app/helmrelease.yaml` to include the new node's IP as a `/32`, commit, push. Flux will reconcile within 1 hour (or force with `flux reconcile kustomization kubelet-csr-approver -n flux-system`). The new node's CSR will be approved once the updated policy is live.

@@ -1,0 +1,13 @@
+---
+machine:
+  certSANs:
+    - "127.0.0.1"
+    - "#{ kubernetes.api.addr }#"
+    #% for item in kubernetes.api.tls_sans %#
+    - "#{ item }#"
+    #% endfor %#
+---
+apiVersion: v1alpha1
+kind: KubeNetworkConfig
+podSubnets: ["#{ kubernetes.pod_cidr }#"]
+serviceSubnets: ["#{ kubernetes.svc_cidr }#"]

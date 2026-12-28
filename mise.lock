@@ -46,6 +46,46 @@ url = "https://github.com/FiloSottile/age/releases/download/v1.4.0/age-v1.4.0-wi
 url_api = "https://api.github.com/repos/FiloSottile/age/releases/assets/817765409"
 provenance = "github-attestations"
 
+[[tools."aqua:postfinance/topf"]]
+version = "0.7.0"
+backend = "aqua:postfinance/topf"
+unsupported_platforms = ["windows-x64"]
+
+[tools."aqua:postfinance/topf"."platforms.linux-arm64"]
+checksum = "sha256:dd8bbbb0f695ac11c0e1573ef3d2cb0af23545782eef00dbae8ff29ee6ab2d04"
+checksum_source = "mise-versions"
+url = "https://github.com/postfinance/topf/releases/download/v0.7.0/topf_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/postfinance/topf/releases/assets/928749576"
+
+[tools."aqua:postfinance/topf"."platforms.linux-arm64-musl"]
+checksum = "sha256:dd8bbbb0f695ac11c0e1573ef3d2cb0af23545782eef00dbae8ff29ee6ab2d04"
+checksum_source = "mise-versions"
+url = "https://github.com/postfinance/topf/releases/download/v0.7.0/topf_linux_arm64.tar.gz"
+url_api = "https://api.github.com/repos/postfinance/topf/releases/assets/928749576"
+
+[tools."aqua:postfinance/topf"."platforms.linux-x64"]
+checksum = "sha256:ddfd8cced5c6298b1bbd2bfb26e41ead474fbec0b8ba1624515df2cff8326f7d"
+checksum_source = "mise-versions"
+url = "https://github.com/postfinance/topf/releases/download/v0.7.0/topf_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/postfinance/topf/releases/assets/928749579"
+
+[tools."aqua:postfinance/topf"."platforms.linux-x64-musl"]
+checksum = "sha256:ddfd8cced5c6298b1bbd2bfb26e41ead474fbec0b8ba1624515df2cff8326f7d"
+checksum_source = "mise-versions"
+url = "https://github.com/postfinance/topf/releases/download/v0.7.0/topf_linux_amd64.tar.gz"
+url_api = "https://api.github.com/repos/postfinance/topf/releases/assets/928749579"
+
+[tools."aqua:postfinance/topf"."platforms.macos-arm64"]
+checksum = "sha256:d2a71dd8e49b265a8dbe621bbc42b84c272ea46c268fe5bb2aae3b01a15bc44f"
+url = "https://github.com/postfinance/topf/releases/download/v0.7.0/topf_darwin_arm64.tar.gz"
+url_api = "https://api.github.com/repos/postfinance/topf/releases/assets/928749577"
+
+[tools."aqua:postfinance/topf"."platforms.macos-x64"]
+checksum = "sha256:57fe4ca23a49b0700ee1d1e61479e77fda095f900289cf4c7a7bd7204a0a6ad3"
+checksum_source = "mise-versions"
+url = "https://github.com/postfinance/topf/releases/download/v0.7.0/topf_darwin_amd64.tar.gz"
+url_api = "https://api.github.com/repos/postfinance/topf/releases/assets/928749580"
+
 [[tools.cloudflared]]
 version = "2026.12.2"
 backend = "aqua:cloudflare/cloudflared"
@@ -784,45 +824,6 @@ url_api = "https://api.github.com/repos/getsops/sops/releases/assets/486808200"
 
 [tools.sops."platforms.windows-x64".provenance.slsa]
 url = "https://github.com/getsops/sops/releases/download/v3.13.3/sops-v3.13.3.intoto.jsonl"
-
-[[tools.talhelper]]
-version = "3.1.17"
-backend = "aqua:budimanjojo/talhelper"
-
-[tools.talhelper."platforms.linux-arm64"]
-checksum = "sha256:1841915ec6f533ef653baedc5f1cbf68683e0ca9a72f240ac2f257d94f68798b"
-url = "https://github.com/budimanjojo/talhelper/releases/download/v3.1.17/talhelper_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/budimanjojo/talhelper/releases/assets/530086688"
-
-[tools.talhelper."platforms.linux-arm64-musl"]
-checksum = "sha256:1841915ec6f533ef653baedc5f1cbf68683e0ca9a72f240ac2f257d94f68798b"
-url = "https://github.com/budimanjojo/talhelper/releases/download/v3.1.17/talhelper_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/budimanjojo/talhelper/releases/assets/530086688"
-
-[tools.talhelper."platforms.linux-x64"]
-checksum = "sha256:dff9162569004637b6a842c4020d909b0ffbc7fbbe2fca23a754708db95be204"
-url = "https://github.com/budimanjojo/talhelper/releases/download/v3.1.17/talhelper_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/budimanjojo/talhelper/releases/assets/530086690"
-
-[tools.talhelper."platforms.linux-x64-musl"]
-checksum = "sha256:dff9162569004637b6a842c4020d909b0ffbc7fbbe2fca23a754708db95be204"
-url = "https://github.com/budimanjojo/talhelper/releases/download/v3.1.17/talhelper_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/budimanjojo/talhelper/releases/assets/530086690"
-
-[tools.talhelper."platforms.macos-arm64"]
-checksum = "sha256:cf86526d730010193d3e858f13242e5f0c94fdcefe5e001716c552211b1e95b0"
-url = "https://github.com/budimanjojo/talhelper/releases/download/v3.1.17/talhelper_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/budimanjojo/talhelper/releases/assets/530086691"
-
-[tools.talhelper."platforms.macos-x64"]
-checksum = "sha256:29dec70a5b2049058e4adf5ff6f236ca74fb51500ebb8e41e381ad1d49d60a09"
-url = "https://github.com/budimanjojo/talhelper/releases/download/v3.1.17/talhelper_darwin_amd64.tar.gz"
-url_api = "https://api.github.com/repos/budimanjojo/talhelper/releases/assets/530086689"
-
-[tools.talhelper."platforms.windows-x64"]
-checksum = "sha256:415f079abd09fa686b29a4d02de03cd6c5d8339cc6d497f2f4a54da6765c0a79"
-url = "https://github.com/budimanjojo/talhelper/releases/download/v3.1.17/talhelper_windows_amd64.tar.gz"
-url_api = "https://api.github.com/repos/budimanjojo/talhelper/releases/assets/530086712"
 
 [[tools.talosctl]]
 version = "1.15.0"
