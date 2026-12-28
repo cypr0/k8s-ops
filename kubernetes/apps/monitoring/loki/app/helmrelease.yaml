@@ -61,7 +61,7 @@ spec:
       compactor:
         retention_enabled: true
         delete_request_store: filesystem
-      # KONF.7.13 -- the only hardening property the three Loki containers
+      # The only hardening property the three Loki containers
       # lacked. The chart already drops all capabilities and mounts the root
       # filesystem read-only, but sets no seccomp profile anywhere.
       #
@@ -157,7 +157,7 @@ spec:
 
     # Oberste Ebene, wie das Chart es ab 7.0.0 erwartet. Solange das Canary
     # laeuft, braucht es ein Limit -- Istverbrauch 23-31Mi je Knoten.
-    # Gefunden durch den ISMS-Check container_memory_limits (KONF.9.1).
+    # Gefunden durch den ISMS-Check container_memory_limits.
     lokiCanary:
       resources:
         requests:

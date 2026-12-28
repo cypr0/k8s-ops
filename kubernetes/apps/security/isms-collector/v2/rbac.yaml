@@ -1,7 +1,6 @@
 ---
 # Collector v2, Kubernetes sources (isms/tooling collector/sources/k8s_*.py).
-# Additive to the v1 ClusterRole in ../app/rbac.yaml, so that v1 can shrink
-# once it is retired without touching this one. Read-only (get/list) on
+# Read-only (get/list) on
 # metadata and specs; no secrets, no pod logs, no exec. The one write is the
 # SubjectAccessReview, a query the API server answers and does not store.
 apiVersion: rbac.authorization.k8s.io/v1

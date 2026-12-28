@@ -63,7 +63,7 @@ spec:
 
     defaultPodOptions:
       securityContext:
-        # The only hardening property this workload was missing (KONF.7.13).
+        # The only hardening property this workload was missing.
         # Chromium runs in a sandbox of its own, and RuntimeDefault does not
         # block the syscalls it needs -- the JavaScript engine is disabled
         # here anyway via --chromium-disable-javascript.

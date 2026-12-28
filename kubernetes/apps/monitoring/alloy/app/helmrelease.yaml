@@ -29,7 +29,7 @@ spec:
       # liest .Values.alloy.resources. Eine Ebene hoeher landeten die Werte
       # nirgends -- der laufende Container hatte resources: {} und damit kein
       # Limit. Gefunden durch den ISMS-Check container_memory_limits
-      # (KONF.9.1). Istverbrauch 226-389Mi je Knoten, daher 512Mi.
+      #. Istverbrauch 226-389Mi je Knoten, daher 512Mi.
       resources:
         requests:
           cpu: 50m

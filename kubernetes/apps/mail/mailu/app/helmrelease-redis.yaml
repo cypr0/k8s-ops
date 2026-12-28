@@ -57,7 +57,7 @@ spec:
               capabilities:
                 drop:
                   - ALL
-              # KONF.7.13 -- the only property this container was missing.
+              # The only hardening property this container was missing.
               seccompProfile:
                 type: RuntimeDefault
             probes:

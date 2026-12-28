@@ -167,7 +167,7 @@ spec:
     front:
       # Istverbrauch 104-128Mi je Replica. Die uebrigen sieben
       # Mailu-Komponenten tragen Limits, front war die Luecke -- gefunden
-      # durch den ISMS-Check container_memory_limits (KONF.9.1).
+      # durch den ISMS-Check container_memory_limits.
       resources:
         requests:
           cpu: 25m
@@ -559,7 +559,7 @@ spec:
     # konfiguriert -- deshalb liefen sie ohne Limit. tika verarbeitet
     # Anhaenge und ist mit 600Mi Istverbrauch der hungrigste Dienst im
     # Namespace; oletools bleibt bei 12Mi. Gefunden durch den ISMS-Check
-    # container_memory_limits (KONF.9.1).
+    # container_memory_limits.
     oletools:
       resources:
         requests:

@@ -367,5 +367,4 @@ and has to be removed by hand in the dashboard (*Agents*).
 ## TODOs / unknowns
 
 - Quarantine on the MacBook, see [Not ported](#not-ported).
-- The ISMS collector still queries the v4 indices and API.
 - `client.keys` is not backed up; see Storage.

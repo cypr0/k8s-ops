@@ -39,9 +39,7 @@ spec:
             - port: "9090"
               protocol: TCP
     # Kubelet readiness/liveness probes (host network → host entity)
-    # ISMS collector: queries the Fluent Bit delivery metrics that back
-    # DET.3.1 (isms/compliance-as-code, check fluentbit_output_healthy).
-    # Read-only PromQL queries.
+    # ISMS collector: read-only PromQL queries (source prometheus-query).
     - fromEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": security

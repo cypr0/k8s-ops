@@ -57,7 +57,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 65534
         runAsGroup: 65534
-        # The only hardening property this workload was missing (KONF.7.13).
+        # The only hardening property this workload was missing.
         # cloudflared opens an outbound QUIC tunnel and needs no syscall
         # RuntimeDefault withholds.
         seccompProfile:

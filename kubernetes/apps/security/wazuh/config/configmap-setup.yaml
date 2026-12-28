@@ -22,7 +22,7 @@ data:
                                log in to the dashboard (it calls the API as them)
 
       Wazuh indexer (OpenSearch security REST API)
-        role        isms_collector  search on the findings, vulnerability, SCA and package streams
+        role        isms_collector  search on the findings, vulnerability, SCA and inventory indices
                                     only, each with DLS (the
                                     agents the collector reports on) and FLS (the
                                     fields it needs)
@@ -64,10 +64,16 @@ data:
     POLICY = {"actions": ["agent:read"], "resources": ["agent:id:*"],
               "effect": "allow"}
     # Exactly the fields the collector reads (its hosts contract, section 2).
-    FLS = ["@timestamp", "message", "event.original", "wazuh.agent.name", "wazuh.rule.*", "wazuh.integration.*"]
+    FLS = ["@timestamp", "message", "event.original", "wazuh.agent.name", "wazuh.rule.*", "wazuh.integration.*",
+           "event.action", "process.name"]
     FLS_VULNS = ["wazuh.agent.name", "vulnerability.id", "vulnerability.severity", "vulnerability.detected_at"]
-    FLS_SCA = ["wazuh.agent.name", "check.*", "policy.*"]
-    FLS_PACKAGES = ["wazuh.agent.name", "package.name", "package.version"]
+    FLS_SCA = ["wazuh.agent.name", "check.*", "policy.*", "state.modified_at"]
+    # Inventory of the workstation: names and versions, no home directories or personal names.
+    INVENTORY = {
+        "system": ["host.os.*"],
+        "packages": ["package.name", "package.version", "package.type", "package.path"],
+        "users": ["user.name", "user.id", "user.groups", "user.is_hidden", "user.last_login"],
+        "browser-extensions": ["browser.name", "package.id", "package.name", "package.version", "package.enabled"]}
     OIDC_RULES = {"oidc_admins": ("Wazuh Admins", "administrator"),
                   "oidc_users": ("Wazuh Users", "readonly")}
     LIVENESS_USER = "siem-liveness"
@@ -223,20 +229,20 @@ data:
 
         sec = "/_plugins/_security/api"
         call(IDX, IDX_TLS, "PUT", f"{sec}/roles/{ROLE}", auth, {
-            "description": "ISMS collector: ISMS summary lines, vulnerabilities, SCA results and packages "
+            "description": "ISMS collector: ISMS summary lines, vulnerabilities, SCA results and inventory "
                            "of its hosts, read only",
             "cluster_permissions": [],
             "index_permissions": [
                 readable(["wazuh-events-v5-*", "wazuh-findings-v5-*"], FLS),
                 readable(["wazuh-states-vulnerabilities*"], FLS_VULNS),
-                readable(["wazuh-states-sca*"], FLS_SCA),
-                readable(["wazuh-states-inventory-packages*"], FLS_PACKAGES)],
+                readable(["wazuh-states-sca*"], FLS_SCA)] + [
+                readable([f"wazuh-states-inventory-{k}*"], ["wazuh.agent.name", *v]) for k, v in INVENTORY.items()],
             "tenant_permissions": []})
         call(IDX, IDX_TLS, "PUT", f"{sec}/internalusers/{USER}", auth, {
             "password": os.environ["ISMS_INDEXER_PASSWORD"], "backend_roles": [],
             "description": "ISMS collector (isms/tooling), read only; written by the wazuh-setup Job"})
         call(IDX, IDX_TLS, "PUT", f"{sec}/rolesmapping/{ROLE}", auth, {"users": [USER]})
-        print(f"indexer: {USER} -> {ROLE} (search on events, findings, vulnerabilities, SCA, packages; "
+        print(f"indexer: {USER} -> {ROLE} (search on events, findings, vulnerabilities, SCA, inventory; "
               f"{len(agents)} agents) ok")
         call(IDX, IDX_TLS, "PUT", f"{sec}/roles/{LIVENESS_ROLE}", auth, {
             "description": "Gatus event-flow liveness: count of recent events, timestamp only",

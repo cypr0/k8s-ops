@@ -130,7 +130,7 @@ spec:
     # node-exporter
     # Bisher nicht konfiguriert, daher liefen Operator und die von ihm
     # erzeugten config-reloader-Sidecars ohne Speicher-Limit. Gefunden durch
-    # den ISMS-Check container_memory_limits (KONF.9.1).
+    # den ISMS-Check container_memory_limits.
     prometheusOperator:
       # Istverbrauch 49Mi.
       resources:
@@ -169,7 +169,7 @@ spec:
       # (fsGroup/runAsGroup/runAsUser 65534, runAsNonRoot), so only the missing
       # key is set here.
       #
-      # This was the only hardening property node-exporter lacked (KONF.7.13).
+      # This was the only hardening property node-exporter lacked.
       # It uses hostPID and hostNetwork to read the host's /proc, and neither
       # conflicts with RuntimeDefault: the profile restricts syscalls, not
       # namespaces.
