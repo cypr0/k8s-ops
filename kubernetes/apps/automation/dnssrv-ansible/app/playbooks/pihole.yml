@@ -173,7 +173,6 @@
             SELECT changes();
       register: pihole_adlists
       changed_when: pihole_adlists.stdout_lines != ['0', '0']
-      notify: Update gravity
 
     - name: Allowed domains
       ansible.builtin.command:
@@ -190,7 +189,16 @@
       changed_when: pihole_domains.stdout_lines != ['0', '0']
       # The names are private.
       no_log: true
-      notify: Reload the lists
+
+    # Every night: downloads all lists again and applies the domains above. If a
+    # download fails, Pi-hole keeps the old copy; audit.yml reports that.
+    - name: Update the blocklists
+      ansible.builtin.command: pihole -g
+      register: pihole_gravity
+      changed_when: true
+      retries: 2
+      delay: 30
+      until: pihole_gravity.rc == 0
 
     - name: Open DNS and the web interface for our networks
       community.general.ufw:
@@ -216,11 +224,3 @@
       ansible.builtin.service:
         name: pihole-FTL
         state: restarted
-
-    - name: Update gravity
-      ansible.builtin.command: pihole -g
-      changed_when: true
-
-    - name: Reload the lists
-      ansible.builtin.command: pihole reloadlists
-      changed_when: true

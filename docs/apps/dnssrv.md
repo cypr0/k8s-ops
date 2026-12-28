@@ -9,7 +9,7 @@
 
 | Job | When | Does |
 | --- | --- | --- |
-| `dnssrv-ansible` | 04:45 | packages, CIS hardening, Pi-hole update and settings, certificate, Wazuh agent |
+| `dnssrv-ansible` | 04:45 | packages, CIS hardening, Pi-hole update, blocklists and settings, certificate, Wazuh agent |
 | `dnssrv-audit` | 07:00 | read-only check, raises `DnssrvAuditFailed` (Pushover) on any finding |
 
 The check covers DNS answers (public, internal, blocked, broken DNSSEC signature), Pi-hole settings and blocklists, open ports, failed units, services, certificate, undervoltage, SSH settings, automatic updates and free space.
