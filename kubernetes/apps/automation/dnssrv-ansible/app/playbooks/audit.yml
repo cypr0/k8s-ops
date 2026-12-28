@@ -57,6 +57,20 @@
       changed_when: false
       failed_when: false
 
+    # Status 1 = downloaded, 2 = unchanged since the last download.
+    - name: Blocklists that are not up to date
+      ansible.builtin.command:
+        argv:
+          - pihole-FTL
+          - sqlite3
+          - /etc/pihole/gravity.db
+          - >-
+            SELECT 'list not updated: ' || address FROM adlist WHERE enabled = 1 AND status NOT IN (1, 2);
+            SELECT 'lists older than 2 days' WHERE NOT EXISTS
+            (SELECT 1 FROM info WHERE property = 'updated' AND CAST(value AS INTEGER) > strftime('%s', 'now') - 172800);
+      register: list_state
+      changed_when: false
+
     - name: Open ports
       ansible.builtin.shell:
         cmd: ss -H -{{ item }}ln | awk '{print $4}' | grep -vE '^(127\.|\[::1\])' | sed 's/.*://' | sort -un
@@ -139,6 +153,9 @@
           {%- if adlists.stdout_lines | default([]) | sort != pihole_blocklists | sort -%}
           {%-   set _ = p.append('Pi-hole blocklists differ') -%}
           {%- endif -%}
+          {%- for l in list_state.stdout_lines -%}
+          {%-   set _ = p.append('Pi-hole ' ~ l) -%}
+          {%- endfor -%}
           {%- for port in ports.results[0].stdout_lines | difference(dnssrv_tcp) -%}
           {%-   set _ = p.append('unexpected open port ' ~ port ~ '/tcp') -%}
           {%- endfor -%}
