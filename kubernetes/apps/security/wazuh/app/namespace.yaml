@@ -6,9 +6,8 @@ metadata:
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
   labels:
-    # "baseline" rather than "restricted": the manager container needs
-    # SYS_CHROOT (wazuh-authd chroots into /var/ossec), which restricted
-    # forbids but baseline explicitly allows. Nothing here needs privileged --
+    # "baseline" rather than "restricted": the v5 images start as root and drop
+    # to their service user themselves. Nothing here needs privileged --
     # the upstream manifests' privileged vm.max_map_count init container is
     # deliberately omitted, see statefulset-indexer.yaml.
     pod-security.kubernetes.io/enforce: baseline

@@ -14,7 +14,8 @@ spec:
     # Agents. They arrive through the LoadBalancer VIP with their real source
     # IP preserved (externalTrafficPolicy: Local), so a LAN client is seen as
     # "world"; "host"/"remote-node" cover the node-local hairpin path and the
-    # kubelet probes on 1514.
+    # kubelet. 1517 is the v5 agent channel, 1514/1515 the legacy channel of
+    # the 4.x agents (OPNsense stays on 4.14: there is no v5 agent for BSD).
     - fromEntities:
         - world
         - host
@@ -25,26 +26,18 @@ spec:
               protocol: TCP
             - port: "1515"
               protocol: TCP
-            # Remote syslog from OPNsense/Suricata. Restricted a second time at
-            # the application layer by <allowed-ips> in configmap-manager.yaml,
-            # since "world" here covers the whole LAN.
-            - port: "514"
-              protocol: UDP
-    # Wazuh API: the dashboard, and the daily IOC feed upload
-    # (cronjob-ioc-feeds.yaml).
+            - port: "1517"
+              protocol: TCP
+    # Wazuh API
     - fromEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": wazuh
             app: wazuh-dashboard
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": wazuh
-            app: wazuh-ioc-feeds
         # ../config/job-setup.yaml, step isms-access (Wazuh API RBAC).
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": wazuh
             app: wazuh-setup
-        # ISMS collector (user isms-collector, role isms_collector: agent:read,
-        # sca:read, syscollector:read).
+        # ISMS collector (user isms-collector, role isms_collector: agent:read).
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": security
             app.kubernetes.io/name: isms-collector
@@ -52,19 +45,6 @@ spec:
         - ports:
             - port: "55000"
               protocol: TCP
-    # Falco runtime alerts from Falcosidekick, and the filtered Kubernetes
-    # API audit log from Fluent Bit (remote syslog).
-    - fromEndpoints:
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": falco
-            app.kubernetes.io/name: falcosidekick
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": monitoring
-            app.kubernetes.io/name: fluent-bit
-      toPorts:
-        - ports:
-            - port: "514"
-              protocol: UDP
     # Gatus health check on the agent listener.
     - fromEndpoints:
         - matchLabels:
@@ -85,7 +65,7 @@ spec:
               protocol: UDP
             - port: "53"
               protocol: TCP
-    # Filebeat and the vulnerability detector write to the indexer.
+    # Events, findings and inventory go straight to the indexer.
     - toEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": wazuh
@@ -94,8 +74,7 @@ spec:
         - ports:
             - port: "9200"
               protocol: TCP
-    # Vulnerability CTI feed (cti.wazuh.com) and ruleset updates
-    # (packages.wazuh.com).
+    # Wazuh CTI (cti.wazuh.com): vulnerability feed.
     - toEntities:
         - world
       toPorts:
@@ -122,14 +101,14 @@ spec:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": wazuh
             app: wazuh-dashboard
-        # Gatus: TCP health check, and the alert-flow count (internal user
-        # siem-liveness: search on wazuh-alerts-*, FLS timestamp only).
+        # Gatus: TCP health check, and the event-flow count (internal user
+        # siem-liveness: search on wazuh-events-v5-*, FLS @timestamp only).
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": monitoring
             app.kubernetes.io/name: gatus
         # ISMS collector (internal user isms-collector: search on
-        # wazuh-alerts-* and wazuh-states-vulnerabilities-* with DLS/FLS, see
-        # ../config/job-setup.yaml).
+        # events, findings and three state indices with DLS/FLS, see
+        # ../config/configmap-setup.yaml).
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": security
             app.kubernetes.io/name: isms-collector
@@ -198,6 +177,13 @@ spec:
       toPorts:
         - ports:
             - port: "10443"
+              protocol: TCP
+    # Wazuh CTI: since v5 the indexer downloads rules, decoders and IOCs itself.
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
               protocol: TCP
 ---
 # Wazuh dashboard: fronted by Envoy, talks to the indexer, the Wazuh API and
@@ -277,10 +263,9 @@ spec:
               protocol: TCP
 ---
 # One-shot setup Job in ../config/: pushes the security configuration,
-# creates the retention policy and the ISMS collector's accounts. No egress to
+# creates the ISMS collector's accounts. No egress to
 # the internet -- every Job container ships with everything it needs
-# (alpine/curl, python's standard library, and the indexer image's bundled
-# JDK).
+# (python's standard library, and the indexer image's bundled JDK).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -319,43 +304,4 @@ spec:
       toPorts:
         - ports:
             - port: "55000"
-              protocol: TCP
----
-# Daily IOC feed refresh (cronjob-ioc-feeds.yaml): downloads from abuse.ch and
-# friends, uploads to the Wazuh API. Its pods also carry a job-name label, so
-# wazuh-setup-jobs above selects them too; policies are additive, so that only
-# adds indexer access, which this Job never uses.
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: wazuh-ioc-feeds
-  namespace: wazuh
-spec:
-  endpointSelector:
-    matchLabels:
-      app: wazuh-ioc-feeds
-  egress:
-    - toEndpoints:
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": kube-system
-            k8s-app: kube-dns
-      toPorts:
-        - ports:
-            - port: "53"
-              protocol: UDP
-            - port: "53"
-              protocol: TCP
-    - toEndpoints:
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": wazuh
-            app: wazuh-manager
-      toPorts:
-        - ports:
-            - port: "55000"
-              protocol: TCP
-    - toEntities:
-        - world
-      toPorts:
-        - ports:
-            - port: "443"
               protocol: TCP

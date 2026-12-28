@@ -1,0 +1,108 @@
+---
+# Central configuration of the agents (group "default"), installed by the init
+# container in statefulset-manager.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wazuh-agents-conf
+data:
+  agent.conf: |-
+    <agent_config os="Darwin">
+      <syscheck>
+        <!-- 4h instead of the packaged 12h: this adds user-writable paths,
+             which is where anything malicious on a Mac actually lands. -->
+        <frequency>14400</frequency>
+
+        <!-- /etc is a symlink to /private/etc and FIM does not follow
+             symlinks, so the packaged /etc entry has been scanning nothing
+             (0 files in the FIM database as of 2026-09-27). No report_changes:
+             that would ship the contents of /private/etc/ssh host keys. -->
+        <directories check_all="yes">/private/etc</directories>
+
+        <!-- Persistence locations. Plists carry no secrets, so diffs are on. -->
+        <directories check_all="yes" report_changes="yes">/Library/LaunchAgents,/Library/LaunchDaemons,/Users/*/Library/LaunchAgents</directories>
+
+        <!-- Arrival paths. New files here are hashed and checked against
+             etc/lists/ioc-sha256 by rule 100100. recursion_level 3 on
+             /Applications reaches Foo.app/Contents/MacOS/<binary> without
+             walking every framework inside each bundle. -->
+        <directories check_all="yes">/Users/*/Downloads</directories>
+        <directories check_all="yes" recursion_level="3">/Applications</directories>
+
+        <ignore type="sregex">\.DS_Store$|\.crdownload$|\.part$|\.download$|\.download/</ignore>
+      </syscheck>
+
+      <!-- The hidden-port check compares netstat against bind() probes, which
+           disagree constantly on macOS: ~300 false "Port ... hidden" alerts a
+           week, no true positives. -->
+      <rootcheck>
+        <check_ports>no</check_ports>
+      </rootcheck>
+
+      <!-- Outcome of the quarantine active response (rules 100170-100172).
+           Not collected by the macOS agent by default. -->
+      <localfile>
+        <log_format>syslog</log_format>
+        <location>/Library/Ossec/logs/active-responses.log</location>
+      </localfile>
+    </agent_config>
+
+    <agent_config os="Linux">
+      <syscheck>
+        <!-- Real time for the places an intruder edits to keep access. These
+             paths are also under the packaged 12-hourly /etc scan; the more
+             specific entry wins. No report_changes: /etc/ssh and ~/.ssh hold
+             private keys, whose contents would end up in the indexer. -->
+        <directories check_all="yes" realtime="yes">/etc/ssh,/etc/sudoers.d,/etc/cron.d,/etc/systemd/system,/etc/pam.d</directories>
+        <directories check_all="yes" realtime="yes">/root/.ssh,/var/spool/cron/crontabs</directories>
+        <directories check_all="yes">/usr/local/bin,/usr/local/sbin</directories>
+      </syscheck>
+
+      <!-- Written by auditd, installed on Proxmox by proxmox-ansible with
+           login-session execve and credential-file watch rules. A host
+           without auditd only gets a "file not found" warning. -->
+      <localfile>
+        <log_format>audit</log_format>
+        <location>/var/log/audit/audit.log</location>
+      </localfile>
+    </agent_config>
+
+    <agent_config os="FreeBSD">
+      <!-- The EFI system partition is FAT, whose files rootcheck reports as
+           "hidden" on every scan. -->
+      <rootcheck>
+        <ignore>/boot/efi</ignore>
+      </rootcheck>
+    </agent_config>
+
+    <!-- ISMS evidence (isms/tooling docs/contracts-hosts.md, sections 3 and 3b).
+         Each host writes one prefixed JSON line per run to a plain file; the
+         agent reads it as a localfile, so no logcollector.remote_commands is
+         needed. FIM covers whatever could forge or reset that line: the
+         writing script, its state and how it is scheduled. Agent names are
+         the enrolled FQDNs (docs/apps/wazuh.md, "Agent naming"). -->
+    <agent_config name="proxmox.${SECRET_DOMAIN}">
+      <!-- Nightly proxmox-ansible run: isms-ansible-summary line (rule 100950) -->
+      <localfile>
+        <log_format>syslog</log_format>
+        <location>/var/log/isms/proxmox-ansible-summary.log</location>
+      </localfile>
+      <syscheck>
+        <!-- first-seen dates of pending updates; deleting it resets the clock -->
+        <directories check_all="yes">/var/lib/isms</directories>
+      </syscheck>
+    </agent_config>
+
+    <agent_config name="secsrv.${SECRET_DOMAIN}">
+      <!-- isms-opn-summary line (rule 100952), written hourly by a configd
+           action. FreeBSD has no realtime FIM, so these are scheduled scans. -->
+      <localfile>
+        <log_format>syslog</log_format>
+        <location>/var/log/isms/summary.log</location>
+      </localfile>
+      <syscheck>
+        <directories check_all="yes">/usr/local/opnsense/scripts/isms,/var/db/isms</directories>
+        <directories check_all="yes">/usr/local/opnsense/service/conf/actions.d</directories>
+        <directories check_all="yes">/var/cron/tabs</directories>
+      </syscheck>
+    </agent_config>

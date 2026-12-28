@@ -17,77 +17,60 @@ spec:
       labels:
         app: wazuh-dashboard
     spec:
-      # Required, not decorative: the cert volume below is mounted 0440 and
-      # lands owned by root, so without fsGroup the uid-1000 dashboard process
-      # cannot read ca.crt and exits with EACCES before it ever starts.
-      securityContext:
-        fsGroup: 1000
+      automountServiceAccountToken: false
+      # Starts as root, no fsGroup: see statefulset-indexer.yaml.
+      initContainers:
+        # The entrypoint writes into opensearch_dashboards.yml and creates the
+        # keystore next to it, so the configuration directory has to be a
+        # writable copy. It is rebuilt on every start: Git wins, and the
+        # keystore is filled again from the credentials file.
+        - name: install-files
+          image: wazuh/wazuh-dashboard:5.0.0
+          command:
+            - "/bin/sh"
+            - "-c"
+          args:
+            - |
+              set -eu
+              chmod 0700 /credentials
+              cp -a /usr/share/wazuh-dashboard/config/. /config/
+              chown 0:101 /config
+              chmod 0750 /config
+              install -o 0 -g 101 -m 0640 /src/conf/opensearch_dashboards.yml /config/opensearch_dashboards.yml
+              # The image insists on a server certificate, also with TLS off.
+              install -o 0 -g 101 -m 0640 /src/certs/tls.crt /config/certs/dashboard.pem
+              install -o 0 -g 101 -m 0640 /src/certs/tls.key /config/certs/dashboard-key.pem
+              install -o 0 -g 101 -m 0640 /src/certs/ca.crt /config/certs/indexer-ca.pem
+              install -o 0 -g 101 -m 0640 /src/certs/ca.crt /config/certs/manager-ca.pem
+              install -o 0 -g 0 -m 0400 /src/credentials/dashboard.env /credentials/wazuh-credentials
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: config-src
+              mountPath: /src/conf
+              readOnly: true
+            - name: certs-secret
+              mountPath: /src/certs
+              readOnly: true
+            - name: credentials-secret
+              mountPath: /src/credentials
+              readOnly: true
+            - name: config
+              mountPath: /config
+            - name: credentials
+              mountPath: /credentials
       containers:
         - name: wazuh-dashboard
           image: wazuh/wazuh-dashboard:5.0.0
-          securityContext:
-            runAsUser: 1000
-            runAsGroup: 1000
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - "ALL"
           ports:
             - name: http
               containerPort: 5601
-          env:
-            - name: INDEXER_URL
-              value: "https://indexer:9200"
-            - name: INDEXER_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: indexer-cred
-                  key: username
-            - name: INDEXER_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: indexer-cred
-                  key: password
-            - name: DASHBOARD_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: dashboard-cred
-                  key: username
-            - name: DASHBOARD_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: dashboard-cred
-                  key: password
-            # TLS is terminated by Envoy; see configmap-dashboard.yaml.
-            - name: SERVER_SSL_ENABLED
-              value: "false"
-            # The image defaults this to true, which makes the Wazuh app call
-            # the API *as the logged-in dashboard user* and map them onto a
-            # Wazuh RBAC role through an authorization-context rule. With no
-            # such rule the user ends up with no Wazuh permissions at all —
-            # they can log in and see the UI, but nothing is administrable,
-            # even holding all_access on the indexer.
-            #
-            # false makes every logged-in user act as wazuh-wui, which holds
-            # the built-in `administrator` role. Acceptable here because
-            # OpenSearch-side OIDC already decides who may log in at all and
-            # this cluster has a single admin. If Wazuh ever needs per-user
-            # roles, set this back to true and add authorization-context rules
-            # under Security > Roles mapping instead.
-            - name: RUN_AS
-              value: "false"
-            - name: WAZUH_API_URL
-              value: "https://wazuh-manager-master-0.wazuh-cluster"
-            - name: API_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-api-cred
-                  key: username
-            - name: API_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-api-cred
-                  key: password
           # Resolves the $${...} placeholders in opensearch_dashboards.yml.
           envFrom:
             - secretRef:
@@ -106,22 +89,33 @@ spec:
               cpu: 100m
               memory: 512Mi
             limits:
-              memory: 1Gi
+              memory: 1536Mi
           volumeMounts:
+            - name: credentials
+              mountPath: /run/secrets
+              readOnly: true
             - name: config
-              mountPath: /usr/share/wazuh-dashboard/config/opensearch_dashboards.yml
-              subPath: opensearch_dashboards.yml
-              readOnly: true
-            - name: certs
-              mountPath: /usr/share/wazuh-dashboard/certs
-              readOnly: true
+              mountPath: /usr/share/wazuh-dashboard/config
       volumes:
-        - name: config
+        - name: config-src
           configMap:
             name: wazuh-dashboard-conf
-        # Only ca.crt out of this secret is read (see
-        # opensearch.ssl.certificateAuthorities in configmap-dashboard.yaml).
-        - name: certs
+        - name: certs-secret
           secret:
             secretName: wazuh-dashboard
-            defaultMode: 0440
+            defaultMode: 0400
+        - name: credentials-secret
+          secret:
+            secretName: wazuh-5-credentials
+            defaultMode: 0400
+            items:
+              - key: dashboard.env
+                path: dashboard.env
+        - name: config
+          emptyDir:
+            medium: Memory
+            sizeLimit: 8Mi
+        - name: credentials
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi

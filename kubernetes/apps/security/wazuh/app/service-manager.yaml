@@ -1,8 +1,7 @@
 ---
-# Headless service for the manager StatefulSet. Port 1516 is the manager
-# cluster protocol, unused while clustering is disabled, but this Service also
-# provides the stable pod DNS name wazuh-manager-master-0.wazuh-cluster that
-# the dashboard points WAZUH_API_URL at.
+# Headless service for the manager StatefulSet: provides the stable name
+# wazuh-manager-master-0.wazuh-cluster, which the dashboard uses for the API and
+# the manager for its own cluster. Also published before the pod is ready.
 apiVersion: v1
 kind: Service
 metadata:
@@ -11,6 +10,7 @@ metadata:
     app: wazuh-manager
 spec:
   clusterIP: None
+  publishNotReadyAddresses: true
   selector:
     app: wazuh-manager
   ports:
@@ -18,8 +18,8 @@ spec:
       port: 1516
       targetPort: 1516
 ---
-# Wazuh API. In-cluster only -- the dashboard is the only consumer. Agents do
-# not use this port; they talk to the LoadBalancer in service-agents.yaml.
+# Wazuh API, in-cluster only. Agents do not use this port; they talk to the
+# LoadBalancer in service-agents.yaml.
 apiVersion: v1
 kind: Service
 metadata:
@@ -36,20 +36,19 @@ spec:
       port: 55000
       targetPort: 55000
 ---
-# Remote syslog for in-cluster senders -- Falcosidekick today. The LAN-facing
-# 514/UDP on service-agents.yaml would work too, but only via the LB VIP and
-# its externalTrafficPolicy: Local hop; this keeps pod-to-pod traffic direct.
+# Remote syslog of the in-cluster senders (Falcosidekick, Fluent Bit). The v5
+# manager has no syslog input any more; a separate receiver (app: wazuh-syslog)
+# takes over. Without one, the datagrams are dropped.
 apiVersion: v1
 kind: Service
 metadata:
   name: wazuh-syslog
   labels:
-    app: wazuh-manager
+    app: wazuh-syslog
 spec:
   type: ClusterIP
   selector:
-    app: wazuh-manager
-    node-type: master
+    app: wazuh-syslog
   ports:
     - name: syslog
       port: 514

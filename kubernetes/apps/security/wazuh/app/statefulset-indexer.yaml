@@ -5,6 +5,9 @@ metadata:
   name: wazuh-indexer
   annotations:
     reloader.stakater.com/auto: "true"
+    # volumeClaimTemplates are immutable; lets Flux recreate the StatefulSet
+    # when they change. Claims are never deleted by that.
+    kustomize.toolkit.fluxcd.io/force: enabled
 spec:
   replicas: 1
   serviceName: wazuh-indexer
@@ -16,149 +19,200 @@ spec:
       labels:
         app: wazuh-indexer
     spec:
-      securityContext:
-        fsGroup: 1000
-        # Skips the recursive chown when the volume root already matches --
-        # an index directory has a lot of files to walk on every restart.
-        fsGroupChangePolicy: OnRootMismatch
-      # Only one init container. Upstream's privileged
-      # `increase-the-vm-max-map-count` is deliberately absent: vm.max_map_count
-      # is set to 262144 on every node through
-      # talos/patches/global/machine-sysctls.yaml instead. Fixing it at the node
-      # level rather than per-pod is what makes the baseline Pod Security level
-      # below possible -- a privileged container would be rejected here.
+      automountServiceAccountToken: false
+      # No pod securityContext on purpose. The v5 image must start as root: it
+      # resolves the credentials and drops to uid 101 itself. fsGroup would make
+      # its configuration group-writable, which it refuses.
       #
-      # Do not "verify" this by reading /proc/sys/vm/max_map_count inside some
-      # other pod and generalising: the opensearch-cluster operator raises it
-      # per-node with its own privileged init container, so a single pod's view
-      # says nothing about the rest of the cluster.
+      # Upstream's privileged `increase-the-vm-max-map-count` is absent:
+      # vm.max_map_count is set on every node by
+      # talos/patches/global/machine-sysctls.yaml, which is what makes the
+      # baseline Pod Security level of this namespace possible.
       initContainers:
-        # The zfs-nfs volume arrives owned by root; the indexer runs as 1000.
-        # Same approach the operator-managed cluster in the logging namespace
-        # takes on this StorageClass.
-        - name: chown-data
-          image: busybox:1.38.0
+        # The image accepts credentials and certificates only as regular files
+        # owned by root, not as the symlinks of a Secret volume.
+        - name: install-files
+          image: wazuh/wazuh-indexer:5.0.0
           command:
-            - "sh"
+            - "/bin/sh"
             - "-c"
-            - "chown -R 1000:1000 /var/lib/wazuh-indexer"
+          args:
+            - |
+              set -eu
+              # An emptyDir is world-writable by default.
+              chmod 0700 /credentials
+              chown 0:101 /certs
+              chmod 0750 /certs
+              install -o 0 -g 0 -m 0400 /src/credentials/indexer.env /credentials/wazuh-credentials
+              install -o 0 -g 101 -m 0640 /src/node/tls.crt /certs/indexer.pem
+              install -o 0 -g 101 -m 0640 /src/node/tls.key /certs/indexer-key.pem
+              install -o 0 -g 101 -m 0640 /src/node/ca.crt /certs/root-ca.pem
+              install -o 0 -g 0 -m 0600 /src/admin/tls.crt /certs/admin.pem
+              install -o 0 -g 0 -m 0600 /src/admin/tls.key /certs/admin-key.pem
+              # Only a new volume needs this; no recursive walk on every start.
+              [ "$$(stat -c %u /data)" = 101 ] || chown -R 101:101 /data
           securityContext:
-            runAsUser: 0
             allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - "ALL"
-              add:
-                - "CHOWN"
-                - "FOWNER"
-                - "DAC_OVERRIDE"
-          volumeMounts:
-            - name: wazuh-indexer
-              mountPath: /var/lib/wazuh-indexer
           resources:
             requests:
               cpu: 10m
               memory: 32Mi
             limits:
-              memory: 64Mi
+              memory: 128Mi
+          volumeMounts:
+            - name: credentials-secret
+              mountPath: /src/credentials
+              readOnly: true
+            - name: node-certs-secret
+              mountPath: /src/node
+              readOnly: true
+            - name: admin-certs-secret
+              mountPath: /src/admin
+              readOnly: true
+            - name: credentials
+              mountPath: /credentials
+            - name: certs
+              mountPath: /certs
+            - name: data
+              mountPath: /data
       containers:
         - name: wazuh-indexer
           image: wazuh/wazuh-indexer:5.0.0
           env:
-            - name: NODE_NAME
+            - name: POD_NAME
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
-            # Half the memory limit, leaving the rest for the filesystem cache.
-            - name: OPENSEARCH_JAVA_OPTS
-              value: "-Xms1g -Xmx1g -Dlog4j2.formatMsgNoLookups=true"
-            - name: DISABLE_INSTALL_DEMO_CONFIG
+            # The entrypoint passes every variable with a dot as -E<name>=<value>.
+            - name: cluster.name
+              value: "wazuh"
+            - name: node.name
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: network.host
+              value: "0.0.0.0"
+            # Must be a SAN of the node certificate. Kubernetes
+            # expands $(POD_NAME); Flux only substitutes ${...}.
+            - name: network.publish_host
+              value: "$(POD_NAME).wazuh-indexer.wazuh.svc.cluster.local"
+            - name: discovery.seed_hosts
+              value: "wazuh-indexer-0.wazuh-indexer"
+            - name: cluster.initial_cluster_manager_nodes
+              value: "wazuh-indexer-0"
+            - name: bootstrap.memory_lock
+              value: "false"
+            - name: plugins.security.allow_default_init_securityindex
               value: "true"
+            # Single node without replicas: the flood-stage watermark would turn
+            # every index read-only instead of degrading gracefully.
+            - name: cluster.routing.allocation.disk.threshold_enabled
+              value: "false"
+            - name: OPENSEARCH_JAVA_OPTS
+              value: "-Xms2g -Xmx2g -Dlog4j2.formatMsgNoLookups=true"
           ports:
             - name: rest
               containerPort: 9200
             - name: transport
               containerPort: 9300
-          securityContext:
-            runAsUser: 1000
-            runAsGroup: 1000
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - "ALL"
-              add:
-                - "SYS_CHROOT"
           startupProbe:
-            tcpSocket:
-              port: 9200
+            exec:
+              command: &health
+                - /bin/sh
+                - -c
+                - curl -fks https://localhost:9200/_plugins/_security/health | grep -q '"status":"UP"'
             periodSeconds: 10
+            timeoutSeconds: 10
             failureThreshold: 60
           readinessProbe:
-            tcpSocket:
-              port: 9200
-            periodSeconds: 10
-          livenessProbe:
-            tcpSocket:
-              port: 9300
+            exec:
+              command: *health
             periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          livenessProbe:
+            exec:
+              command: *health
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
           resources:
             requests:
-              cpu: 250m
-              memory: 1536Mi
+              cpu: 500m
+              memory: 3Gi
             limits:
-              memory: 2Gi
+              memory: 4Gi
           volumeMounts:
-            - name: wazuh-indexer
+            - name: credentials
+              mountPath: /run/secrets
+              readOnly: true
+            - name: data
               mountPath: /var/lib/wazuh-indexer
-            # Whole-directory mounts, not subPath: subPath mounts are never
-            # refreshed by the kubelet, which would break cert-manager renewal.
-            - name: node-certs
-              mountPath: /usr/share/wazuh-indexer/config/certs/node
-              readOnly: true
-            - name: admin-certs
-              mountPath: /usr/share/wazuh-indexer/config/certs/admin
-              readOnly: true
-            - name: indexer-conf
-              mountPath: /usr/share/wazuh-indexer/config/opensearch.yml
-              subPath: opensearch.yml
-              readOnly: true
-            # Seed files for the first boot only; later changes are pushed with
-            # securityadmin.sh from ../config/job-setup.yaml.
-            - name: securityconfig
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/internal_users.yml
-              subPath: internal_users.yml
-              readOnly: true
-            - name: securityconfig
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/config.yml
+            - name: certs
+              mountPath: /usr/share/wazuh-indexer/config/certs
+            - name: security
+              mountPath: /usr/share/wazuh-indexer/config/wazuh-indexer-security/config.yml
               subPath: config.yml
               readOnly: true
-            - name: securityconfig
-              mountPath: /usr/share/wazuh-indexer/config/opensearch-security/roles_mapping.yml
+            - name: security
+              mountPath: /usr/share/wazuh-indexer/config/wazuh-indexer-security/roles_mapping.yml
               subPath: roles_mapping.yml
               readOnly: true
+            - name: setup
+              mountPath: /usr/share/wazuh-indexer/config/wazuh-indexer-setup/setup.yml
+              subPath: setup.yml
+              readOnly: true
+            - name: setup
+              mountPath: /usr/share/wazuh-indexer/config/wazuh-indexer-setup/stream-events-policy.json
+              subPath: stream-events-policy.json
+              readOnly: true
+            - name: setup
+              mountPath: /usr/share/wazuh-indexer/config/wazuh-indexer-setup/stream-findings-policy.json
+              subPath: stream-findings-policy.json
+              readOnly: true
+            - name: setup
+              mountPath: /usr/share/wazuh-indexer/config/wazuh-indexer-setup/stream-metrics-policy.json
+              subPath: stream-metrics-policy.json
+              readOnly: true
       volumes:
-        - name: node-certs
+        - name: credentials-secret
+          secret:
+            secretName: wazuh-5-credentials
+            defaultMode: 0400
+            items:
+              - key: indexer.env
+                path: indexer.env
+        - name: node-certs-secret
           secret:
             secretName: wazuh-indexer-node
-            defaultMode: 0440
-        - name: admin-certs
+            defaultMode: 0400
+        - name: admin-certs-secret
           secret:
             secretName: wazuh-indexer-admin
-            defaultMode: 0440
-        - name: indexer-conf
+            defaultMode: 0400
+        - name: security
           configMap:
-            name: wazuh-indexer-conf
-        - name: securityconfig
-          secret:
-            secretName: wazuh-securityconfig
-            defaultMode: 0440
+            name: wazuh-indexer-security
+        - name: setup
+          configMap:
+            name: wazuh-indexer-setup
+        - name: credentials
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: certs
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+  # "data", not "wazuh-indexer": the v4 claim wazuh-indexer-wazuh-indexer-0
+  # stays untouched. v5 cannot read v4 indices (docs/apps/wazuh.md).
   volumeClaimTemplates:
     - metadata:
-        name: wazuh-indexer
+        name: data
       spec:
         accessModes:
           - "ReadWriteOnce"
         storageClassName: zfs-nfs
         resources:
           requests:
-            storage: 20Gi
+            storage: 30Gi

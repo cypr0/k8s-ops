@@ -1,11 +1,11 @@
 ---
 # The only externally reachable part of Wazuh. Agents connect here:
-#   1515/TCP  enrollment (wazuh-authd), password-protected
-#   1514/TCP  event reporting (remoted)
+#   1517/TCP  v5 agents: enrollment and events over HTTPS
+#   1515/TCP  4.x agents: enrollment, password-protected
+#   1514/TCP  4.x agents: events
 #
 # Reachable from the LAN and over the VPN only -- no port forward on OPNsense.
-# Agent onboarding:
-#   agent-auth -m 192.168.10.111 -P "<WAZUH_AUTHD_PASS from 1Password>"
+# Agent onboarding: docs/apps/wazuh.md.
 #
 # Deliberately its OWN IP rather than sharing one via
 # io.cilium/lb-ipam-sharing-key. Cilium runs L2-announcement leader election
@@ -29,7 +29,13 @@ spec:
   selector:
     app: wazuh-manager
     node-type: master
+    # Gate, see statefulset-manager.yaml.
+    agents-admitted: "yes"
   ports:
+    - name: agents
+      port: 1517
+      targetPort: 1517
+      protocol: TCP
     - name: events
       port: 1514
       targetPort: 1514
@@ -38,9 +44,3 @@ spec:
       port: 1515
       targetPort: 1515
       protocol: TCP
-    # Remote syslog for OPNsense and its Suricata IDS, which cannot run an
-    # agent. See the second <remote> block in configmap-manager.yaml.
-    - name: syslog
-      port: 514
-      targetPort: 514
-      protocol: UDP

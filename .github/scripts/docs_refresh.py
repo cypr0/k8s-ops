@@ -33,6 +33,7 @@ DOC_NAME_OVERRIDES = {
     ("velero", "schedules"): "velero",
     ("open-webui", "tika"): "open-webui-tika",
     ("paperless", "tika"): "paperless-tika",
+    ("automation", "n8n-sandbox-ansible"): "n8n-sandbox",
 }
 
 SECRET_PATTERNS = [

@@ -19,8 +19,8 @@ data:
     # CA we control and carries `indexer` as a SAN, so there is no reason to
     # skip verification.
     opensearch.ssl.verificationMode: full
-    opensearch.ssl.certificateAuthorities: ["/usr/share/wazuh-dashboard/certs/ca.crt"]
-    opensearch.requestHeadersWhitelist: ["authorization", "securitytenant"]
+    opensearch.ssl.certificateAuthorities: ["/usr/share/wazuh-dashboard/config/certs/indexer-ca.pem"]
+    opensearch.requestHeadersAllowlist: ["securitytenant", "Authorization"]
 
     opensearch_security.multitenancy.enabled: false
     opensearch_security.readonly_mode.roles: ["kibana_read_only"]
@@ -45,9 +45,7 @@ data:
     opensearch_security.auth.unauthenticated_routes: ["/api/status"]
 
     # Authentik OIDC. Doubled $ so Flux's postBuild leaves the placeholders for
-    # the dashboard process to resolve from its environment -- the same
-    # escaping the logging cluster needs
-    # (kubernetes/apps/logging/opensearch-cluster/app/cluster.yaml).
+    # the dashboard process to resolve from its environment.
     opensearch_security.auth.type: "openid"
     opensearch_security.openid.connect_url: "https://id.${SECRET_DOMAIN}/application/o/wazuh/.well-known/openid-configuration"
     opensearch_security.openid.base_redirect_url: "https://wazuh.${SECRET_DOMAIN}"
@@ -62,3 +60,19 @@ data:
     opensearch_security.session.keepalive: true
 
     uiSettings.overrides.defaultRoute: /app/wz-home
+
+    # Wazuh API. The password is not here: the entrypoint puts it into the
+    # keystore from the credentials file.
+    #
+    # run_as true (the default) would call the API as the logged-in user, who
+    # has no API permissions without an authorization-context rule. false makes
+    # everyone act as wazuh-internal-client; acceptable because OIDC decides
+    # who may log in, and there is one admin.
+    wazuh_core.hosts:
+      default:
+        url: https://wazuh-manager-master-0.wazuh-cluster
+        port: 55000
+        username: wazuh-internal-client
+        run_as: false
+        ca: '/usr/share/wazuh-dashboard/config/certs/manager-ca.pem'
+    wazuh_check_updates.ctiRegistrationUiEnabled: true

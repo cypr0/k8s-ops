@@ -4,8 +4,8 @@
 # This is deliberately NOT the Let's Encrypt wildcard. The OpenSearch security
 # plugin that ships inside wazuh-indexer authenticates its transport layer and
 # its `securityadmin` tooling with CLIENT certificates whose Subject DN must
-# match `plugins.security.nodes_dn` / `authcz.admin_dn` (see
-# configmap-indexer.yaml). A public CA can neither issue a cert for a
+# match `plugins.security.nodes_dn` / `authcz.admin_dn` (the
+# image fills both from the mounted certificates). A public CA can neither issue a cert for a
 # non-resolvable name like `CN=admin,O=Wazuh` nor let us pin its DN, so an
 # in-namespace CA is the only option. None of these certs is ever seen by a
 # browser or by a Wazuh agent -- the dashboard is served to clients by Envoy
@@ -81,8 +81,8 @@ spec:
     name: wazuh-indexer-ca
     kind: Issuer
 ---
-# Admin certificate for securityadmin.sh (see ../config/job-securityconfig.yaml).
-# Its DN is matched against plugins.security.authcz.admin_dn.
+# Admin certificate for securityadmin.sh (see ../config/job-setup.yaml). The
+# image reads its DN and sets plugins.security.authcz.admin_dn from it.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -105,11 +105,9 @@ spec:
     name: wazuh-indexer-ca
     kind: Issuer
 ---
-# The dashboard only needs to TRUST the indexer, not to present a certificate.
-# It gets its own leaf anyway, purely so that it has a secret containing
-# ca.crt: mounting the CA secret itself would hand the dashboard pod the CA
-# private key, and mounting another component's leaf secret would hand it that
-# component's key.
+# The dashboard only needs to TRUST the indexer and the API, for which it uses
+# ca.crt of this secret. The certificate itself is never presented (Envoy
+# terminates TLS), but the v5 image refuses to start without one.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -133,12 +131,10 @@ spec:
     kind: Issuer
 ---
 # Server certificate of the Wazuh API (:55000), from the same CA as the indexer.
-# Before 2026-12 the API ran on the self-signed certificate it generates on
-# first start, which no client could verify. With this one the setup Job and
-# the ISMS collector verify the API against ca.crt (the CA is public; the
-# collector pins it). Copied into place by the image's entrypoint, see
-# statefulset-manager.yaml; Reloader restarts the manager on renewal, because
-# the API reads its certificate only at start.
+# The setup Job, the dashboard and the ISMS collector verify the API against
+# ca.crt. Copied into place by an init container (statefulset-manager.yaml);
+# Reloader restarts the manager on renewal, because the API reads its
+# certificate only at start.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -168,17 +164,26 @@ spec:
     name: wazuh-indexer-ca
     kind: Issuer
 ---
-# Client certificate the manager's Filebeat uses to ship alerts to the indexer.
+# Certificate of the agent listener (1517) and of the legacy enrollment port
+# (1515); v5 wants both to present the same identity. v5 agents verify it
+# against the CA, so the SANs must carry every address an agent dials: the
+# LoadBalancer IP and its DNS name (service-agents.yaml).
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: wazuh-filebeat
+  name: wazuh-manager-remoted
 spec:
-  secretName: wazuh-filebeat
-  commonName: filebeat
+  secretName: wazuh-manager-remoted
+  commonName: wazuh-agents
   subject:
     organizations:
       - "Wazuh"
+  dnsNames:
+    - "wazuh-agents.${SECRET_DOMAIN}"
+    - wazuh-agents.wazuh.svc
+    - wazuh-agents.wazuh.svc.cluster.local
+  ipAddresses:
+    - "192.168.10.111"
   duration: 8760h # 1y
   renewBefore: 720h # 30d
   privateKey:
@@ -186,7 +191,7 @@ spec:
     size: 2048
     encoding: PKCS8
   usages:
-    - client auth
+    - server auth
   issuerRef:
     name: wazuh-indexer-ca
     kind: Issuer
