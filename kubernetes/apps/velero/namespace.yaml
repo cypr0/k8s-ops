@@ -3,3 +3,7 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: velero
+  labels:
+    # Exception to the cluster default "baseline":
+    # node-agent backs up volumes through hostPath mounts of the kubelet.
+    pod-security.kubernetes.io/enforce: privileged

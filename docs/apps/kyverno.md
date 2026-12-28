@@ -64,6 +64,7 @@ None. Stateless; findings live as `PolicyReport`/`ClusterPolicyReport` custom re
 - **`kyverno-policies` Kustomization runs with `wait: false`**, unlike almost every other Kustomization in this repo, because "ClusterPolicy CRD health status not consistently recognized by Flux."
 - **`prefer-secrets-as-files` (CIS 5.4.1) fires on nextcloud-mcp on every rollout** — its container consumes a Secret via `envFrom.secretRef` rather than a mounted volume. Non-blocking (Audit).
 - **`restrict-cluster-admin-binding`'s allow-list is Flux's three controller ServiceAccounts** — the Talos break-glass admin cert (`system:masters`) is intentionally *not* covered, since it's a client cert, not a `ClusterRoleBinding` object Kyverno can see.
+- **`baseline` is enforced by the API server, not by Kyverno.** The cluster default is set in `talos/patches/control-plane/10-cluster.yaml.tpl`; `velero`, `monitoring` and `falco` carry a `privileged` label with the reason in their `namespace.yaml`, and Talos exempts `kube-system`.
 - **Whether/when `pod-security-baseline` moves from Audit to Enforce is an open, deliberately deferred decision** — *sourced from operator memory, not a file*: as of a 2026-07-11 review it was reportedly down to 9 legitimate infra-only failures and effectively enforce-ready, but the operator chose to keep it at Audit. This isn't written into the repo anywhere Kyverno-side — treat it as recollection, not a citable fact.
 
 ## Common operations
