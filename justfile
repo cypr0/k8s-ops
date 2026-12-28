@@ -8,6 +8,9 @@ mod? bootstrap 'bootstrap'
 [group: 'kubernetes']
 mod? kube 'kubernetes'
 
+[group: 'opnsense']
+mod? opnsense 'opnsense'
+
 [group: 'talos']
 mod? talos 'talos'
 

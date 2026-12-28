@@ -64,3 +64,12 @@ None. Everything lives in emptyDirs of the job.
 - **Run it now:** `kubectl -n security create job --from=cronjob/isms-collector-v2 isms-collector-manual`
 - **Logs:** `kubectl -n security logs job/<name> --all-containers`
 - **Pause:** `kubectl -n security patch cronjob isms-collector-v2 -p '{"spec":{"suspend":true}}'`
+
+**Install or update the summary script on the firewall:** some values (firmware, backups, WireGuard) are only readable on the OPNsense itself. A script from `isms/tooling` writes them to a log that the Wazuh agent ships. After a bump of the `&tooling` commit that touches `hosts/opnsense/`, and after a major upgrade of OPNsense, run from the Mac:
+
+```bash
+just opnsense isms --check
+just opnsense isms
+```
+
+It installs the commit the collector is pinned to, over your own SSH login, and asks for the sudo password. The cluster holds no login for this. Set `OPNSENSE_USER` if the login name differs from the one in `~/.ssh/config`. It needs a clone of `isms/tooling` (`ISMS_TOOLING_DIR`, default `~/Documents/Repositories/isms/tooling`).
