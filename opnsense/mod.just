@@ -22,7 +22,8 @@ isms *args:
     src="$(mktemp -d)"; trap 'rm -rf "$src"' EXIT
     git -C "{{ tooling }}" archive "$commit" hosts/opnsense | tar -x -C "$src"
     echo "isms/tooling ${commit:0:8} -> {{ host }}"
-    # Asks for the sudo password. The SSH key comes from the 1Password agent.
+    echo "sudo password: authentik password and TOTP code, as password;123456"
+    # The SSH key comes from the 1Password agent.
     ANSIBLE_NOCOWS=1 uvx --python 3.13 --from "ansible-core=={{ ansible_version }}" ansible-playbook \
         --inventory "{{ host }}," {{ if user != "" { "--user " + quote(user) } else { "" } }} --ask-become-pass --diff \
         --extra-vars "src=$src/hosts/opnsense" {{ args }} "{{ source_directory() }}/isms.yml"
