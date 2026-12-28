@@ -169,14 +169,18 @@ spec:
               comps: [=, in]
               values:
                 - [ghcr.io/mailu/postfix, [/usr/sbin/postconf, /usr/sbin/postfix, /usr/sbin/postlog, /usr/sbin/postsuper, /usr/sbin/postmap, /usr/sbin/postqueue, /usr/sbin/postdrop, /usr/sbin/sendmail]]
-            # proxmox-ansible runs on stock alpine and `apk add`s ansible,
-            # openssh and python at job start, so everything it executes is
-            # "new". ~1,600 CRITICAL per run.
-            - name: proxmox_ansible_job
+            # The Ansible Jobs run on stock alpine and `apk add` ansible,
+            # openssh and python at job start, so everything they execute is
+            # "new". 1,600 to 3,000 CRITICAL per run.
+            - name: ansible_jobs
               fields: [k8s.ns.name, k8s.pod.name]
               comps: [=, startswith]
               values:
                 - [automation, proxmox-ansible]
+                - [automation, pve-audit]
+                - [automation, n8n-sandbox-ansible]
+                - [automation, dnssrv-ansible]
+                - [automation, dnssrv-audit]
           override:
             exceptions: append
 
@@ -198,7 +202,8 @@ spec:
         # CNPG's own operator invokes `sh -c /controller/manager wal-archive
         # ...` on postgres-1 roughly every 5 minutes as part of routine WAL
         # archiving to barman-cloud -- not an intrusion. Confirmed live
-        # (2026-08-16): 30 CRITICAL hits in 6h, all this exact command. Same
+        # (2026-08-16): 30 CRITICAL hits in 6h, all this exact command.
+        # wal-restore is the counterpart on a replica that catches up. Same
         # false-positive shape as the cnpg_wal_archive exception above, just
         # against a different rule -- excluded in the condition itself
         # below (this rule has no `exceptions:` block to extend).
@@ -211,6 +216,7 @@ spec:
             and proc.name in (bash, sh, zsh, dash, ash)
             and not proc.cmdline contains "healthcheck.sh"
             and not proc.cmdline contains "wal-archive"
+            and not proc.cmdline startswith "sh -c /controller/manager wal-restore"
           output: >
             Shell spawned in database container
             (user=%user.name pod=%k8s.pod.name ns=%k8s.ns.name
@@ -228,6 +234,7 @@ spec:
             and proc.name in (bash, sh, zsh, dash, ash)
             and not k8s.pod.name startswith "authentik-worker"
             and not proc.cmdline startswith "bash /lifecycle/ak"
+            and not (k8s.pod.name startswith "authentik-server" and proc.cmdline contains "/usr/bin/entry.sh")
           output: >
             Shell spawned in security namespace
             (user=%user.name pod=%k8s.pod.name ns=%k8s.ns.name
@@ -239,8 +246,8 @@ spec:
         # Exclusions, all measured 2026-09-27 (~800 WARNING a day before):
         # Mailu renders its whole config from templates at every start, the
         # config-reloaders write their rendered config under /etc, the Wazuh
-        # manager's entrypoint writes /etc/filebeat, and proxmox-ansible
-        # `apk add`s into a stock alpine. Paperless's /etc/passwd writes are
+        # manager's entrypoint writes /etc/filebeat, and the Ansible Jobs
+        # `apk add` into a stock alpine. Paperless's /etc/passwd writes are
         # left visible on purpose.
         - rule: Write to /etc in Container
           desc: Unexpected write to /etc inside a container
@@ -250,7 +257,7 @@ spec:
             and fd.name startswith /etc
             and not k8s.ns.name in (kube-system, falco, trivy-system, wazuh)
             and not container.image.repository in (ghcr.io/mailu/postfix, ghcr.io/mailu/rspamd, ghcr.io/mailu/nginx, ghcr.io/mailu/dovecot, ghcr.io/mailu/webmail, quay.io/prometheus-operator/prometheus-config-reloader)
-            and not (k8s.ns.name = automation and k8s.pod.name startswith proxmox-ansible)
+            and not (k8s.ns.name = automation and (k8s.pod.name startswith proxmox-ansible or k8s.pod.name startswith pve-audit or k8s.pod.name startswith n8n-sandbox-ansible or k8s.pod.name startswith dnssrv-))
           output: >
             Write to /etc in container
             (user=%user.name file=%fd.name pod=%k8s.pod.name
