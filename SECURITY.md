@@ -1,48 +1,20 @@
-# Security Policy
+# Security policy
 
-## Reporting a Vulnerability
+Please do not report vulnerabilities in public issues.
 
-**Please do not report security vulnerabilities through public GitHub issues, discussions, or pull requests.**
+Use [private vulnerability reporting](https://github.com/cypr0/k8s-ops/security/advisories/new)
+instead. I aim to acknowledge a report within a week. This is a personal project, so there is no
+bounty and no service level. Only the current `main` branch is maintained.
 
-Instead, please report them privately using one of the following channels:
+This repository describes a live cluster. It holds secrets only in encrypted form (SOPS) or as
+references to 1Password. These reports are the most welcome:
 
-1. **GitHub Private Vulnerability Reporting (preferred):**
-   Go to the [Security tab](https://github.com/cypr0/k8s-ops/security) of this repository and click on
-   **"Report a vulnerability"**.
-2. **Direct contact:** If you cannot use GitHub's reporting feature, contact the maintainer
-   [@cypr0](https://github.com/cypr0) via GitHub and ask for a private way to share the details.
+- secrets or personal data in plain text, in this repository, its history or its workflow logs
+- a service that is reachable from outside without the login or network rule it should have
+- a network policy, role or admission policy that allows more than its comment or documentation says
+- a workflow that runs code from others with access to this repository
 
-### What to include
-
-To help me triage your report quickly, please include as much of the following as possible:
-
-- A description of the vulnerability and its potential impact
-- The affected version(s), component(s), or file(s)
-- Steps to reproduce, or a proof of concept
-- Relevant configuration details (e.g. Kubernetes version, manifests, Helm values)
-- Any suggested fix or mitigation, if available
-
-### What to expect
-
-| Step                         | Timeframe                                   |
-| ---------------------------- | ------------------------------------------- |
-| Acknowledgement of report    | within **3 business days**                  |
-| Initial assessment / triage  | within **7 days**                           |
-| Status updates               | at least every **14 days** until resolution |
-| Fix or mitigation (accepted) | depends on severity, targeted within **90 days** |
-
-### If the vulnerability is accepted
-
-- I will confirm the issue and determine its severity and affected versions.
-- I will work on a fix and keep you informed about the progress.
-- A patched release and a security advisory (including a CVE where applicable) will be published.
-- With your consent, I will credit you in the advisory and release notes.
-- I kindly ask you to keep the details confidential until a fix has been released (coordinated disclosure).
-
-### If the vulnerability is declined
-
-- I will explain why the report is not considered a vulnerability (e.g. not reproducible,
-  intended behavior, or out of scope).
-- You are welcome to provide additional information, and I will gladly re-evaluate the report.
-
-Thank you for helping to keep k8s-ops safe!
+For the restore from backup, see the
+[policy of k8s-dr](https://github.com/cypr0/k8s-dr/security/policy). For flaws in the software that
+is deployed, please go to that project. Please do not test against the running services; a
+description is enough.

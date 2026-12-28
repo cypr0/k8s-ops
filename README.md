@@ -1,6 +1,6 @@
 # k8s-ops
 
-A single Kubernetes cluster, homelab-run, deployed with [Talos Linux](https://github.com/siderolabs/talos) and managed entirely through GitOps with [Flux](https://github.com/fluxcd/flux2). Everything the cluster runs — infrastructure, security tooling, and applications — is declared in this repo and reconciled automatically; nothing is applied by hand.
+A single Kubernetes cluster, homelab-run, deployed with [Talos Linux](https://github.com/siderolabs/talos) and managed entirely through GitOps with [Flux](https://github.com/fluxcd/flux2). Everything the cluster runs — infrastructure, security tooling, and applications — is declared in this repo and reconciled automatically. The machines around it (the Proxmox host, the home DNS server) are maintained from here too, by Ansible jobs running in the cluster.
 
 Originally scaffolded from [onedr0p/cluster-template](https://github.com/onedr0p/cluster-template) (credit where due — see [Acknowledgements](#-acknowledgements)), it has since grown into its own thing: 7 nodes, about 60 applications, and an in-repo documentation system (see [Documentation](#-documentation) below) covering every app plus every notable incident.
 
@@ -9,31 +9,45 @@ Originally scaffolded from [onedr0p/cluster-template](https://github.com/onedr0p
 | Layer | Component |
 | --- | --- |
 | OS | [Talos Linux](https://github.com/siderolabs/talos) — immutable, API-managed, no SSH |
-| GitOps | [Flux](https://github.com/fluxcd/flux2) |
+| GitOps | [Flux](https://github.com/fluxcd/flux2), installed by the [Flux Operator](https://github.com/controlplaneio-fluxcd/flux-operator) |
 | CNI | [Cilium](https://github.com/cilium/cilium) (kube-proxy replacement, native routing) |
-| DNS | [CoreDNS](https://github.com/coredns/coredns) (cluster), [k8s_gateway](https://github.com/k8s-gateway/k8s_gateway) (home split-DNS) |
-| Ingress | [Envoy Gateway](https://github.com/envoyproxy/gateway) (Gateway API) + [Cloudflare Tunnel](https://github.com/cloudflare/cloudflared) |
+| DNS | [CoreDNS](https://github.com/coredns/coredns) (cluster), [k8s_gateway](https://github.com/k8s-gateway/k8s_gateway) (home split-DNS), [ExternalDNS](https://github.com/kubernetes-sigs/external-dns) (public records at Cloudflare) |
+| Ingress | [Envoy Gateway](https://github.com/envoyproxy/gateway) (Gateway API) + [Cloudflare Tunnel](https://github.com/cloudflare/cloudflared), certificates from [cert-manager](https://cert-manager.io/) |
 | Secrets | [SOPS](https://github.com/getsops/sops) (infra bootstrap secrets) + [External Secrets](https://external-secrets.io/) backed by 1Password Connect (app credentials) |
 | Storage | [csi-driver-nfs](https://github.com/kubernetes-csi/csi-driver-nfs) (ZFS-backed NFS) |
 | Databases | [CloudNativePG](https://cloudnative-pg.io/) (Postgres), [Dragonfly](https://github.com/dragonflydb/dragonfly) (Redis-compatible cache) |
-| Backups | [Velero](https://velero.io/) + Kopia, off-site to S3 |
-| Security | [Kyverno](https://kyverno.io/), [Falco](https://falco.org/), [Trivy Operator](https://github.com/aquasecurity/trivy-operator) |
-| Observability | [kube-prometheus-stack](https://github.com/prometheus-operator/kube-prometheus-stack), [Grafana](https://grafana.com/), [Loki](https://grafana.com/oss/loki/) + [Alloy](https://grafana.com/oss/alloy/), [Gatus](https://gatus.io/) |
-| Identity | [Authentik](https://goauthentik.io/) — OIDC SSO in front of every user-facing app |
+| Backups | [Velero](https://velero.io/) + Kopia for files (daily, weekly, monthly), [Barman Cloud](https://github.com/cloudnative-pg/plugin-barman-cloud) for Postgres (continuous), both off-site to S3; a weekly job restores a sample and checks it |
+| Security | [Kyverno](https://kyverno.io/) (policies), [Falco](https://falco.org/) (runtime), [Trivy Operator](https://github.com/aquasecurity/trivy-operator) (vulnerabilities), [Wazuh](https://wazuh.com/) (SIEM for the machines outside the cluster and the Kubernetes audit log) |
+| Compliance | Daily evidence against the CIS Controls and Benchmarks, assessed in OSCAL ([`isms-collector`](docs/apps/isms-collector.md)) |
+| Observability | [kube-prometheus-stack](https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack), [Grafana](https://grafana.com/), [Loki](https://grafana.com/oss/loki/) + [Alloy](https://grafana.com/oss/alloy/) and [Fluent Bit](https://fluentbit.io/), [Gatus](https://gatus.io/) |
+| Identity | [Authentik](https://goauthentik.io/) — OIDC single sign-on for the apps and for `kubectl` |
 | Mail | [Mailu](https://mailu.io/) — SMTP/IMAP + Roundcube webmail, own public LoadBalancer IP (raw TCP mail protocols bypass Envoy/Cloudflare Tunnel) |
 | Dependency automation | [Renovate](https://www.mend.io/renovate) |
 
+## 📦 Applications
+
+| Area | Apps |
+| --- | --- |
+| Files and documents | [Nextcloud](docs/apps/nextcloud.md) with Collabora and Whiteboard, [Paperless-ngx](docs/apps/paperless-ngx.md), [Immich](docs/apps/immich.md) |
+| AI and automation | [Open WebUI](docs/apps/open-webui.md), [Hermes Agent](docs/apps/hermes-agent.md) with Firecrawl, [n8n](docs/apps/n8n.md) |
+| Development | [GitLab](docs/apps/gitlab.md) with its [runner](docs/apps/gitlab-runner.md), internal only |
+| Mail and calendar | [Mailu](docs/apps/mailu.md), [public calendar feeds](docs/apps/calendar-public.md), [DMARC reports](docs/apps/dmarc-exporter.md) |
+| Around the cluster | Ansible for the [Proxmox host](docs/apps/proxmox-ansible.md) and the [home DNS server](docs/apps/dnssrv.md), daily checks of [Proxmox](docs/apps/pve-audit.md) and the [router](docs/apps/fritzbox-audit.md) against their declared state, [firewall and host config backup](docs/apps/config-backup.md) |
+
+The full list is in [`docs/apps/`](docs/apps/README.md).
+
 ## 🖥️ Topology
 
-3 control-plane + 4 worker nodes, all Talos, all capable of running workloads (control-plane nodes are tainted against non-critical scheduling — see `talos/patches/control-plane/10-cluster.yaml.tpl`).
+3 control-plane and 4 worker nodes, all Talos VMs on one Proxmox host. The control-plane nodes are tainted, so applications run on the workers (see `talos/patches/control-plane/10-cluster.yaml.tpl`). The single host is the weak spot; [Disaster recovery](#-disaster-recovery) covers its loss.
 
 ## 📁 Repository layout
 
 ```
-talos/        Talos machine config (topf): topf.yaml and patches/
-kubernetes/   Flux-managed cluster state — apps/, components/, bootstrap Kustomizations
-docs/         Per-app documentation + incident postmortems (see below)
+talos/        Talos machine config (topf): topf.yaml and patches/, upgrade script
+kubernetes/   Flux-managed cluster state — apps/, components/, flux/ (entry point)
+docs/         Per-app documentation, runbooks and incident postmortems (see below)
 bootstrap/    One-time cluster-bootstrap secrets/manifests
+template/     Templates that `just configure` renders from cluster.toml
 ```
 
 ## 📚 Documentation
@@ -42,6 +56,7 @@ This repo maintains its own operational documentation under [`docs/`](docs/), wr
 
 - [`docs/apps/`](docs/apps/) — one file per application: what it does *in this cluster*, its dependencies, secrets (structure only, never values), routing, storage, and known operational quirks.
 - [`docs/incidents/`](docs/incidents/) — postmortems for notable incidents: root cause, timeline, what was tried, the fix, and a runbook for next time.
+- [`docs/talos-upgrade.md`](docs/talos-upgrade.md) — how the rolling Talos and Kubernetes upgrade works.
 
 Every doc is required to ground its claims in an actual file path in this repo, and every doc (create or update) passes a mandatory secret/sensitive-info gate before being committed — see `docs/prompts/app-docs-campaign.md` §3.
 
@@ -82,4 +97,8 @@ If the app has a doc under `docs/apps/`, check its "Known quirks" section first 
 
 ## 🙏 Acknowledgements
 
-Scaffolded from [onedr0p/cluster-template](https://github.com/onedr0p/cluster-template) — the Talos/Flux/SOPS bootstrap tooling (`justfile`, `topf` integration, `mise`-pinned CLIs) is still substantially theirs. If you're starting a similar cluster from scratch, that template is the right place to begin, not this repo.
+Scaffolded from [onedr0p/cluster-template](https://github.com/onedr0p/cluster-template) — the Flux/SOPS bootstrap tooling (`justfile`, templates, `mise`-pinned CLIs) is still substantially theirs. If you're starting a similar cluster from scratch, that template is the right place to begin, not this repo.
+
+## 📄 License
+
+[MIT](LICENSE), like the template. Report vulnerabilities as described in the [security policy](SECURITY.md).
