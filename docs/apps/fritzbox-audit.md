@@ -23,7 +23,7 @@ The box asks for a second factor (a key press on the box or a phone) for every e
 ## Requirements outside this repository
 - **FRITZ!Box:** "Access for applications" is on. The user of the check has the right "FRITZ!Box Settings" and no access from the internet. The box has no read-only right.
 - **1Password:** item `fritzbox` with `username` and `password`.
-- **OPNsense:** rule 266 lets the Kubernetes nodes reach the alias `Fritzbox_Host` on port 49443.
+- **OPNsense:** rule 226 lets the Kubernetes nodes reach the alias `Fritzbox_Host` on port 49443.
 
 ## Common operations
 - **Run now:** `kubectl create job -n automation --from=cronjob/fritzbox-audit fritzbox-audit-manual`

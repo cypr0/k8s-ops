@@ -23,9 +23,9 @@ The n8n Assistant (Instance AI) can only build workflows with a code sandbox. Th
 
 ## Network path and firewall
 - **n8n → sandbox:** n8n pod → node IP (Cilium masquerade, `ipv4-native-routing-cidr` 10.42.0.0/16) → OPNsense LAN rule 240 (`Mgmt_K8s_Nodes` → `Sandbox_Host:8443`) → VM ufw (8443 only from the 7 Talos node IPs) → nginx → API.
-- **Job → VM:** OPNsense LAN rule 241 (`Mgmt_K8s_Nodes` → `Sandbox_Host:22`). The job pins the VM's host key (`scripts/known_hosts`).
-- **Admin access:** VPN rule 170 (`Mgmt_Admins` → `Sandbox_Host:22`). Login as `ansible` with key only (sshd `AllowUsers ansible`).
-- **Everything else into the segment** is blocked by LAN rule 245 (block any → opt2, logged).
+- **Job → VM:** OPNsense LAN rule 222 (`Mgmt_K8s_Nodes` → `Sandbox_Host:22`). The job pins the VM's host key (`scripts/known_hosts`).
+- **Admin access:** VPN rule 122 (`Mgmt_Admins` → `Sandbox_Host:22`). Login as `ansible` with key only (sshd `AllowUsers ansible`).
+- **Everything else into the segment** is blocked by LAN rule 285 (block any → opt2, logged).
 - **Out of the segment** (rules 510–590): DNS to OPNsense, Wazuh 1517, `!Private_Nets` on 443/tcp and 123/udp. Everything else is blocked and logged. Sandboxes therefore reach the internet on 443 only (pip, npm, APIs), never the LAN. The runner adds its own block on RFC1918, link-local and CGNAT on top (`egress: public`).
 - **VM ufw outbound:** 53, 123, 443, 1514, 1515. Container traffic is forwarded and does not pass ufw's OUTPUT chain; OPNsense is the control there.
 

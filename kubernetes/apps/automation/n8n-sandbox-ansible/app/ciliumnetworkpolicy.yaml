@@ -18,7 +18,7 @@ spec:
               protocol: UDP
             - port: "53"
               protocol: TCP
-    # SSH to the sandbox VM (OPNsense rule 241: Mgmt_K8s_Nodes -> Sandbox_Host:22).
+    # SSH to the sandbox VM (OPNsense rule 222: Mgmt_K8s_Nodes -> Sandbox_Host:22).
     - toCIDR:
         - 192.168.50.10/32
       toPorts:
