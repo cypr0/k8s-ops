@@ -1,5 +1,6 @@
 ---
-# The collector reads the cluster and pushes one commit. Nothing talks to it.
+# Base egress of the collector; what only its stages need is in
+# ../v2/ciliumnetworkpolicy.yaml. Nothing talks to it.
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -27,7 +28,7 @@ spec:
     # Reading the cluster inventory.
     - toEntities:
         - kube-apiserver
-    # Prometheus, for the Fluent Bit delivery metrics behind DET.3.1.
+    # Prometheus, for the prometheus-query sources.
     - toEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": monitoring
@@ -36,7 +37,7 @@ spec:
         - ports:
             - port: "9090"
               protocol: TCP
-    # Pushing the snapshot. Ingress on the GitLab side is evaluated
+    # Fetching the pinned isms/tooling commit. Ingress on the GitLab side is evaluated
     # post-DNAT, so this is Workhorse's container port, not the Service's 80.
     - toEndpoints:
         - matchLabels:
@@ -46,8 +47,7 @@ spec:
         - ports:
             - port: "8181"
               protocol: TCP
-    # api.github.com, for the open update pull requests behind KONF.8.1/8.2.
-    # The platform repository is public, so this needs no credential.
+    # api.github.com, for the published Talos releases (no credential).
     - toFQDNs:
         - matchName: "api.github.com"
       toPorts:

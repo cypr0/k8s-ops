@@ -23,7 +23,7 @@ spec:
     # obersten Ebene landeten die Werte nirgends -- der manager-Container
     # lief mit resources: {} und damit ohne Limit, waehrend der
     # kube-rbac-proxy die Chart-Vorgaben bekam. Gefunden durch den
-    # ISMS-Check container_memory_limits (KONF.9.1).
+    # ISMS-Check container_memory_limits.
     manager:
       resources:
         requests:

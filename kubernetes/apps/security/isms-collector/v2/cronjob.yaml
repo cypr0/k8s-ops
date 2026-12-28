@@ -65,7 +65,7 @@ spec:
                 - name: HOME
                   value: /tmp
                 - name: ISMS_TOOLING_COMMIT
-                  value: &tooling 48d00fe06317ab559328f652223b55f1f5ae2efb
+                  value: &tooling 22adf24195574a623785a906a493027d895fc52c
                 - name: TOOLING_USER
                   valueFrom:
                     secretKeyRef:
@@ -135,8 +135,8 @@ spec:
                   value: main
                 - name: ISMS_DESIRED_RAW
                   value: /run/isms/desired
-                - name: ISMS_TALHELPER
-                  value: /opt/talhelper/bin/talhelper
+                - name: ISMS_TOPF
+                  value: /opt/topf/usr/local/bin/topf
                 - name: ISMS_YQ
                   value: /usr/bin/yq
                 - name: ISMS_OPENSSL
@@ -192,7 +192,7 @@ spec:
                 - {name: out, mountPath: /out}
                 - {name: run-isms, mountPath: /run/isms}
                 - {name: tmp, mountPath: /tmp}
-                - {name: talhelper, mountPath: /opt/talhelper, readOnly: true}
+                - {name: topf, mountPath: /opt/topf, readOnly: true}
                 - {name: openssl, mountPath: /opt/openssl, readOnly: true}
           containers:
             - name: push
@@ -260,9 +260,9 @@ spec:
               image:
                 reference: ghcr.io/siderolabs/talosctl:v1.15.0@sha256:b11cfd5c80686481e074072dfa07c4588336285be0de42dde7e67f047f857533
                 pullPolicy: IfNotPresent
-            - name: talhelper
+            - name: topf
               image:
-                reference: ghcr.io/budimanjojo/talhelper:v3.1.17@sha256:ca00310090f71bf32b2dca1e3884dc05f64e9012f8c3d3bca86fa0ce2cd750a5
+                reference: ghcr.io/postfinance/topf:v0.7.0@sha256:3aa1cee1d4ab86f648d6e9ecd4497d83d746e116d0ca9757488ead3993617502
                 pullPolicy: IfNotPresent
             - name: openssl
               image:

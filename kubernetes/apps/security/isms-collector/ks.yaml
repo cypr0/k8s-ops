@@ -1,4 +1,5 @@
 ---
+# ServiceAccount and base network policy, shared by the stages in ./v2.
 # yaml-language-server: $schema=https://datreeio.github.io/CRDs-catalog/kustomize.toolkit.fluxcd.io/kustomization_v1.json
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -9,16 +10,8 @@ spec:
   commonMetadata:
     labels:
       app.kubernetes.io/name: *app
-  decryption:
-    provider: sops
   interval: 1h
   path: ./kubernetes/apps/security/isms-collector/app
-  # No postBuild on purpose: nothing here needs ${SECRET_*} substitution, and
-  # Flux runs envsubst in strict mode across the whole manifest set. It
-  # therefore mistook the ${GIT_TOKEN} in the CronJob's shell script for a
-  # Flux variable and aborted the reconciliation. If substitution is ever
-  # needed here, shell variables must be written as $${VAR} -- the same way
-  # proxmox-ansible and gatus do it.
   prune: true
   retryInterval: 2m
   sourceRef:
@@ -29,7 +22,7 @@ spec:
   timeout: 5m
   wait: true
 ---
-# Collector v2 (./v2). postBuild for SECRET_DOMAIN (OPNsense URL and
+# The CronJob (./v2). postBuild for SECRET_DOMAIN (OPNsense URL and
 # hostAliases); the scripts in its ConfigMap therefore write every shell $ as $$.
 # yaml-language-server: $schema=https://datreeio.github.io/CRDs-catalog/kustomize.toolkit.fluxcd.io/kustomization_v1.json
 apiVersion: kustomize.toolkit.fluxcd.io/v1

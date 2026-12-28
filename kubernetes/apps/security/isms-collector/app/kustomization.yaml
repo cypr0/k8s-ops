@@ -4,6 +4,4 @@ kind: Kustomization
 namespace: security
 resources:
   - ./rbac.yaml
-  - ./secret.sops.yaml
-  - ./cronjob.yaml
   - ./ciliumnetworkpolicy.yaml

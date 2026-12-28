@@ -179,8 +179,8 @@ spec:
       triggers:
         - reset
   # Local rate limiting, i.e. enforced by each Envoy pod itself with no
-  # external rate limit service and no Redis. Evidence for KONF.15.3
-  # (protection against denial of service) in isms/compliance-as-code.
+  # external rate limit service and no Redis. Protects against
+  # denial of service.
   #
   # The threshold is measured, not guessed. Peak downstream request rate per
   # Envoy pod over the seven days to 2026-10-27, taken from

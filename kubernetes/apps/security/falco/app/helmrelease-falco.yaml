@@ -37,8 +37,7 @@ spec:
     # The gap was invisible in the obvious place: with `tolerations: []` plus
     # the nodeAffinity below, the DaemonSet reported "4 of 4 ready" and looked
     # healthy, because the three control-plane nodes never entered either side
-    # of that ratio. Surfaced by the ISMS check `falco_running_all_nodes`
-    # (isms/compliance-as-code, control DET.3.1), which compares against the
+    # of that ratio. Surfaced by an ISMS check that compares against the
     # node list and the tolerations instead.
     #
     # Why it is affordable now: control-plane nodes have 11.6Gi allocatable
@@ -95,7 +94,7 @@ spec:
         # Sidecar-Container ist -- `resources` liegt im Chart unter jedem
         # der beiden, nicht unter falcoctl. Beide laden nur Regel-Artefakte,
         # Istverbrauch 15-31Mi. Gefunden durch den ISMS-Check
-        # container_memory_limits (KONF.9.1).
+        # container_memory_limits.
         install:
           enabled: true
           resources:

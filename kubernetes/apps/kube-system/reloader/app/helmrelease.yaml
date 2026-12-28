@@ -22,9 +22,9 @@ spec:
         #
         # This bit the repository twice. First with resources: the running
         # deployment had resources: {} and therefore no memory limit, found by
-        # the ISMS check container_memory_limits (KONF.9.1). Then again with
+        # the ISMS check container_memory_limits. Then again with
         # the security context, found by container_hardening_coverage
-        # (KONF.6.1): both blocks sat under `reloader:` and were dead config.
+        #: both blocks sat under `reloader:` and were dead config.
         # The pod-level values that were present came from the chart's own
         # defaults, not from us, and the container had only
         # readOnlyRootFilesystem -- which the chart sets itself from
