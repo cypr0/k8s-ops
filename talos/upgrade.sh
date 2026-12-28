@@ -12,6 +12,10 @@
 # Options: --yes (no question), --skip-backup-check, --skip-snapshot
 set -euo pipefail
 cd "$(dirname "$0")"
+# The admin login, not OIDC: authentik itself moves between nodes here. mise
+# derives KUBECONFIG from ADMIN_KUBECONFIG.
+export ADMIN_KUBECONFIG=${ADMIN_KUBECONFIG:-$(cd .. && pwd)/kubeconfig}
+export KUBECONFIG=$ADMIN_KUBECONFIG
 
 NODE_TIMEOUT=${NODE_TIMEOUT:-900}   # seconds for a node and its workloads to recover
 MOVE_TIMEOUT=${MOVE_TIMEOUT:-300}   # seconds for guarded pods to leave a node

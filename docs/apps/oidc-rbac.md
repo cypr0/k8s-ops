@@ -44,6 +44,7 @@ None.
 
 ## Common operations
 - **Log in with kubectl or k9s:** the `oidc@kubernetes` context in `~/.kube/config` runs `kubectl oidc-login get-token` with `--listen-address=127.0.0.1:18000` and a self-signed certificate for `localhost` (`--local-server-cert`, `--local-server-key`), which the Mac has to trust. Address and port must match `redirect_uris` in the blueprint. Test: `kubectl --context oidc@kubernetes auth whoami`.
+- **Emergency login without authentik:** `ADMIN_KUBECONFIG=$PWD/kubeconfig kubectl …` in the main checkout uses the generated admin certificate. Bootstrap and `talos/upgrade.sh` always use it.
 - **Grant/revoke cluster-admin:** add or remove the user from Authentik's `k8s-admins` group (Directory > Groups > k8s-admins > Users in the Authentik UI) — no change to this repo required.
 - **Add a lower-privileged tier:** would require a second Authentik group (added to the `08-kubernetes-oidc.yaml` blueprint or a new one) plus a second `ClusterRoleBinding` here bound to a less powerful `ClusterRole` — neither exists today.
 - **Force reconcile:** `flux reconcile kustomization oidc-rbac -n security` (`interval: 1h` per `ks.yaml`).

@@ -1,6 +1,8 @@
 [env]
 _.python.venv = { path = "{{config_root}}/.venv", create = true } # required:template
-KUBECONFIG = "{{config_root}}/kubeconfig"
+# The OIDC login. Bootstrap and node upgrades set ADMIN_KUBECONFIG to the
+# generated admin file, because authentik runs inside the cluster.
+KUBECONFIG = "{{ get_env(name='ADMIN_KUBECONFIG', default=env.HOME ~ '/.kube/config') }}"
 SOPS_CONFIG = "{{config_root}}/.sops.yaml"
 SOPS_AGE_KEY_FILE = "{{config_root}}/age.key"
 TALOSCONFIG = "{{config_root}}/talos/clusterconfig/talosconfig"
@@ -8,7 +10,7 @@ JUST_UNSTABLE = "1"
 
 [tools]
 python = "3.15.3"          # required:template
-uv = "0.14.0"             # required:template
+uv = "0.14.0"              # required:template
 pipx = "1.22.0"            # required:template
 "pipx:makejinja" = "2.9.2" # required:template
 age = "1.4.0"

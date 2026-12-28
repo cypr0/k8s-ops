@@ -4,6 +4,8 @@ set shell := ['bash', '-euo', 'pipefail', '-c']
 set script-interpreter := ['bash', '-euo', 'pipefail']
 
 kubernetes_dir := justfile_dir() + '/kubernetes'
+export ADMIN_KUBECONFIG := justfile_dir() + '/kubeconfig'
+export KUBECONFIG := ADMIN_KUBECONFIG
 
 [private]
 default:
