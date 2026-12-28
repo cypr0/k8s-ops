@@ -38,9 +38,9 @@ The pods reach the Pi through the site-to-site tunnel: OPNsense rule 265 (`Mgmt_
 - **The Pi itself** asks the Fritzbox, so updates work while Pi-hole is down.
 - Settings declared in `vars.yml` win over the web interface every night. Allowed and denied domains added there by hand are removed as well.
 
-## Setting up a new card
-1. Raspberry Pi Imager: Raspberry Pi OS Lite (64-bit, Debian 13). Host name `dnssrv`, user `cypr0`, SSH with public key only, no Wi-Fi. Keep the old card, it is the way back.
-2. Swap the card and start the Pi. The Fritzbox gives it the same address (fixed lease). Until step 5 is done there is no DNS in the home network.
+## Setting up a new card or USB medium
+1. Raspberry Pi Imager: Raspberry Pi OS Lite (64-bit, Debian 13). Host name `dnssrv`, user `cypr0`, SSH with public key only, no Wi-Fi. A USB stick or SSD works as well as a card. Keep the old card, it is the way back.
+2. Shut the Pi down, take the old card out, insert the new medium and start. The Pi tries the SD card first, so with a USB medium the slot has to stay empty. The Fritzbox gives it the same address (fixed lease). Until step 5 is done there is no DNS in the home network.
 3. Create the automation user on the Pi:
    ```bash
    sudo useradd --create-home --shell /bin/bash ansible
