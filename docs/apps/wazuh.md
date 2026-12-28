@@ -108,7 +108,8 @@ the Secret `wazuh-syslog-enrollment`, restart the pod and delete the Secret.
 | `kubernetes/apps/security/wazuh/app/externalsecret*.yaml` | Credentials, OIDC client |
 | `kubernetes/apps/security/wazuh/app/service-agents.yaml` | The LoadBalancer agents connect to |
 | `kubernetes/apps/security/wazuh/app/ciliumnetworkpolicy.yaml` | Five policies (manager, indexer, dashboard, setup Job, syslog receiver) |
-| `kubernetes/apps/security/wazuh/config/job-setup.yaml` | Pushes the security configuration and converges the read-only accounts (`isms-access.py`) and the Pushover alerts (`alerts.py`), both in `configmap-setup.yaml`; loads the own rules |
+| `kubernetes/apps/security/wazuh/config/job-setup.yaml` | Pushes the security configuration and converges the read-only accounts (`isms-access.py`) and the Pushover alerts (`alerts.py`), both in `configmap-setup.yaml`; loads the own rules; sets up the AI Assistant |
+| `kubernetes/apps/security/wazuh/config/ai-assistant.js` | Privacy mode and model provider of the AI Assistant |
 | `kubernetes/apps/security/wazuh/config/ruleset/` | Own decoders and rules (`content.py`), test lines (`samples.py`), loader (`ruleset.py`) |
 | `kubernetes/apps/security/wazuh/app/statefulset-syslog.yaml`, `syslog/receiver.py` | Receiver for Falco and Kubernetes audit events |
 | `kubernetes/apps/security/authentik/app/blueprints/09-wazuh-oidc.yaml` | Authentik provider, application, groups |
@@ -120,8 +121,9 @@ the Secret `wazuh-syslog-enrollment`, restart the pod and delete the Secret.
 | `wazuh-5-credentials` | item `wazuh`: `WAZUH5_INDEXER_ADMIN_PASSWORD`, `WAZUH5_INDEXER_KIBANASERVER_PASSWORD`, `WAZUH5_INDEXER_MANAGER_PASSWORD`, `WAZUH5_API_PASSWORD`, `WAZUH5_WUI_PASSWORD` | the built-in accounts: indexer `admin`, `kibanaserver`, `wazuh-manager`; API `wazuh`, `wazuh-internal-client` |
 | `wazuh-authd-pass` | item `wazuh`: `WAZUH_AUTHD_PASS` | enrollment password, 4.x agents only (OPNsense) |
 | `wazuh-cluster-key` | item `wazuh`: `WAZUH_CLUSTER_KEY` | manager cluster key, exactly 32 alphanumeric characters |
-| `wazuh-dashboard-oidc` | item `wazuh`: `WAZUH_OIDC_CLIENT_ID`, `WAZUH_OIDC_CLIENT_SECRET`, `WAZUH_COOKIE_SECRET` | dashboard login |
+| `wazuh-dashboard-oidc` | item `wazuh`: `WAZUH_OIDC_CLIENT_ID`, `WAZUH_OIDC_CLIENT_SECRET`, `WAZUH_COOKIE_SECRET`, `WAZUH_AI_ENCRYPTION_KEY` | dashboard login; encryption of the AI Assistant's provider keys |
 | `wazuh-pushover` | item `pushover`: `ALERTMANAGER_PUSHOVER_API_TOKEN`, `PUSHOVER_USER_KEY` | Pushover alerts, written into the indexer by the setup Job |
+| `wazuh-ai-assistant` | item `wazuh`: `WAZUH_OPENROUTER_API_KEY`, `WAZUH_AI_ENCRYPTION_KEY` | AI Assistant, written into the indexer by the setup Job |
 | `wazuh-isms-collector` | item `isms-collector`: `wazuh_api_password`, `wazuh_indexer_password`, `siem_liveness_password` | read-only accounts, created by the setup Job |
 
 - **Password rule of v5:** 12–64 characters from `A-Za-z0-9.,_+:@%^=~-`, with an
@@ -188,6 +190,31 @@ requests) count events per user over 5 minutes.
 
 Changes made in the dashboard are overwritten by the next run of the Job. v5
 allows 10 own monitors.
+
+## AI Assistant
+
+*Home > AI Assistant* answers questions about agents, findings and
+vulnerabilities. It only reads, with the permissions of the logged-in user.
+
+- **What leaves the cluster:** the question and a summary of the query results go
+  to the model provider. Privacy mode replaces host names, IPs, user names and
+  command lines with placeholders. Wazuh ships it off; the setup Job turns it on.
+  A user can still switch it off for a chat.
+- **Set up by the setup Job** (`config/ai-assistant.js`): privacy mode and the
+  provider OpenRouter. The model is `PROVIDER_MODEL` in `job-setup.yaml`. It must
+  support tool calling, otherwise it invents data. Wazuh has no setting for this in
+  `opensearch_dashboards.yml`; the script writes to the indexer's
+  `/_plugins/_setup/ai_assistant` API with the plugin's own cipher. Check it after a
+  Wazuh update: `kubectl -n wazuh logs job/wazuh-setup -c ai-assistant`.
+- **Changes in the dashboard** to the provider or the privacy default are
+  overwritten by the next run of the Job. A changed field policy stays.
+- **New key:** after changing `WAZUH_OPENROUTER_API_KEY` or
+  `WAZUH_AI_ENCRYPTION_KEY` (`openssl rand -base64 32`), bump `setup-version` in
+  `job-setup.yaml`.
+- **Zero data retention** cannot be requested by the assistant; enforce it in
+  OpenRouter for the key or the account.
+- **Another provider** also needs its host name in the `wazuh-dashboard` policy.
+- **Conversations** are deleted after 7 days at the latest (shipped policy).
 
 ## Agents
 

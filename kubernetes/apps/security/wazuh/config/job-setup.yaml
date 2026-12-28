@@ -1,5 +1,5 @@
 ---
-# Runs after the indexer is up. Four steps:
+# Runs after the indexer is up. Five steps:
 #   1. push the security configuration (init container)
 #   2. converge the ISMS collector's read-only access to the Wazuh API and the
 #      indexer (container isms-access)
@@ -7,6 +7,8 @@
 #      next to step 2)
 #   4. load the own decoders and rules (container ruleset, also next to step 2;
 #      ruleset/)
+#   5. privacy mode and model provider of the dashboard's AI Assistant
+#      (container ai-assistant, also next to step 2; ai-assistant.js)
 # Retention is not set here: ../app/configmap-indexer.yaml, wazuh-indexer-setup.
 #
 # Step 1 is a no-op on a brand new cluster -- the indexer seeds itself from the
@@ -264,7 +266,65 @@ spec:
             - name: admin-certs
               mountPath: /certs
               readOnly: true
+        # The dashboard image, because the script uses the plugin's own cipher.
+        # Without WAZUH_OPENROUTER_API_KEY in 1Password only this container waits.
+        - name: ai-assistant
+          image: wazuh/wazuh-dashboard:5.0.0
+          command:
+            - "/usr/share/wazuh-dashboard/node/bin/node"
+            - "/ai-assistant/ai-assistant.js"
+          env:
+            - name: NODE_EXTRA_CA_CERTS
+              value: "/certs/ca.crt"
+            - name: PROVIDER_NAME
+              value: "OpenRouter"
+            # Another host also needs a rule in ../app/ciliumnetworkpolicy.yaml.
+            - name: PROVIDER_BASE_URL
+              value: "https://openrouter.ai/api/v1"
+            # Must support tool calling, otherwise the assistant invents data.
+            - name: PROVIDER_MODEL
+              value: "anthropic/claude-sonnet-5.5"
+            - name: PROVIDER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-ai-assistant
+                  key: provider-api-key
+            - name: ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-ai-assistant
+                  key: encryption-key
+            - name: INDEXER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-5-credentials
+                  key: setup-indexer-password
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - "ALL"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: ai-assistant
+              mountPath: /ai-assistant
+              readOnly: true
+            - name: admin-certs
+              mountPath: /certs
+              readOnly: true
       volumes:
+        - name: ai-assistant
+          configMap:
+            name: wazuh-ai-assistant
         - name: ruleset
           configMap:
             name: wazuh-ruleset

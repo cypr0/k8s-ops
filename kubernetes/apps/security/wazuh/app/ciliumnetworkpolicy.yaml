@@ -195,8 +195,8 @@ spec:
             - port: "443"
               protocol: TCP
 ---
-# Wazuh dashboard: fronted by Envoy, talks to the indexer, the Wazuh API and
-# Authentik.
+# Wazuh dashboard: fronted by Envoy, talks to the indexer, the Wazuh API,
+# Authentik and OpenRouter (AI Assistant).
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
@@ -236,6 +236,10 @@ spec:
               protocol: UDP
             - port: "53"
               protocol: TCP
+          # Lets Cilium learn the addresses for the toFQDNs rule below.
+          rules:
+            dns:
+              - matchPattern: "*"
     - toEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": wazuh
@@ -269,6 +273,13 @@ spec:
       toPorts:
         - ports:
             - port: "10443"
+              protocol: TCP
+    # AI Assistant: the only model provider the dashboard may reach.
+    - toFQDNs:
+        - matchName: "openrouter.ai"
+      toPorts:
+        - ports:
+            - port: "443"
               protocol: TCP
 ---
 # One-shot setup Job in ../config/: pushes the security configuration,

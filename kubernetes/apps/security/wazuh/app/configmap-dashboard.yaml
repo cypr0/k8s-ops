@@ -75,3 +75,8 @@ data:
         run_as: true
         ca: '/usr/share/wazuh-dashboard/config/certs/manager-ca.pem'
     wazuh_check_updates.ctiRegistrationUiEnabled: true
+
+    # AI Assistant: encrypts the provider keys stored in the indexer. Without
+    # this line the image generates a new key on every start (the keystore is
+    # an emptyDir), and the saved provider keys can no longer be read.
+    wazuh_ai_assistant.encryptionKey: "$${WAZUH_AI_ENCRYPTION_KEY}"
