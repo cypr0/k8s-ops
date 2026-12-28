@@ -1,4 +1,47 @@
 ---
+# Not in the central agent.conf: an agent in a new container does not know its
+# own name yet at the start and skips the blocks for it.
+# A container has nothing worth scanning, so everything else is off.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wazuh-syslog-agent
+data:
+  ossec.conf: |-
+    <ossec_config>
+      <agent>
+        <enrollment>
+          <enabled>yes</enabled>
+          <agent_name>k8s-events.${SECRET_DOMAIN}</agent_name>
+        </enrollment>
+        <manager>
+          <endpoint>192.168.10.111</endpoint>
+        </manager>
+      </agent>
+      <localfile>
+        <log_format>json</log_format>
+        <location>/events/events.json</location>
+      </localfile>
+      <rootcheck>
+        <disabled>yes</disabled>
+      </rootcheck>
+      <syscheck>
+        <disabled>yes</disabled>
+      </syscheck>
+      <sca>
+        <enabled>no</enabled>
+      </sca>
+      <wodle name="syscollector">
+        <disabled>yes</disabled>
+      </wodle>
+      <active-response>
+        <disabled>yes</disabled>
+      </active-response>
+      <logging>
+        <log_format>plain</log_format>
+      </logging>
+    </ossec_config>
+---
 # Events of the in-cluster senders (Falcosidekick, Fluent Bit's Kubernetes API
 # audit) for Wazuh. The v5 manager only talks to agents, so this pod is one:
 # receiver.py writes the datagrams to a file that the agent next to it reads.
@@ -85,6 +128,11 @@ spec:
           volumeMounts:
             - name: identity
               mountPath: /var/ossec/etc
+            # The entrypoint copies it to /var/ossec/etc/ossec.conf.
+            - name: config
+              mountPath: /wazuh-config-mount/etc/ossec.conf
+              subPath: ossec.conf
+              readOnly: true
             - name: events
               mountPath: /events
               readOnly: true
@@ -92,6 +140,9 @@ spec:
         - name: scripts
           configMap:
             name: wazuh-syslog-receiver
+        - name: config
+          configMap:
+            name: wazuh-syslog-agent
         - name: events
           emptyDir:
             sizeLimit: 128Mi
