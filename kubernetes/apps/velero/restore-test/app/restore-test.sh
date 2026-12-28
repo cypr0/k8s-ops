@@ -214,7 +214,7 @@ modifier_rules() {
 }
 
 test_velero() {
-  local t0 ns backup pvbs image phase deadline pod claim pvrs bad msg stuck line vol bytes exp files links rerr werr ok_vols=0 checked=""
+  local t0 ns backup pvbs image phase deadline pod claim pvrs bad msg stuck line vol bytes lbytes exp files links rerr werr ok_vols=0 checked=""
   t0="$(date -u +%s)"
   ns="${VELERO_NAMESPACE:-}"
   [ -n "${ns}" ] || ns="$(pick_namespace)"
@@ -290,7 +290,7 @@ test_velero() {
   fi
 
   # Every backed-up volume needs a completed PodVolumeRestore. Its byte
-  # counter leaves out symlink targets, which the backup's counts in, so the
+  # counter leaves out symlink targets, which the backup's may count in, so the
   # size is compared on the verifier's figure below instead.
   pvrs="$(kubectl -n velero get podvolumerestores.velero.io -l "velero.io/restore-name=${RESTORE}" -o json | jq -c '
     [.items[] | {pod: .spec.pod.name, volume: .spec.volume, phase: .status.phase}]')"
@@ -327,13 +327,15 @@ test_velero() {
       vol="$(sed -n 's/.*name=\([^ ]*\).*/\1/p' <<<"${line}")"
       files="$(sed -n 's/.*files=\([0-9]*\).*/\1/p' <<<"${line}")"
       links="$(sed -n 's/.*links=\([0-9]*\).*/\1/p' <<<"${line}")"
-      bytes="$(sed -n 's/.*bytes=\([0-9]*\).*/\1/p' <<<"${line}")"
+      bytes="$(sed -n 's/.* bytes=\([0-9]*\).*/\1/p' <<<"${line}")"
+      lbytes="$(sed -n 's/.* link_bytes=\([0-9]*\).*/\1/p' <<<"${line}")"
       rerr="$(sed -n 's/.*read_errors=\([0-9]*\).*/\1/p' <<<"${line}")"
       werr="$(sed -n 's/.*walk_errors=\([0-9]*\).*/\1/p' <<<"${line}")"
       exp="$(jq -r --arg p "${pod}" --arg v "${vol}" '[.[] | select(.pod == $p and .volume == $v) | .bytes] | first // empty' <<<"${pvbs}")"
-      log "  ${pod}/${vol}: ${files} files, ${links} links, ${bytes} bytes (backup ${exp}), read errors ${rerr}, walk errors ${werr}"
-      if [ "${bytes}" != "${exp}" ] || [ "${rerr}" != 0 ] || [ "${werr}" != 0 ]; then
-        bad="${bad}${pod}/${vol}: ${bytes} of ${exp} bytes, ${rerr} read and ${werr} walk errors;"
+      log "  ${pod}/${vol}: ${files} files, ${links} links, ${bytes} bytes + ${lbytes} in links (backup ${exp}), read errors ${rerr}, walk errors ${werr}"
+      # The backup's total counts symlink targets in some runs and not in others.
+      if { [ "${bytes}" != "${exp}" ] && [ "$(( bytes + lbytes ))" != "${exp}" ]; } || [ "${rerr}" != 0 ] || [ "${werr}" != 0 ]; then
+        bad="${bad}${pod}/${vol}: ${bytes} (+${lbytes} in links) of ${exp} bytes, ${rerr} read and ${werr} walk errors;"
       else
         ok_vols=$(( ok_vols + 1 ))
         checked="${checked}${vol}(${files} files) "
