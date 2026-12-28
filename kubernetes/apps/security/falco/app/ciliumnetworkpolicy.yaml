@@ -105,14 +105,14 @@ spec:
         - ports:
             - port: "3100"
               protocol: TCP
-    # Wazuh manager remote syslog (alerts are decoded into rules 100300+).
+    # Wazuh event receiver (alerts are decoded by the "falco" integration).
     # Replaces the world:443 rule that only existed for a Pushover output
     # Falcosidekick does not actually have.
     - toEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": wazuh
-            app: wazuh-manager
+            app: wazuh-syslog
       toPorts:
         - ports:
-            - port: "514"
+            - port: "5514"
               protocol: UDP

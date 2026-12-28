@@ -50,13 +50,13 @@ spec:
         - ports:
             - port: "3100"
               protocol: TCP
-    # Wazuh manager remote syslog: filtered Kubernetes API audit events
+    # Wazuh event receiver: filtered Kubernetes API audit events
     # (kube_audit.lua in helmrelease.yaml).
     - toEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": wazuh
-            app: wazuh-manager
+            app: wazuh-syslog
       toPorts:
         - ports:
-            - port: "514"
+            - port: "5514"
               protocol: UDP

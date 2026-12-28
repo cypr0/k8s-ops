@@ -7,3 +7,12 @@ resources:
   - ./externalsecret-isms-collector.yaml
   - ./externalsecret-pushover.yaml
   - ./job-setup.yaml
+configMapGenerator:
+  - name: wazuh-ruleset
+    files:
+      - ./ruleset/content.py
+      - ./ruleset/ruleset.py
+      - ./ruleset/samples.py
+    options:
+      annotations:
+        kustomize.toolkit.fluxcd.io/substitute: disabled

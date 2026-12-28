@@ -260,7 +260,7 @@ data:
 
     Replaces v4's custom-pushover integration. Converges in the indexer, on every run:
       notification channel  pushover (webhook; holds token and user key in its URL)
-      monitors              pushover-critical, pushover-high
+      monitors              pushover-critical, pushover-high, and one per entry in COUNTS
 
     A monitor groups the findings of the last WINDOW by rule and agent. A group sends
     one message when it appears and at most one reminder a day while findings keep
@@ -288,6 +288,18 @@ data:
     WINDOW = "6h"
     # rule level -> Pushover priority (1 = bypasses the quiet hours)
     LEVELS = {"critical": 1, "high": 0}
+    # Expected findings that must not page; they stay visible in the dashboard.
+    # ufw rebuilds its chains in every nightly Ansible run.
+    EXPECTED = [{"bool": {"filter": [{"term": {"wazuh.rule.title": "Firewall rule deleted"}},
+                                     {"term": {"user.name": "ansible"}}]}}]
+    # Many events of one kind by one user. Rules (ruleset/content.py) see single
+    # events only, so counting happens here: name, text, filters, threshold per 5 minutes.
+    COUNTS = [
+        ("count-opnsense-logins", "Many failed OPNsense logins",
+         [{"term": {"event.dataset": "opnsense.audit"}}, {"term": {"event.outcome": "failure"}}], 6),
+        ("count-k8s-denied", "Many denied Kubernetes requests",
+         [{"term": {"event.dataset": "kubernetes.audit"}}, {"term": {"http.response.status_code": 403}}], 10),
+    ]
 
     def call(method, path, body=None, missing_ok=False):
         req = urllib.request.Request(INDEXER + path, method=method,
@@ -316,39 +328,44 @@ data:
             call("POST", base, {"config_id": CHANNEL, "config": config})
         print("channel pushover ok")
 
-    def monitor(level, priority):
+    def monitor(name, head, priority, index, window, query, fields, threshold):
         group = "{{bucket_keys}}"
         text = ("{{#ctx.newAlerts}}" + group + "{{/ctx.newAlerts}}"
                 "{{#ctx.dedupedAlerts}}Still active: " + group + "{{/ctx.dedupedAlerts}}")
         message = ('{"title": "Wazuh: %s", "priority": %d, "message": "%s", "url": "%s", "url_title": "Dashboard"}'
-                   % (level, priority, text, os.environ["DASHBOARD_URL"]))
+                   % (head, priority, text, os.environ["DASHBOARD_URL"]))
+        query["bool"]["filter"].insert(0, {"range": {"@timestamp": {"gte": f"now-{window}"}}})
         return {
-            "type": "monitor", "name": f"pushover-{level}", "monitor_type": "bucket_level_monitor", "enabled": True,
+            "type": "monitor", "name": name, "monitor_type": "bucket_level_monitor", "enabled": True,
             "schedule": {"period": {"interval": 1, "unit": "MINUTES"}},
-            "inputs": [{"search": {"indices": ["wazuh-findings-v5-*"], "query": {
-                "size": 0,
-                "query": {"bool": {"filter": [
-                    {"range": {"@timestamp": {"gte": f"now-{WINDOW}"}}},
-                    {"term": {"wazuh.rule.level": level}}]}},
+            "inputs": [{"search": {"indices": [index], "query": {
+                "size": 0, "query": query,
                 "aggregations": {"groups": {"composite": {"size": 50, "sources": [
-                    {"rule": {"terms": {"field": "wazuh.rule.title"}}},
-                    {"agent": {"terms": {"field": "wazuh.agent.name", "missing_bucket": True}}}]}}}}}}],
+                    {key: {"terms": {"field": field, "missing_bucket": True}}} for key, field in fields]}}}}}}],
             "triggers": [{"bucket_level_trigger": {
-                "name": f"{level} finding", "severity": "1" if level == "critical" else "2",
+                "name": head, "severity": "1" if priority else "2",
                 "condition": {"buckets_path": {"count": "_count"}, "parent_bucket_path": "groups",
-                              "script": {"source": "params.count > 0", "lang": "painless"}},
+                              "script": {"source": f"params.count >= {threshold}", "lang": "painless"}},
                 "actions": [{
                     "name": "pushover", "destination_id": CHANNEL,
-                    "subject_template": {"source": f"Wazuh: {level}", "lang": "mustache"},
+                    "subject_template": {"source": f"Wazuh: {head}", "lang": "mustache"},
                     "message_template": {"source": message, "lang": "mustache"},
                     "throttle_enabled": True, "throttle": {"value": 1440, "unit": "MINUTES"},
                     "action_execution_policy": {"action_execution_scope": {
                         "per_alert": {"actionable_alerts": ["NEW", "DEDUPED"]}}}}]}}]}
 
+    def wanted():
+        for level, priority in LEVELS.items():
+            yield monitor(f"pushover-{level}", level, priority, "wazuh-findings-v5-*", WINDOW,
+                          {"bool": {"filter": [{"term": {"wazuh.rule.level": level}}], "must_not": EXPECTED}},
+                          [("rule", "wazuh.rule.title"), ("agent", "wazuh.agent.name")], 1)
+        for name, head, filters, threshold in COUNTS:
+            yield monitor(name, head, 0, "wazuh-events-v5-*", "5m", {"bool": {"filter": list(filters)}},
+                          [("user", "user.name")], threshold)
+
     def monitors():
         base = "/_plugins/_alerting/monitors"
-        for level, priority in LEVELS.items():
-            want = monitor(level, priority)
+        for want in wanted():
             found = call("POST", f"{base}/_search", {"query": {"term": {"monitor.name.keyword": want["name"]}}},
                          missing_ok=True) or {}
             hits = found.get("hits", {}).get("hits", [])
