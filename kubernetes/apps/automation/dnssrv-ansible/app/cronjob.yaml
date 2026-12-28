@@ -7,8 +7,6 @@ kind: CronJob
 metadata:
   name: dnssrv-ansible
 spec:
-  # Until the new card runs and scripts/known_hosts holds its key.
-  suspend: true
   schedule: "45 4 * * *"
   timeZone: Europe/Berlin
   concurrencyPolicy: Forbid

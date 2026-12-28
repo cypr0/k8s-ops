@@ -27,6 +27,19 @@ if [ "$DNSSRV_PLAYBOOK" = site.yml ]; then
     echo "DEBIAN13-CIS $ROLE_TAG is $actual, expected $ROLE_COMMIT" >&2
     exit 1
   fi
+
+  # The role's audit rules assume x86. On arm64 auditctl rejects perm=wa with an
+  # arch (it adds the syscall "rename", which does not exist there), one failed
+  # rule fails audit-rules.service, and auditd then does not start at boot.
+  # Watches record the same events; chown and lchown do not exist either.
+  rules=/tmp/roles/DEBIAN13-CIS/templates/etc/audit/rules.d/99_auditd.rules.j2
+  sed -i -E \
+    -e 's/^-a always,exit -F arch=b64 -S all -F (path|dir)=([^ ]+) -F perm=wa (-k .*)$/-w \2 -p wa \3/' \
+    -e 's/"chown","fchown","lchown","fchownat"/"fchown","fchownat"/' "$rules"
+  if grep -qE '^-a .*perm=wa|"lchown"' "$rules"; then
+    echo "Audit rules for arm64: the template has changed, check run.sh" >&2
+    exit 1
+  fi
 fi
 
 export ANSIBLE_ROLES_PATH=/tmp/roles

@@ -10,3 +10,18 @@
     - cis_vars.yml
   roles:
     - role: DEBIAN13-CIS
+
+  post_tasks:
+    # The role adds our servers (sources.d) but leaves Debian's pool in place.
+    - name: Only our own time servers
+      ansible.builtin.lineinfile:
+        path: /etc/chrony/chrony.conf
+        regexp: '^pool '
+        state: absent
+      notify: Restart chrony
+
+  handlers:
+    - name: Restart chrony
+      ansible.builtin.service:
+        name: chrony
+        state: restarted
