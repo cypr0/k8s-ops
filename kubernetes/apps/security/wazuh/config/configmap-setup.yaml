@@ -6,137 +6,39 @@ kind: ConfigMap
 metadata:
   name: wazuh-setup
 data:
-  setup.sh: |-
-    #!/bin/sh
-    set -eu
-
-    IDX="https://indexer:9200"
-
-    # A function rather than a CURL="..." variable: the password is interpolated
-    # here and word-splitting an unquoted variable would mangle it.
-    idx() {
-      curl -sS --fail-with-body --cacert /certs/ca.crt \
-        -u "admin:$${INDEXER_PASSWORD}" "$$@"
-    }
-
-    echo "==> Waiting for the indexer to answer"
-    until idx "$$IDX/_cluster/health" >/dev/null 2>&1; do
-      sleep 5
-    done
-
-    # Retention and replica count in one ISM policy.
-    #
-    # replica_count is set here rather than through an index template on
-    # purpose: composable index templates do not merge, the single
-    # highest-priority match wins outright. A template carrying only settings
-    # would therefore shadow Wazuh's own templates and take their mappings with
-    # it. ISM applies to indices created after the fact and leaves templates
-    # alone.
-    echo "==> Applying ISM policy wazuh-retention"
-    POLICY='{
-      "policy": {
-        "description": "Wazuh homelab retention: single node, delete alerts and archives after 90 days",
-        "default_state": "hot",
-        "states": [
-          {
-            "name": "hot",
-            "actions": [{"replica_count": {"number_of_replicas": 0}}],
-            "transitions": [{"state_name": "delete", "conditions": {"min_index_age": "90d"}}]
-          },
-          {
-            "name": "delete",
-            "actions": [{"delete": {}}],
-            "transitions": []
-          }
-        ],
-        "ism_template": [
-          {
-            "index_patterns": ["wazuh-alerts-*", "wazuh-archives-*"],
-            "priority": 100
-          }
-        ]
-      }
-    }'
-
-    # An existing policy can only be replaced by quoting its current sequence
-    # number, so this is create-or-update rather than a blind PUT.
-    if idx "$$IDX/_plugins/_ism/policies/wazuh-retention" >/tmp/existing.json 2>/dev/null; then
-      SEQ=$$(sed -n 's/.*"_seq_no":\([0-9]*\).*/\1/p' /tmp/existing.json)
-      TERM=$$(sed -n 's/.*"_primary_term":\([0-9]*\).*/\1/p' /tmp/existing.json)
-      echo "    exists (seq_no=$$SEQ primary_term=$$TERM), updating"
-      idx -X PUT -H 'Content-Type: application/json' \
-        "$$IDX/_plugins/_ism/policies/wazuh-retention?if_seq_no=$$SEQ&if_primary_term=$$TERM" \
-        -d "$$POLICY" >/dev/null
-    else
-      echo "    does not exist, creating"
-      idx -X PUT -H 'Content-Type: application/json' \
-        "$$IDX/_plugins/_ism/policies/wazuh-retention" -d "$$POLICY" >/dev/null
-    fi
-
-    # wazuh-states-* are not time series: one index per kind holds the current
-    # vulnerability and inventory state, which the manager only rewrites on
-    # change. Deleting it at 90 days of index age would wipe every open finding
-    # until the next full rescan, so the states are out of the retention policy
-    # (the template above) and any states index it already manages is released
-    # here. Idempotent; a no-op once released.
-    echo "==> Releasing wazuh-states-* from wazuh-retention"
-    idx -X POST "$$IDX/_plugins/_ism/remove/wazuh-states-*" >/dev/null || true
-
-    # ISM only ever touches indices created after the policy exists, so bring
-    # any that already exist down to zero replicas too. A no-op on a fresh
-    # cluster.
-    echo "==> Setting number_of_replicas=0 on existing wazuh-* indices"
-    idx -X PUT -H 'Content-Type: application/json' \
-      "$$IDX/wazuh-*/_settings?ignore_unavailable=true&allow_no_indices=true" \
-      -d '{"index":{"number_of_replicas":0}}' >/dev/null || true
-
-    # The ISM plugin creates its own config index with one replica, which a
-    # single-node cluster can never assign -- leaving cluster health yellow
-    # forever for a reason that has nothing to do with Wazuh. The ISM policy
-    # above cannot cover it (it only matches wazuh-*). auto_expand_replicas
-    # rather than a fixed 0 so this still does the right thing if the indexer
-    # is ever scaled past one node.
-    echo "==> Fixing replica count on .opendistro-ism-config"
-    idx -X PUT -H 'Content-Type: application/json' \
-      "$$IDX/.opendistro-ism-config/_settings" \
-      -d '{"index":{"auto_expand_replicas":"0-1"}}' >/dev/null || true
-
-    echo "==> Done"
-  # No $ anywhere in this script, so the envsubst note above does not apply.
   isms-access.py: |-
     #!/usr/bin/env python3
     """Read-only access of the ISMS collector to Wazuh, as code.
 
     Runs as the isms-access container of the wazuh-setup Job, i.e. after the
-    securityconfig init container has pushed internal_users.yml and
-    roles_mapping.yml. It converges, on every run:
+    securityconfig init container has pushed roles_mapping.yml. It converges, on every run:
 
       Wazuh server API (RBAC lives in the manager's database, not in a file)
-        policy isms_collector  agent:read + sca:read + syscollector:read on agent:id:*, allow
+        policy isms_collector  agent:read on agent:id:*, allow (SCA and inventory are
+                               indices since v5)
         role   isms_collector  exactly that policy
         user   isms-collector  exactly that role; password from 1Password
 
       Wazuh indexer (OpenSearch security REST API)
-        role        isms_collector  search on wazuh-alerts-* and wazuh-states-vulnerabilities-*
+        role        isms_collector  search on the findings, vulnerability, SCA and package streams
                                     only, each with DLS (the
-                                    agents/decoders the collector reads) and FLS
-                                    (the fields it reads)
+                                    agents the collector reports on) and FLS (the
+                                    fields it needs)
         rolesmapping isms_collector -> user isms-collector
         internaluser isms-collector  password from 1Password (hashed by the indexer)
 
-        role        siem_liveness   search on wazuh-alerts-* with FLS timestamp only:
-                                    Gatus counts the alerts of the last minutes
+        role        siem_liveness   search on wazuh-events-v5-* with FLS @timestamp only:
+                                    Gatus counts the events of the last minutes
                                     and alarms over Pushover when there are none
                                     (ISMS POAM-053)
         rolesmapping siem_liveness  -> user siem-liveness
         internaluser siem-liveness  password from 1Password
 
-    The securityadmin push replaces internalusers and rolesmapping with the files,
-    so the user and the mapping are (re)written here after it on every run; the
-    role type is not pushed and persists. Standard library only. Never prints a
+    The securityadmin push replaces rolesmapping with the file, so the mappings are
+    (re)written here after it on every run; roles and users are not pushed and persist. Standard library only. Never prints a
     password or a token.
 
-    Environment: WAZUH_ADMIN_USER/WAZUH_ADMIN_PASSWORD (wazuh-wui),
+    Environment: WAZUH_ADMIN_USER/WAZUH_ADMIN_PASSWORD (wazuh),
     INDEXER_PASSWORD (indexer admin), ISMS_API_PASSWORD, ISMS_INDEXER_PASSWORD,
     SIEM_LIVENESS_PASSWORD,
     ISMS_AGENT_NAMES (comma-separated agent names the indexer role may see),
@@ -157,14 +59,13 @@ data:
     IDX = os.environ.get("INDEXER", "https://indexer:9200")
     USER = "isms-collector"
     ROLE = "isms_collector"
-    POLICY = {"actions": ["agent:read", "sca:read", "syscollector:read"], "resources": ["agent:id:*"],
+    POLICY = {"actions": ["agent:read"], "resources": ["agent:id:*"],
               "effect": "allow"}
     # Exactly the fields the collector reads (its hosts contract, section 2).
-    FLS = ["timestamp", "agent.name", "decoder.name", "decoder.parent", "rule.id", "rule.groups", "full_log"]
-    # Vulnerability states: only what the per-severity aggregation reads (contract section 1c).
-    FLS_VULNS = ["agent.name", "vulnerability.severity", "vulnerability.detected_at"]
-    # Alert-flow liveness (Gatus): counts alerts by timestamp, sees no other field and
-    # every source, so a silent analysisd shows even when one agent is quiet.
+    FLS = ["@timestamp", "message", "event.original", "wazuh.agent.name", "wazuh.rule.*", "wazuh.integration.*"]
+    FLS_VULNS = ["wazuh.agent.name", "vulnerability.id", "vulnerability.severity", "vulnerability.detected_at"]
+    FLS_SCA = ["wazuh.agent.name", "check.*", "policy.*"]
+    FLS_PACKAGES = ["wazuh.agent.name", "package.name", "package.version"]
     LIVENESS_USER = "siem-liveness"
     LIVENESS_ROLE = "siem_liveness"
 
@@ -278,7 +179,7 @@ data:
         if extra:
             api("DELETE", f"/security/users/{user['id']}/roles?role_ids={','.join(map(str, extra))}", tok)
             print(f"api: {len(extra)} other roles removed from {USER}")
-        print(f"api: {USER} -> {ROLE} (agent:read, sca:read, syscollector:read) ok")
+        print(f"api: {USER} -> {ROLE} (agent:read) ok")
 
     # ---- Wazuh indexer ----------------------------------------------------------
 
@@ -288,40 +189,41 @@ data:
         agents = [a.strip() for a in os.environ["ISMS_AGENT_NAMES"].split(",") if a.strip()]
         if not agents:
             sys.exit("ISMS_AGENT_NAMES is empty")
-        dls = {"bool": {"minimum_should_match": 1, "should": [
-            {"terms": {"agent.name": agents}},
-            {"term": {"decoder.name": "coredns"}}]}}
-        dls_vulns = {"terms": {"agent.name": agents}}
+        # Only the hosts the collector reports on.
+        dls = json.dumps({"terms": {"wazuh.agent.name": agents}}, separators=(",", ":"))
+
+        def readable(patterns, fields):
+            return {"index_patterns": patterns, "allowed_actions": ["search"], "dls": dls, "fls": fields,
+                    "masked_fields": []}
+
         sec = "/_plugins/_security/api"
         call(IDX, IDX_TLS, "PUT", f"{sec}/roles/{ROLE}", auth, {
-            "description": "ISMS collector: newest ISMS alerts, receipt counters and open "
-                           "vulnerabilities per severity, read only",
+            "description": "ISMS collector: ISMS summary lines, vulnerabilities, SCA results and packages "
+                           "of its hosts, read only",
             "cluster_permissions": [],
-            "index_permissions": [{"index_patterns": ["wazuh-alerts-*"], "allowed_actions": ["search"],
-                                   "dls": json.dumps(dls, separators=(",", ":")), "fls": FLS,
-                                   "masked_fields": []},
-                                  {"index_patterns": ["wazuh-states-vulnerabilities-*"],
-                                   "allowed_actions": ["search"],
-                                   "dls": json.dumps(dls_vulns, separators=(",", ":")), "fls": FLS_VULNS,
-                                   "masked_fields": []}],
+            "index_permissions": [
+                readable(["wazuh-events-v5-*", "wazuh-findings-v5-*"], FLS),
+                readable(["wazuh-states-vulnerabilities*"], FLS_VULNS),
+                readable(["wazuh-states-sca*"], FLS_SCA),
+                readable(["wazuh-states-inventory-packages*"], FLS_PACKAGES)],
             "tenant_permissions": []})
         call(IDX, IDX_TLS, "PUT", f"{sec}/internalusers/{USER}", auth, {
             "password": os.environ["ISMS_INDEXER_PASSWORD"], "backend_roles": [],
             "description": "ISMS collector (isms/tooling), read only; written by the wazuh-setup Job"})
         call(IDX, IDX_TLS, "PUT", f"{sec}/rolesmapping/{ROLE}", auth, {"users": [USER]})
-        print(f"indexer: {USER} -> {ROLE} (search on wazuh-alerts-* and wazuh-states-vulnerabilities-*, "
-              f"DLS {len(agents)} agents, FLS {len(FLS)}/{len(FLS_VULNS)} fields) ok")
+        print(f"indexer: {USER} -> {ROLE} (search on events, findings, vulnerabilities, SCA, packages; "
+              f"{len(agents)} agents) ok")
         call(IDX, IDX_TLS, "PUT", f"{sec}/roles/{LIVENESS_ROLE}", auth, {
-            "description": "Gatus alert-flow liveness: count of recent alerts, timestamp only",
+            "description": "Gatus event-flow liveness: count of recent events, timestamp only",
             "cluster_permissions": [],
-            "index_permissions": [{"index_patterns": ["wazuh-alerts-*"], "allowed_actions": ["search"],
-                                   "fls": ["timestamp"], "masked_fields": []}],
+            "index_permissions": [{"index_patterns": ["wazuh-events-v5-*"], "allowed_actions": ["search"],
+                                   "fls": ["@timestamp"], "masked_fields": []}],
             "tenant_permissions": []})
         call(IDX, IDX_TLS, "PUT", f"{sec}/internalusers/{LIVENESS_USER}", auth, {
             "password": os.environ["SIEM_LIVENESS_PASSWORD"], "backend_roles": [],
             "description": "Gatus alert-flow liveness (monitoring/gatus), read only; written by the wazuh-setup Job"})
         call(IDX, IDX_TLS, "PUT", f"{sec}/rolesmapping/{LIVENESS_ROLE}", auth, {"users": [LIVENESS_USER]})
-        print(f"indexer: {LIVENESS_USER} -> {LIVENESS_ROLE} (search on wazuh-alerts-*, FLS timestamp) ok")
+        print(f"indexer: {LIVENESS_USER} -> {LIVENESS_ROLE} (search on wazuh-events-v5-*, FLS @timestamp) ok")
 
     if __name__ == "__main__":
         converge_indexer()

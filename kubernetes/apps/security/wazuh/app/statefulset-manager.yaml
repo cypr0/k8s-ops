@@ -5,10 +5,11 @@ metadata:
   name: wazuh-manager-master
   annotations:
     reloader.stakater.com/auto: "true"
+    # See statefulset-indexer.yaml.
+    kustomize.toolkit.fluxcd.io/force: enabled
 spec:
   replicas: 1
-  # Gives the pod the stable DNS name wazuh-manager-master-0.wazuh-cluster,
-  # which the dashboard uses as WAZUH_API_URL.
+  # Gives the pod the stable DNS name wazuh-manager-master-0.wazuh-cluster.
   serviceName: wazuh-cluster
   podManagementPolicy: Parallel
   selector:
@@ -20,18 +21,16 @@ spec:
       labels:
         app: wazuh-manager
         node-type: master
+        # Part of the selector of the wazuh-agents Service. "no" keeps every
+        # agent out: an agent the manager does not know enrolls again under a
+        # new ID. Set to "yes" only after the 4.x identities are imported; the
+        # restart this causes is the one the import needs anyway.
+        agents-admitted: "no"
     spec:
-      securityContext:
-        fsGroup: 101
-        # Without this, every restart chowns the whole /var/ossec tree.
-        fsGroupChangePolicy: OnRootMismatch
+      automountServiceAccountToken: false
+      # Starts as root, no fsGroup: see statefulset-indexer.yaml.
       initContainers:
-        # ossec.conf's <integration><api_key> takes a literal value only, so
-        # the VirusTotal and Pushover credentials are substituted into a copy of the ConfigMap here
-        # and the manager reads that copy from an emptyDir. Keeps the key out
-        # of Git and out of the ConfigMap. Same image as the manager purely to
-        # avoid another pull; it only needs sh and sed.
-        - name: render-config
+        - name: install-files
           image: wazuh/wazuh-manager:5.0.0
           command:
             - "/bin/sh"
@@ -39,284 +38,200 @@ spec:
           args:
             - |
               set -eu
-              # Fail loudly rather than start with a broken integration: a
-              # wrong key only shows up later as rule 87102 "Check credentials".
-              printf '%s' "$$VIRUSTOTAL_API_KEY" | grep -Eqx '[0-9a-f]{64}' \
-                || { echo "VIRUSTOTAL_API_KEY is not a 64-char hex key" >&2; exit 1; }
-              printf '%s' "$$PUSHOVER_TOKEN" | grep -Eqx '[A-Za-z0-9]{30}' \
-                || { echo "PUSHOVER_TOKEN is not a 30-char Pushover token" >&2; exit 1; }
-              printf '%s' "$$PUSHOVER_USER" | grep -Eqx '[A-Za-z0-9]{30}' \
-                || { echo "PUSHOVER_USER is not a 30-char Pushover user key" >&2; exit 1; }
-              sed -e "s/__VIRUSTOTAL_API_KEY__/$$VIRUSTOTAL_API_KEY/" \
-                  -e "s/__PUSHOVER_TOKEN__/$$PUSHOVER_TOKEN/" \
-                  -e "s/__PUSHOVER_USER__/$$PUSHOVER_USER/" \
-                /template/ossec.conf > /rendered/ossec.conf
-              # Not `! grep`: set -e ignores negated commands, so that would
-              # never abort.
-              if grep -q "__[A-Z_]*__" /rendered/ossec.conf; then
-                echo "unrendered placeholder left in ossec.conf" >&2; exit 1
-              fi
-              echo "ossec.conf rendered"
-              # integratord refuses any integration script that is group- or
-              # world-writable ("has write permissions"), and fsGroup makes
-              # ConfigMap-projected files group-writable whatever defaultMode
-              # says. So copy them here with an explicit mode and mount the
-              # copies straight onto /var/ossec/integrations (not through
-              # /wazuh-config-mount, whose cp would keep a stale mode on the
-              # PVC's existing file).
-              for f in custom-pushover custom-pushover.py; do
-                cp "/integrations-src/$$f" "/rendered/$$f"
-                chmod 0755 "/rendered/$$f"
+              # An emptyDir is world-writable by default.
+              chmod 0700 /credentials
+              chown 0:101 /certs
+              chmod 0750 /certs
+              # Seed a new volume from the image.
+              [ -n "$$(ls -A /pvc-etc)" ] || cp -a /etc/wazuh-manager/. /pvc-etc/
+              [ -n "$$(ls -A /pvc-data)" ] || cp -a /var/wazuh-manager/data/. /pvc-data/
+
+              # Git and 1Password win over whatever is on the volume.
+              install -o 0 -g 101 -m 0660 /src/conf/wazuh-manager.conf /pvc-etc/wazuh-manager.conf
+              install -o 101 -g 101 -m 0660 /src/agents/agent.conf /pvc-etc/shared/default/agent.conf
+              install -o 101 -g 101 -m 0660 /src/authd/authd.pass /pvc-etc/authd.pass
+
+              install -o 0 -g 0 -m 0400 /src/credentials/manager.env /credentials/wazuh-credentials
+              for f in root-ca indexer-ca; do
+                install -o 0 -g 101 -m 0640 /src/apid/ca.crt "/certs/$$f.pem"
               done
-              echo "integrations staged"
-          env:
-            - name: VIRUSTOTAL_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-virustotal
-                  key: api-key
-            - name: PUSHOVER_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-pushover
-                  key: token
-            - name: PUSHOVER_USER
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-pushover
-                  key: user
+              for c in remoted apid; do
+                install -o 0 -g 101 -m 0640 "/src/$$c/tls.crt" "/certs/$$c.pem"
+                install -o 0 -g 101 -m 0640 "/src/$$c/tls.key" "/certs/$$c-key.pem"
+              done
           securityContext:
             allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - "ALL"
           resources:
             requests:
               cpu: 10m
-              memory: 16Mi
+              memory: 32Mi
             limits:
-              memory: 64Mi
+              memory: 128Mi
           volumeMounts:
+            - name: data
+              mountPath: /pvc-etc
+              subPath: wazuh/etc/wazuh-manager
+            - name: data
+              mountPath: /pvc-data
+              subPath: wazuh/var/wazuh-manager/data
             - name: config
-              mountPath: /template
+              mountPath: /src/conf
               readOnly: true
-            - name: rendered-config
-              mountPath: /rendered
-            - name: integrations
-              mountPath: /integrations-src
+            - name: agents-conf
+              mountPath: /src/agents
               readOnly: true
+            - name: authd-pass
+              mountPath: /src/authd
+              readOnly: true
+            - name: credentials-secret
+              mountPath: /src/credentials
+              readOnly: true
+            - name: remoted-cert-secret
+              mountPath: /src/remoted
+              readOnly: true
+            - name: apid-cert-secret
+              mountPath: /src/apid
+              readOnly: true
+            - name: credentials
+              mountPath: /credentials
+            - name: certs
+              mountPath: /certs
       containers:
         - name: wazuh-manager
           image: wazuh/wazuh-manager:5.0.0
-          securityContext:
-            # Capabilities are not dropped wholesale here, unlike the indexer.
-            # The manager's entrypoint runs as root and fixes ownership across
-            # /var/ossec before each daemon chroots and drops to the `wazuh`
-            # user, so it genuinely needs CHOWN/DAC_OVERRIDE/SETUID on top of
-            # SYS_CHROOT. Upstream takes the same approach.
-            allowPrivilegeEscalation: false
-            capabilities:
-              add:
-                - "SYS_CHROOT"
+          # allowPrivilegeEscalation is not set to false: the API restarts the
+          # daemons through a setuid helper (wazuh-manager-service-control).
           ports:
+            - name: agents
+              containerPort: 1517
             - name: events
               containerPort: 1514
             - name: registration
               containerPort: 1515
-            - name: syslog
-              containerPort: 514
-              protocol: UDP
             - name: cluster
               containerPort: 1516
             - name: api
               containerPort: 55000
           env:
-            - name: INDEXER_URL
-              value: "https://indexer:9200"
-            - name: INDEXER_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: indexer-cred
-                  key: username
-            - name: INDEXER_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: indexer-cred
-                  key: password
-            - name: FILEBEAT_SSL_VERIFICATION_MODE
-              value: "full"
-            - name: SSL_CERTIFICATE_AUTHORITIES
-              value: /etc/ssl/filebeat/ca.crt
-            - name: SSL_CERTIFICATE
-              value: /etc/ssl/filebeat/tls.crt
-            - name: SSL_KEY
-              value: /etc/ssl/filebeat/tls.key
-            - name: API_USERNAME
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-api-cred
-                  key: username
-            - name: API_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-api-cred
-                  key: password
+            - name: WAZUH_INDEXER_HOSTS
+              value: "indexer:9200"
+            - name: WAZUH_NODE_NAME
+              value: "master"
+            - name: WAZUH_NODE_TYPE
+              value: "master"
+            - name: WAZUH_REMOTE_BIND_ADDR
+              value: "0.0.0.0"
+            - name: WAZUH_CLUSTER_BIND_ADDR
+              value: "0.0.0.0"
+            - name: WAZUH_CLUSTER_NODES
+              value: "wazuh-manager-master-0.wazuh-cluster"
             - name: WAZUH_CLUSTER_KEY
               valueFrom:
                 secretKeyRef:
                   name: wazuh-cluster-key
                   key: key
+          # Each daemon is a child process: when one dies, the container keeps
+          # running. That cost six days of alerts in 2026-12
+          # (docs/incidents/2026-12-08-wazuh-analysisd-dies-silently.md), so
+          # every probe asks for all of them, and "no answer" counts as down.
           startupProbe:
-            tcpSocket:
-              port: 1514
-            periodSeconds: 10
-            failureThreshold: 60
-          readinessProbe:
-            tcpSocket:
-              port: 1514
-            periodSeconds: 15
-          # The daemons are child processes: when one dies the container keeps
-          # running and the pod stays Ready. wazuh-analysisd died that way on
-          # 2026-12-02 and 2026-12-08 (a few minutes after the IOC feeds' ruleset
-          # reload, no log line, no OOM), and no alert was written for 4.5 and
-          # 1.5 days. Restart the container when analysisd, remoted or wazuh-db
-          # is not running. Two minutes of grace covers a deliberate
-          # `wazuh-control restart` (about one minute); the startupProbe holds
-          # this off during start-up.
-          livenessProbe:
             exec:
-              command:
+              command: &status
                 - /bin/sh
                 - -c
                 - >-
-                  /var/ossec/bin/wazuh-control status
-                  | grep -cE '^wazuh-(analysisd|remoted|db) is running'
-                  | grep -qx 3
+                  s=$$(/var/wazuh-manager/bin/wazuh-manager-control status 2>/dev/null);
+                  echo "$$s" | grep -q 'is running' &&
+                  ! echo "$$s" | grep -qE 'not running|failed to start|refused its configuration'
+            periodSeconds: 10
+            timeoutSeconds: 15
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: *status
             periodSeconds: 30
-            timeoutSeconds: 20
-            failureThreshold: 4
+            timeoutSeconds: 15
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: *status
+            periodSeconds: 30
+            timeoutSeconds: 15
+            # Covers a deliberate restart of the daemons (up to 3 minutes).
+            failureThreshold: 8
           resources:
             requests:
-              cpu: 200m
-              memory: 768Mi
+              cpu: 250m
+              memory: 1Gi
             limits:
-              memory: 1536Mi
+              memory: 2Gi
           volumeMounts:
-            # Rendered by the render-config init container (integration keys).
-            - name: rendered-config
-              mountPath: /wazuh-config-mount/etc/ossec.conf
-              subPath: ossec.conf
+            - name: credentials
+              mountPath: /run/secrets
               readOnly: true
-            - name: authd-pass
-              mountPath: /wazuh-config-mount/etc/authd.pass
-              subPath: authd.pass
+            - name: data
+              mountPath: /etc/wazuh-manager
+              subPath: wazuh/etc/wazuh-manager
+            - name: certs
+              mountPath: /etc/wazuh-manager/certs
+            - name: certs
+              mountPath: /etc/wazuh-manager/ca/root-ca.pem
+              subPath: root-ca.pem
               readOnly: true
-            # subPath (a real file) rather than a directory mount: the
-            # entrypoint copies with plain `cp -r`, which would carry over a
-            # ConfigMap directory's ..data symlinks instead of the files.
-            - name: ruleset
-              mountPath: /wazuh-config-mount/etc/rules/local_rules.xml
-              subPath: local_rules.xml
-              readOnly: true
-            - name: ruleset
-              mountPath: /wazuh-config-mount/etc/decoders/local_decoder.xml
-              subPath: local_decoder.xml
-              readOnly: true
-            - name: ruleset
-              mountPath: /wazuh-config-mount/etc/shared/default/agent.conf
-              subPath: agent.conf
-              readOnly: true
-            - name: filebeat-certs
-              mountPath: /etc/ssl/filebeat
-              readOnly: true
-            # API certificate (certificate.yaml, wazuh-manager-api). The
-            # entrypoint copies /wazuh-config-mount/* over /var/ossec with a
-            # plain `cp -r`, i.e. into the PVC-backed api/configuration/ssl,
-            # where the API looks for server.crt/server.key by default
-            # (api.yaml https.cert/key). An existing file keeps its owner
-            # (wazuh) and only gets new content; a new one would be owned by
-            # root, hence mode 0444 on the volume so that wazuh-apid can read
-            # it either way.
-            - name: api-cert
-              mountPath: /wazuh-config-mount/api/configuration/ssl/server.crt
-              subPath: tls.crt
-              readOnly: true
-            - name: api-cert
-              mountPath: /wazuh-config-mount/api/configuration/ssl/server.key
-              subPath: tls.key
-              readOnly: true
-            - name: wazuh-manager-master
-              mountPath: /var/ossec/api/configuration
-              subPath: wazuh/var/ossec/api/configuration
-            - name: wazuh-manager-master
-              mountPath: /var/ossec/etc
-              subPath: wazuh/var/ossec/etc
-            - name: wazuh-manager-master
-              mountPath: /var/ossec/logs
-              subPath: wazuh/var/ossec/logs
-            - name: wazuh-manager-master
-              mountPath: /var/ossec/queue
-              subPath: wazuh/var/ossec/queue
-            - name: wazuh-manager-master
-              mountPath: /var/ossec/var/multigroups
-              subPath: wazuh/var/ossec/var/multigroups
-            - name: wazuh-manager-master
-              mountPath: /var/ossec/integrations
-              subPath: wazuh/var/ossec/integrations
-            # Staged by render-config with mode 0755, see there. Must come
-            # after the PVC mount above, which it is layered on top of.
-            - name: rendered-config
-              mountPath: /var/ossec/integrations/custom-pushover
-              subPath: custom-pushover
-              readOnly: true
-            - name: rendered-config
-              mountPath: /var/ossec/integrations/custom-pushover.py
-              subPath: custom-pushover.py
-              readOnly: true
-            - name: wazuh-manager-master
-              mountPath: /var/ossec/active-response/bin
-              subPath: wazuh/var/ossec/active-response/bin
-            - name: wazuh-manager-master
-              mountPath: /var/ossec/agentless
-              subPath: wazuh/var/ossec/agentless
-            - name: wazuh-manager-master
-              mountPath: /var/ossec/wodles
-              subPath: wazuh/var/ossec/wodles
-            - name: wazuh-manager-master
-              mountPath: /etc/filebeat
-              subPath: filebeat/etc/filebeat
-            - name: wazuh-manager-master
-              mountPath: /var/lib/filebeat
-              subPath: filebeat/var/lib/filebeat
+            - name: data
+              mountPath: /var/wazuh-manager/api/configuration
+              subPath: wazuh/var/wazuh-manager/api/configuration
+            - name: data
+              mountPath: /var/wazuh-manager/logs
+              subPath: wazuh/var/wazuh-manager/logs
+            - name: data
+              mountPath: /var/wazuh-manager/queue
+              subPath: wazuh/var/wazuh-manager/queue
+            - name: data
+              mountPath: /var/wazuh-manager/var/multigroups
+              subPath: wazuh/var/wazuh-manager/var/multigroups
+            - name: data
+              mountPath: /var/wazuh-manager/data
+              subPath: wazuh/var/wazuh-manager/data
       volumes:
         - name: config
           configMap:
             name: wazuh-manager-conf
-        - name: integrations
+        - name: agents-conf
           configMap:
-            name: wazuh-manager-integrations
-            defaultMode: 0755
-        - name: rendered-config
-          emptyDir:
-            medium: Memory
-            sizeLimit: 1Mi
-        - name: ruleset
-          configMap:
-            name: wazuh-manager-ruleset
+            name: wazuh-agents-conf
         - name: authd-pass
           secret:
             secretName: wazuh-authd-pass
-        - name: filebeat-certs
+            defaultMode: 0400
+        - name: credentials-secret
           secret:
-            secretName: wazuh-filebeat
-            defaultMode: 0440
-        - name: api-cert
+            secretName: wazuh-5-credentials
+            defaultMode: 0400
+            items:
+              - key: manager.env
+                path: manager.env
+        - name: remoted-cert-secret
+          secret:
+            secretName: wazuh-manager-remoted
+            defaultMode: 0400
+        - name: apid-cert-secret
           secret:
             secretName: wazuh-manager-api
-            defaultMode: 0444
+            defaultMode: 0400
+        - name: credentials
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: certs
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+  # "data": the v4 claim wazuh-manager-master-wazuh-manager-master-0 stays
+  # untouched, see statefulset-indexer.yaml.
   volumeClaimTemplates:
     - metadata:
-        name: wazuh-manager-master
+        name: data
       spec:
         accessModes:
           - "ReadWriteOnce"

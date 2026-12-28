@@ -6,17 +6,14 @@ resources:
   - ./namespace.yaml
   - ./certificate.yaml
   - ./externalsecret.yaml
-  - ./externalsecret-securityconfig.yaml
   - ./externalsecret-dashboard-oidc.yaml
   - ./configmap-indexer.yaml
   - ./configmap-manager.yaml
   - ./configmap-dashboard.yaml
-  - ./configmap-manager-ruleset.yaml
-  - ./configmap-manager-integrations.yaml
+  - ./configmap-agents.yaml
   - ./statefulset-indexer.yaml
   - ./statefulset-manager.yaml
   - ./deployment-dashboard.yaml
-  - ./cronjob-ioc-feeds.yaml
   - ./service-indexer.yaml
   - ./service-manager.yaml
   - ./service-agents.yaml

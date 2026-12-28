@@ -824,7 +824,7 @@ data:
         # rootcheck, software inventory and vulnerability detection. Only the
         # install and enrollment live here; what the agent monitors beyond its
         # packaged defaults is pushed centrally from the manager's agent.conf
-        # (kubernetes/apps/security/wazuh/app/configmap-manager-ruleset.yaml).
+        # (kubernetes/apps/security/wazuh/app/configmap-agents.yaml).
         #
         # Network path: Proxmox reaches the K8s LAN (192.168.10.0/24, and with it
         # the Wazuh VIP .111 and the NFS server) directly via vmbr1, which already
@@ -979,7 +979,7 @@ data:
         # ── auditd ──────────────────────────────────────────────────────────
         # Command-level visibility for the Wazuh agent: who ran what as whom.
         # The agent reads /var/log/audit/audit.log through the central
-        # agent.conf (kubernetes/apps/security/wazuh/app/configmap-manager-ruleset.yaml),
+        # agent.conf (kubernetes/apps/security/wazuh/app/configmap-agents.yaml),
         # and the manager's audit-keys list maps the -k keys below onto Wazuh's
         # audit rules (80700+): audit-wazuh-c = command, -w = write.
         - name: Install auditd

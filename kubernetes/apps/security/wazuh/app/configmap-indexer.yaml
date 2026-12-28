@@ -1,66 +1,290 @@
 ---
+# Security configuration of the indexer. No secrets in here: the accounts
+# (admin, kibanaserver, wazuh-manager) come from internal_users.yml of the
+# image, whose password hashes the entrypoint fills from the credentials file
+# (externalsecret.yaml, wazuh-5-credentials).
+#
+# Read on the FIRST boot (allow_default_init_securityindex). Later edits are
+# pushed by ../config/job-setup.yaml; bump its setup-version.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: wazuh-indexer-conf
+  name: wazuh-indexer-security
 data:
-  opensearch.yml: |-
-    cluster.name: wazuh
-    # Doubled $ on purpose: OpenSearch resolves this from the pod's environment
-    # at startup, but Flux's postBuild runs envsubst over the manifest first and
-    # would otherwise replace it with an empty string.
-    node.name: $${NODE_NAME}
-    network.host: 0.0.0.0
-    path.data: /var/lib/wazuh-indexer
-    path.logs: /var/log/wazuh-indexer
+  config.yml: |
+    ---
+    _meta:
+      type: "config"
+      config_version: 2
+    config:
+      dynamic:
+        kibana:
+          multitenancy_enabled: false
+        http:
+          anonymous_auth_enabled: false
+        authc:
+          # Local accounts: dashboard, manager, setup Job. challenge: false, so
+          # a browser never gets a basic-auth popup; people use OIDC below.
+          basic_internal_auth_domain:
+            description: "Internal users"
+            http_enabled: true
+            transport_enabled: true
+            order: 0
+            http_authenticator:
+              type: basic
+              challenge: false
+            authentication_backend:
+              type: intern
+          openid_auth_domain:
+            description: "Authentik OIDC"
+            http_enabled: true
+            transport_enabled: false
+            order: 1
+            http_authenticator:
+              type: openid
+              challenge: false
+              config:
+                subject_key: preferred_username
+                roles_key: groups
+                openid_connect_url: "https://id.${SECRET_DOMAIN}/application/o/wazuh/.well-known/openid-configuration"
+            authentication_backend:
+              type: noop
 
-    # Single node today, but written so that bumping the StatefulSet's replica
-    # count is the only change needed: node-0 is a stable name, so this stays
-    # correct after a restart (the failure mode that bit the operator-managed
-    # cluster in the logging namespace does not apply here).
-    discovery.seed_hosts: wazuh-indexer-0.wazuh-indexer
-    cluster.initial_master_nodes:
-      - wazuh-indexer-0
+  roles_mapping.yml: |
+    ---
+    _meta:
+      type: "rolesmapping"
+      config_version: 2
 
-    # Certificates come from cert-manager (see certificate.yaml), mounted as
-    # whole-secret directories rather than subPath files -- subPath mounts are
-    # never updated by the kubelet, which would silently break renewal.
-    plugins.security.ssl.http.enabled: true
-    plugins.security.ssl.http.pemcert_filepath: certs/node/tls.crt
-    plugins.security.ssl.http.pemkey_filepath: certs/node/tls.key
-    plugins.security.ssl.http.pemtrustedcas_filepath: certs/node/ca.crt
-    plugins.security.ssl.transport.pemcert_filepath: certs/node/tls.crt
-    plugins.security.ssl.transport.pemkey_filepath: certs/node/tls.key
-    plugins.security.ssl.transport.pemtrustedcas_filepath: certs/node/ca.crt
-    plugins.security.ssl.transport.enforce_hostname_verification: false
-    plugins.security.ssl.transport.resolve_hostname: false
+    # "admin" MUST stay: it is the backend role of the internal admin user.
+    all_access:
+      reserved: false
+      backend_roles:
+        - "admin"
+        - "Wazuh Admins"
+        - "authentik Admins"
 
-    # Exact DNs, no wildcards. authcz.admin_dn entries are parsed as LdapNames
-    # and compared canonically, so a trailing "*" is read as part of the
-    # organisation value ("O=Wazuh*") and simply never matches -- it does not
-    # act as a pattern here. These are the RFC2253 renderings the certificates
-    # in certificate.yaml actually produce; note the attribute order is the
-    # reverse of what `openssl x509 -subject` prints.
-    plugins.security.authcz.admin_dn:
-      - "CN=admin,O=Wazuh"
-    plugins.security.nodes_dn:
-      - "CN=indexer,O=Wazuh"
+    readall_and_monitor:
+      reserved: false
+      backend_roles:
+        - "Wazuh Users"
 
-    plugins.security.check_snapshot_restore_write_privileges: true
-    plugins.security.enable_snapshot_restore_privilege: true
-    plugins.security.restapi.roles_enabled:
-      - "all_access"
-      - "security_rest_api_access"
-    # Seeds the .opendistro_security index from the mounted config files on
-    # first boot. Later edits are pushed with securityadmin.sh, see
-    # ../config/job-setup.yaml.
-    plugins.security.allow_default_init_securityindex: true
+    kibana_user:
+      reserved: false
+      backend_roles:
+        - "Wazuh Admins"
+        - "Wazuh Users"
+        - "authentik Admins"
 
-    # Upstream default. With a single node and no replicas the flood-stage
-    # watermark would flip every index to read-only rather than degrade
-    # gracefully; retention is handled by the ISM policy in ../config/ instead.
-    cluster.routing.allocation.disk.threshold_enabled: false
-
-    # The Wazuh dashboard plugin checks the indexer's reported version against
-    # what it was built for (OpenSearch 2.x).
-    compatibility.override_main_response_version: true
+    # From here on: shipped with the v5 image, needed by its own components.
+    kibana_server:
+      reserved: true
+      users:
+        - "kibanaserver"
+    dashboard_server:
+      reserved: true
+      users:
+        - "kibanaserver"
+    wazuh_manager:
+      reserved: true
+      users:
+        - "wazuh-manager"
+    wazuh_ai_assistant:
+      reserved: true
+      users:
+        - "*"
+---
+# Retention. The shipped policies roll over at 20 GB per stream, whatever the
+# age: a small installation would keep everything for ever, on more than ten
+# streams. These copies replace them (custom: true below). v4 kept its alerts
+# for 90 days, so the findings keep that.
+#
+# The indexer reads the files on start (Reloader restarts it). Set
+# last_updated_time (ms) to the time of an edit, never to the future. An index
+# keeps the policy version it started with.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wazuh-indexer-setup
+data:
+  setup.yml: |
+    policies.stream-events-policy.custom: true
+    policies.stream-findings-policy.custom: true
+    policies.stream-metrics-policy.custom: true
+  stream-events-policy.json: |
+    {
+      "policy": {
+        "policy_id": "stream-events-policy",
+        "description": "Raw events, kept 14 to 21 days: rollover after 7 days or 5 GB, deleted 21 days after creation.",
+        "last_updated_time": 1798416000000,
+        "schema_version": 1,
+        "default_state": "hot",
+        "states": [
+          {
+            "name": "hot",
+            "actions": [
+              {
+                "retry": {
+                  "count": 3,
+                  "backoff": "exponential",
+                  "delay": "1m"
+                },
+                "rollover": {
+                  "min_index_age": "7d",
+                  "min_primary_shard_size": "5gb"
+                }
+              }
+            ],
+            "transitions": [
+              {
+                "state_name": "delete",
+                "conditions": {
+                  "min_index_age": "21d"
+                }
+              }
+            ]
+          },
+          {
+            "name": "delete",
+            "actions": [
+              {
+                "retry": {
+                  "count": 3,
+                  "backoff": "exponential",
+                  "delay": "1m"
+                },
+                "delete": {}
+              }
+            ],
+            "transitions": []
+          }
+        ],
+        "ism_template": [
+          {
+            "index_patterns": [
+              ".ds-wazuh-events-v5-*",
+              "wazuh-events-v5*"
+            ],
+            "priority": 0
+          }
+        ]
+      }
+    }
+  stream-findings-policy.json: |
+    {
+      "policy": {
+        "policy_id": "stream-findings-policy",
+        "description": "Findings, kept at least 90 days: rollover after 7 days or 5 GB, deleted 90 days after the rollover.",
+        "last_updated_time": 1798416000000,
+        "schema_version": 1,
+        "default_state": "hot",
+        "states": [
+          {
+            "name": "hot",
+            "actions": [
+              {
+                "retry": {
+                  "count": 3,
+                  "backoff": "exponential",
+                  "delay": "1m"
+                },
+                "rollover": {
+                  "min_index_age": "7d",
+                  "min_primary_shard_size": "5gb"
+                }
+              }
+            ],
+            "transitions": [
+              {
+                "state_name": "delete",
+                "conditions": {
+                  "min_rollover_age": "90d"
+                }
+              }
+            ]
+          },
+          {
+            "name": "delete",
+            "actions": [
+              {
+                "retry": {
+                  "count": 3,
+                  "backoff": "exponential",
+                  "delay": "1m"
+                },
+                "delete": {}
+              }
+            ],
+            "transitions": []
+          }
+        ],
+        "ism_template": [
+          {
+            "index_patterns": [
+              ".ds-wazuh-findings-v5-*",
+              "wazuh-findings-v5*"
+            ],
+            "priority": 0
+          }
+        ]
+      }
+    }
+  stream-metrics-policy.json: |-
+    {
+      "policy": {
+        "policy_id": "stream-metrics-policy",
+        "description": "Metrics, kept 30 to 37 days: rollover after 7 days or 5 GB, deleted 37 days after creation.",
+        "last_updated_time": 1798416000000,
+        "schema_version": 1,
+        "default_state": "hot",
+        "states": [
+          {
+            "name": "hot",
+            "actions": [
+              {
+                "retry": {
+                  "count": 3,
+                  "backoff": "exponential",
+                  "delay": "1m"
+                },
+                "rollover": {
+                  "min_index_age": "7d",
+                  "min_primary_shard_size": "5gb"
+                }
+              }
+            ],
+            "transitions": [
+              {
+                "state_name": "delete",
+                "conditions": {
+                  "min_index_age": "37d"
+                }
+              }
+            ]
+          },
+          {
+            "name": "delete",
+            "actions": [
+              {
+                "retry": {
+                  "count": 3,
+                  "backoff": "exponential",
+                  "delay": "1m"
+                },
+                "delete": {}
+              }
+            ],
+            "transitions": []
+          }
+        ],
+        "ism_template": [
+          {
+            "index_patterns": [
+              ".ds-wazuh-metrics-*",
+              "wazuh-metrics*"
+            ],
+            "priority": 0
+          }
+        ]
+      }
+    }
