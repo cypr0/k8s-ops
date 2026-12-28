@@ -177,7 +177,7 @@ subjects:
     name: isms-collector
     namespace: security
 ---
-# Talos API, role os:reader (talos/patches/controller/talos-api-access.yaml
+# Talos API, role os:reader (talos/patches/control-plane/20-talos-api-access.yaml
 # allows exactly this role for this namespace). Talos answers with a Secret of
 # the same name holding a talosconfig, which only the CronJob's talos stage
 # mounts.

@@ -1,0 +1,9 @@
+# Part 1/2 of the etcd encryption key-name fix, see
+# 31-etcd-encryption.sops.yaml. It empties the generated `config.resources`
+# list, whose key is named "key1"; the next file writes the list again.
+---
+apiVersion: v1alpha1
+kind: KubeEtcdEncryptionConfig
+config:
+  resources:
+    $patch: delete

@@ -44,7 +44,7 @@ After a reboot of the host: OPNsense (then 90 seconds pause), control plane, wor
 ## Known weak spots of the host
 - **`rpool` has no redundancy.** Its three NVMe disks form a stripe: if one dies, the pool with all VMs and the NFS data is gone. Backups are the only protection, hence the wear limit and the config backup ([config-backup.md](config-backup.md)).
 - **The PVE firewall stays off** (see [proxmox-ansible.md](proxmox-ansible.md)). It would add little:
-  - OPNsense filters everything between the networks, and the Talos nodes run their own ingress firewall (`talos/patches/global/machine-firewall.yaml`).
+  - OPNsense filters everything between the networks, and the Talos nodes run their own ingress firewall (`talos/patches/all/70-firewall.yaml`).
   - OPNsense does not see traffic inside the LAN bridge, which only the Talos nodes, OPNsense and the host share. The host's RPC, NFS and SPICE ports are limited there by its own packet filter.
   - What remains is that the nodes can reach the host's SSH, web interface (8006) and FTP. SSH and NFS are needed; 8006 is not used by anything in the cluster.
 - **`/etc/hosts` maps the host name to `10.0.2.15`**, an address left over from the installation. Declared as it is, not corrected.

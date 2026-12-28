@@ -1121,7 +1121,7 @@ data:
           - "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYRsPt1fwbOyxdlFb3Owe0qscK3UIbCuBhcEsy6gqSi cypr0"
 
         # Time: the same servers as the Talos nodes (their NTP controller
-        # uses machine.time.servers from talos/patches/global/machine-time.yaml),
+        # uses machine.time.servers from talos/patches/all/22-time.yaml),
         # not the Debian pool: OPNsense first and preferred, Cloudflare as the
         # reserve while OPNsense (a VM on this host) is down. `present`
         # switches chrony over once all of them have answered, `absent` brings
@@ -2026,7 +2026,7 @@ data:
   cis_wave2_time.yml: |-
     ---
     # Wave 2, time: the host takes its time from the same servers as the
-    # Talos nodes (talos/patches/global/machine-time.yaml), instead of the
+    # Talos nodes (talos/patches/all/22-time.yaml), instead of the
     # Debian pool that chrony ships with. Decided 2026-10-17; OPNsense as the
     # common, preferred source since 2026-12-27.
     #
