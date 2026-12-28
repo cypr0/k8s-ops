@@ -1,0 +1,19 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: fritzbox-audit
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: fritzbox-audit
+  ingress: []
+  egress:
+    # TR-064 over TLS, reached by address; OPNsense has a rule for the alias
+    # Fritzbox_Host.
+    - toCIDR:
+        - 192.168.40.1/32
+      toPorts:
+        - ports:
+            - port: "49443"
+              protocol: TCP
