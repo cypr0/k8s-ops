@@ -200,10 +200,10 @@ proxmox-ansible installs auditd with `/etc/audit/rules.d/60-wazuh.rules`, and
 - **`"admin"` must stay in `all_access.backend_roles`,** and the role mappings
   that ship with the image (`dashboard_server`, `wazuh_manager`, …) must stay in
   `roles_mapping.yml`: a mounted file replaces the image's one completely.
-- **`run_as: false` is deliberate.** `true` is the default and calls the API as
-  the logged-in user, who has no API permissions without an
-  authorization-context rule. `false` makes everyone act as
-  `wazuh-internal-client` (`administrator`); OIDC decides who may log in.
+- **`run_as: true` is mandatory.** With `false` the dashboard only shows its
+  health-check page (503). The API is called as the logged-in user, so the setup
+  Job creates rules that map `Wazuh Admins` to the API role `administrator` and
+  `Wazuh Users` to `readonly`.
 - **The dashboard image wants a server certificate even with TLS off.** It gets
   one that nobody ever sees.
 - **A new Authentik OIDC provider needs an explicit `grant_types`.** The

@@ -39,7 +39,7 @@ spec:
         # 7: isms-access also converges the Gatus liveness user (siem-liveness).
         # 8: hermes-soc removed (wazuh-mcp decommissioned 2026-12-13).
         # 9: Wazuh 5 (new accounts, indices and security configuration path).
-        setup-version: "9"
+        setup-version: "10"
       labels:
         # Lets the manager's CiliumNetworkPolicy admit this Job on 55000
         # without opening the port to every Job in the namespace.

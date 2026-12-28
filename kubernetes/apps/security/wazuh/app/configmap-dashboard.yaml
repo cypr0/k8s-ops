@@ -64,15 +64,14 @@ data:
     # Wazuh API. The password is not here: the entrypoint puts it into the
     # keystore from the credentials file.
     #
-    # run_as true (the default) would call the API as the logged-in user, who
-    # has no API permissions without an authorization-context rule. false makes
-    # everyone act as wazuh-internal-client; acceptable because OIDC decides
-    # who may log in, and there is one admin.
+    # run_as: the API is called as the logged-in user. The rules in
+    # ../config/configmap-setup.yaml give the Authentik groups their API roles.
+    # v5 refuses to serve the dashboard with run_as false.
     wazuh_core.hosts:
       default:
         url: https://wazuh-manager-master-0.wazuh-cluster
         port: 55000
         username: wazuh-internal-client
-        run_as: false
+        run_as: true
         ca: '/usr/share/wazuh-dashboard/config/certs/manager-ca.pem'
     wazuh_check_updates.ctiRegistrationUiEnabled: true
