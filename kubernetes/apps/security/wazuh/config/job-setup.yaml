@@ -1,8 +1,10 @@
 ---
-# Runs after the indexer is up. Two steps:
+# Runs after the indexer is up. Three steps:
 #   1. push the security configuration (init container)
 #   2. converge the ISMS collector's read-only access to the Wazuh API and the
 #      indexer (container isms-access)
+#   3. converge the Pushover channel and its monitors (container alerts, runs
+#      next to step 2)
 # Retention is not set here: ../app/configmap-indexer.yaml, wazuh-indexer-setup.
 #
 # Step 1 is a no-op on a brand new cluster -- the indexer seeds itself from the
@@ -39,7 +41,7 @@ spec:
         # 7: isms-access also converges the Gatus liveness user (siem-liveness).
         # 8: hermes-soc removed (wazuh-mcp decommissioned 2026-12-13).
         # 9: Wazuh 5 (new accounts, indices and security configuration path).
-        setup-version: "10"
+        setup-version: "11"
       labels:
         # Lets the manager's CiliumNetworkPolicy admit this Job on 55000
         # without opening the port to every Job in the namespace.
@@ -145,6 +147,57 @@ spec:
             # CoreDNS receipt counters).
             - name: ISMS_AGENT_NAMES
               value: "proxmox.${SECRET_DOMAIN},secsrv.${SECRET_DOMAIN},macbook.${SECRET_DOMAIN}"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - "ALL"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+            # ca.crt verifies the indexer and the API; readable through
+            # fsGroup 101.
+            - name: admin-certs
+              mountPath: /certs
+              readOnly: true
+        - name: alerts
+          image: python:3.15-alpine
+          command:
+            - "python3"
+            - "-I"
+            - "/scripts/alerts.py"
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: PYTHONUNBUFFERED
+              value: "1"
+            - name: DASHBOARD_URL
+              value: "https://wazuh.${SECRET_DOMAIN}"
+            - name: INDEXER_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-5-credentials
+                  key: setup-indexer-password
+            - name: PUSHOVER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-pushover
+                  key: token
+            - name: PUSHOVER_USER
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-pushover
+                  key: user
           securityContext:
             runAsNonRoot: true
             runAsUser: 65534
