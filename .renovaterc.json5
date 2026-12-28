@@ -32,6 +32,14 @@
     },
     {
       customType: "regex",
+      description: "Ansible that `just opnsense` runs through uvx",
+      managerFilePatterns: ["/^opnsense/mod\\.just$/"],
+      matchStrings: ["ansible_version := \"(?<currentValue>[^\"]+)\""],
+      depNameTemplate: "ansible-core",
+      datasourceTemplate: "pypi",
+    },
+    {
+      customType: "regex",
       description: "Images of the n8n sandbox VM, listed in an Ansible playbook that no built-in manager reads",
       managerFilePatterns: ["/n8n-sandbox-ansible/app/playbooks/sandbox\\.yml$/"],
       matchStrings: [

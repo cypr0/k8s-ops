@@ -1,0 +1,82 @@
+---
+# The local ISMS summary of the firewall (docs/apps/isms-collector.md). The
+# files come from isms/tooling; `just opnsense isms` passes their folder.
+- name: ISMS summary on OPNsense
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: /usr/local/bin/python3
+    script: /usr/local/opnsense/scripts/isms/isms_opn_summary.py
+
+  tasks:
+    - name: Is this an OPNsense?
+      ansible.builtin.stat:
+        path: /usr/local/opnsense/version/core
+      register: opnsense
+      failed_when: not opnsense.stat.exists
+
+    - name: Folder of the script
+      ansible.builtin.file:
+        path: "{{ script | dirname }}"
+        state: directory
+        owner: root
+        group: wheel
+        mode: "0755"
+
+    - name: Script
+      ansible.builtin.copy:
+        src: "{{ src }}/isms_opn_summary.py"
+        dest: "{{ script }}"
+        owner: root
+        group: wheel
+        mode: "0750"
+        validate: /usr/local/bin/python3 -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" %s
+      register: script_file
+
+    - name: Action for configd and cron
+      ansible.builtin.copy:
+        src: "{{ src }}/actions_isms.conf"
+        dest: /usr/local/opnsense/service/conf/actions.d/actions_isms.conf
+        owner: root
+        group: wheel
+        mode: "0644"
+      register: action_file
+
+    - name: Restart configd
+      ansible.builtin.command: /usr/sbin/service configd restart
+      when: action_file is changed
+      changed_when: true
+
+    - name: Wait until configd knows the action
+      ansible.builtin.command: /usr/local/sbin/configctl configd actions json
+      register: actions
+      changed_when: false
+      check_mode: false
+      until: "'isms summary' in actions.stdout"
+      retries: 10
+      delay: 3
+      when: action_file is changed and not ansible_check_mode
+
+    # Directly, not through configd: a failure then shows its message. The
+    # first run may wait minutes for the firmware check.
+    - name: Write a summary now
+      ansible.builtin.command: "{{ script }}"
+      when: script_file is changed
+      changed_when: true
+      async: 900
+      poll: 10
+
+    - name: Read the last summary
+      ansible.builtin.command: /usr/bin/tail -n 1 /var/log/isms/summary.log
+      register: summary
+      changed_when: false
+      check_mode: false
+      failed_when: not ansible_check_mode and (summary.rc != 0 or summary.stdout | length == 0)
+
+    - name: Version and time of the summary
+      when: summary.stdout | length > 0
+      ansible.builtin.debug:
+        msg: "script {{ line.script_version }}, written {{ line.generated_at }}"
+      vars:
+        line: "{{ summary.stdout | regex_search('\\{.*\\}') | from_json }}"
