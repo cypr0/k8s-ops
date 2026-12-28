@@ -5,7 +5,7 @@
 # understood), validationFailureAction can move to Enforce per namespace via
 # a PolicyException allow-list instead of the other way around.
 #
-# Namespace exemptions mirror the ones in talos/patches/controller/cluster.yaml
+# Namespace exemptions mirror the ones in talos/patches/control-plane/10-cluster.yaml.tpl
 # (kube-system, falco, monitoring) — verified via live
 # pod scan to be exactly the namespaces that legitimately run
 # privileged/hostNetwork/hostPID/hostPath workloads (Cilium, csi-driver-nfs,

@@ -11,7 +11,7 @@ It used to do considerably more — syslog ingestion from Proxmox and OPNsense, 
 
 ## Architecture at a glance
 - **Depends on:** nothing, deliberately. `kubernetes/apps/monitoring/fluent-bit/ks.yaml` carries no `dependsOn`: the sinks are Loki in this same namespace (Fluent Bit buffers and retries if it is not up yet) and the Wazuh manager's syslog listener over UDP.
-- **Depended on by:** the Talos nodes themselves, via `machine.logging.destinations` pointing at `tcp://192.168.10.110:5170` (`talos/patches/global/machine-logging.yaml`, and per-node in `talos/talconfig.yaml`). In-cluster, `kube-prometheus-stack`'s Prometheus scrapes its metrics endpoint (port 2020), and Loki's CiliumNetworkPolicy allow-lists ingress from it. The ISMS collector reads its delivery metrics from Prometheus. Nothing reads *from* Fluent Bit directly — it is a pure forwarder.
+- **Depended on by:** the Talos nodes themselves, via `machine.logging.destinations` pointing at `tcp://192.168.10.110:5170` (`talos/patches/all/60-logging.yaml.tpl`). In-cluster, `kube-prometheus-stack`'s Prometheus scrapes its metrics endpoint (port 2020), and Loki's CiliumNetworkPolicy allow-lists ingress from it. The ISMS collector reads its delivery metrics from Prometheus. Nothing reads *from* Fluent Bit directly — it is a pure forwarder.
 
 ## Repo layout
 | File | Purpose |

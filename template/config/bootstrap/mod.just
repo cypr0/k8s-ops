@@ -13,45 +13,52 @@ default:
 
 [doc('Bootstrap the Talos cluster')]
 [group('bootstrap')]
-talos: talos-secret talos-config talos-apply talos-bootstrap talos-kubeconfig
+talos: talos-secret talos-config talos-preflight talos-apply talos-kubeconfig
 
 [doc('Bootstrap apps into the Talos cluster')]
 [group('bootstrap')]
 apps: apps-ready apps-namespaces apps-secrets apps-crds apps-helm
     just log info "Cluster is bootstrapped — Flux will start syncing the Git repository"
 
+# topf encrypts a new bundle itself (rule in .sops.yaml).
 [private]
-[script]
 [working-directory('../talos')]
 talos-secret:
     just log info "Generating talsecret"
-    if [ ! -f talsecret.sops.yaml ]; then
-        talhelper gensecret | sops --filename-override talsecret.sops.yaml --encrypt /dev/stdin > talsecret.sops.yaml
-    fi
+    [ -f talsecret.sops.yaml ] || topf --confirm=false secrets >/dev/null
 
 [private]
 [working-directory('../talos')]
 talos-config:
-    just log info "Generating talos config"
-    talhelper genconfig
+    just log info "Generating talosconfig"
+    just talos talosconfig
 
+# topf bootstraps the first control-plane node. If that one was reset while the
+# others still run etcd, it would start a second etcd cluster.
+[private]
+[script]
+[working-directory('../talos')]
+talos-preflight:
+    just log info "Checking that no control-plane node is running already"
+    stages="$(topf nodes --output yaml | yq '.[] | select(.node.role == "control-plane") | .machineStatus.stage')"
+    if [ "$(head -1 <<<"$stages")" = maintenance ] && tail -n +2 <<<"$stages" | grep -qvE '^(maintenance|unknown|)$'; then
+        just log fatal "The cluster is already bootstrapped. Use: just talos apply-node <node>"
+    fi
+
+# The nodes stay NotReady until `bootstrap apps` installs the CNI.
 [private]
 [working-directory('../talos')]
 talos-apply:
-    just log info "Applying talos config"
-    talhelper gencommand apply --extra-flags="--insecure" | bash
+    just log info "Applying talos config and bootstrapping"
+    topf --confirm=false apply --auto-bootstrap --allow-not-ready --skip-stabilization
 
-[private]
-[working-directory('../talos')]
-talos-bootstrap:
-    just log info "Bootstrapping talos"
-    until talhelper gencommand bootstrap | bash; do sleep 10; done
-
+# Signed offline from the secrets. topf's own default is 12 hours.
 [private]
 [working-directory('../talos')]
 talos-kubeconfig:
-    just log info "Fetching kubeconfig"
-    until talhelper gencommand kubeconfig --extra-flags="{{ justfile_dir() }} --force" | bash; do sleep 10; done
+    just log info "Generating kubeconfig"
+    umask 077; topf kubeconfig --user admin --validity 8760h > "{{ ADMIN_KUBECONFIG }}.new"
+    mv "{{ ADMIN_KUBECONFIG }}.new" "{{ ADMIN_KUBECONFIG }}"
 
 [private]
 [script]

@@ -35,7 +35,7 @@ No PVCs — fully stateless.
 
 ## Known quirks
 - **The chart reads `resources`, `securityContext` and `containerSecurityContext` only under `reloader.deployment`.** One level higher they are silently ignored: the pod ran `BestEffort` without a memory limit and without the intended capability drop until this was fixed in October 2026 (commits `b20d7834`, `2be19bf6`). After any change there, check the rendered pod, not just Git.
-- Reloader was among the pods repeatedly OOM-killed on the control-plane nodes during the 2026-08 memory-pressure incident (operational memory, not a repo file). Control-plane nodes now carry a `NoSchedule` taint (`talos/patches/controller/cluster.yaml`, `allowSchedulingOnControlPlanes: false`), so it can no longer land there.
+- Reloader was among the pods repeatedly OOM-killed on the control-plane nodes during the 2026-08 memory-pressure incident (operational memory, not a repo file). Control-plane nodes now carry a `NoSchedule` taint (`talos/patches/control-plane/10-cluster.yaml.tpl`, `allowSchedulingOnControlPlanes: false`), so it can no longer land there.
 
 ## Common operations
 - Upgrade chart: edit `ocirepository.yaml` `spec.ref.tag` (Renovate does this automatically), commit, push — Flux reconciles the `OCIRepository` within `interval: 15m` and the `HelmRelease` within `interval: 1h`, or force with `flux reconcile helmrelease reloader -n kube-system`.

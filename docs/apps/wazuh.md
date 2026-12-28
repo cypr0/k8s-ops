@@ -268,7 +268,7 @@ proxmox-ansible installs auditd with `/etc/audit/rules.d/60-wazuh.rules`, and
   disk it takes about a minute, just short of the default limit of 60 s, hence the
   higher `sync_timeout_seconds` in the StatefulSet. The
   volume in `persistentvolume-indexer.yaml`: a Talos user volume on `k8s-wrk-3`
-  (`talos/talconfig.yaml`). The indexer pauses while that node reboots, and its
+  (`talos/patches/node/k8s-wrk-3/10-user-volumes.yaml`). The indexer pauses while that node reboots, and its
   indices are lost if the node is reset. They are in no backup.
 - **`run_as: true` is mandatory.** With `false` the dashboard only shows its
   health-check page (503). The API is called as the logged-in user, so the setup
@@ -299,7 +299,7 @@ proxmox-ansible installs auditd with `/etc/audit/rules.d/60-wazuh.rules`, and
   indexer needs its own path to Authentik for the JWKS. Always use the
   post-DNAT container port (10443), never the Service port 443.
 - **No privileged init container.** `vm.max_map_count` is raised on every node by
-  `talos/patches/global/machine-sysctls.yaml`, which lets this namespace keep a
+  `talos/patches/all/50-sysctls.yaml`, which lets this namespace keep a
   `baseline` Pod Security level.
 - **`zfs-nfs` keys directories by PVC *name*, not UID.** Deleting and recreating
   a PVC under the same name inherits the old state.

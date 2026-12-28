@@ -25,12 +25,12 @@ Originally scaffolded from [onedr0p/cluster-template](https://github.com/onedr0p
 
 ## 🖥️ Topology
 
-3 control-plane + 4 worker nodes, all Talos, all capable of running workloads (control-plane nodes are tainted against non-critical scheduling — see `talos/patches/controller/cluster.yaml`).
+3 control-plane + 4 worker nodes, all Talos, all capable of running workloads (control-plane nodes are tainted against non-critical scheduling — see `talos/patches/control-plane/10-cluster.yaml.tpl`).
 
 ## 📁 Repository layout
 
 ```
-talos/        Talos machine config (talhelper), per-node patches
+talos/        Talos machine config (topf): topf.yaml and patches/
 kubernetes/   Flux-managed cluster state — apps/, components/, bootstrap Kustomizations
 docs/         Per-app documentation + incident postmortems (see below)
 bootstrap/    One-time cluster-bootstrap secrets/manifests
@@ -47,7 +47,7 @@ Every doc is required to ground its claims in an actual file path in this repo, 
 
 ## 🚀 Rebuilding / bootstrapping
 
-Tooling is pinned via [mise](https://mise.jdx.dev/) (`.mise.toml`) — `mise install` gets every CLI (`talosctl`, `talhelper`, `flux2`, `helm`, `sops`, etc.) at the exact versions this repo expects.
+Tooling is pinned via [mise](https://mise.jdx.dev/) (`.mise.toml`) — `mise install` gets every CLI (`talosctl`, `topf`, `flux2`, `helm`, `sops`, etc.) at the exact versions this repo expects.
 
 ```sh
 just init             # generate cluster.toml, age key, deploy key from samples
@@ -56,11 +56,11 @@ just bootstrap talos  # install Talos across all nodes, fetch kubeconfig
 just bootstrap apps   # install cilium/coredns/flux, sync to repo state
 ```
 
-Talos node config changes go through `talhelper`:
+Talos node config changes go through [topf](https://postfinance.github.io/topf/) (`talos/topf.yaml` and [`talos/patches/`](talos/patches/README.md)):
 
 ```sh
-just talos generate-config
-just talos apply-node <ip>       # apply without reboot where possible
+just talos diff                   # what would change on the nodes (changes nothing)
+just talos apply-node <name|ip>   # shows the diff, asks, applies without reboot where possible
 just talos upgrade-check          # cluster health + what an upgrade would do (changes nothing)
 just talos upgrade-all            # rolling Talos + Kubernetes upgrade, see docs/talos-upgrade.md
 ```
@@ -78,4 +78,4 @@ If the app has a doc under `docs/apps/`, check its "Known quirks" section first 
 
 ## 🙏 Acknowledgements
 
-Scaffolded from [onedr0p/cluster-template](https://github.com/onedr0p/cluster-template) — the Talos/Flux/SOPS bootstrap tooling (`justfile`, `talhelper` integration, `mise`-pinned CLIs) is still substantially theirs. If you're starting a similar cluster from scratch, that template is the right place to begin, not this repo.
+Scaffolded from [onedr0p/cluster-template](https://github.com/onedr0p/cluster-template) — the Talos/Flux/SOPS bootstrap tooling (`justfile`, `topf` integration, `mise`-pinned CLIs) is still substantially theirs. If you're starting a similar cluster from scratch, that template is the right place to begin, not this repo.

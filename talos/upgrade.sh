@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rolling upgrade of Talos and Kubernetes to the versions in talenv.yaml, with
+# Rolling upgrade of Talos and Kubernetes to the versions in topf.yaml, with
 # a health check before the start and after every node. Stops at the first
 # problem. Nodes already on the target version are skipped, so running it again
 # resumes. Called by `just talos upgrade…`, see docs/talos-upgrade.md.
@@ -41,9 +41,9 @@ for arg in "$@"; do
 done
 case $mode in check|talos|kubernetes|all) ;; *) die "unknown command $mode" ;; esac
 
-talos_target=$(yq -r '.talosVersion' talenv.yaml)
-kube_target=$(yq -r '.kubernetesVersion' talenv.yaml)
-nodes=$(yq -r '.nodes[] | .hostname + " " + .ipAddress + " " + (.controlPlane // false | tostring)' talconfig.yaml)
+talos_target=$(yq -r '.talosVersion' topf.yaml)
+kube_target=$(yq -r '.kubernetesVersion' topf.yaml)
+nodes=$(yq -r '.nodes[] | .host + " " + .ip + " " + (.role == "control-plane" | tostring)' topf.yaml)
 control_ips=$(echo "$nodes" | awk '$3 == "true" {print $2}')
 first_cp=$(echo "$control_ips" | head -1)
 
@@ -203,12 +203,11 @@ upgrade_order() {
   echo "$nodes" | awk '$3 != "true" {print $2}'
 }
 
-image_of() { # node ip -> installer image incl. schematic, from talconfig.yaml
-  # Not through talhelper: it refuses every Talos version it does not know yet.
-  local image
-  image=$(ip=$1 yq -r '.nodes[] | select(.ipAddress == strenv(ip)) | .talosImageURL // ""' talconfig.yaml)
-  [ -n "$image" ] || die "no talosImageURL for $1 in talconfig.yaml"
-  echo "$image:$talos_target"
+image_of() { # node ip -> installer image incl. schematic, the one topf puts into the config
+  local schematic
+  schematic=$(ip=$1 yq -r '(.nodes[] | select(.ip == strenv(ip)) | .schematicId) // .schematicId // ""' topf.yaml)
+  [ -n "$schematic" ] || die "no schematicId for $1 in topf.yaml"
+  echo "factory.talos.dev/metal-installer/$schematic:$talos_target"
 }
 
 rollback_hint() {

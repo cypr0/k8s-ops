@@ -1,0 +1,11 @@
+---
+apiVersion: v1alpha1
+kind: UnattendedInstallConfig
+provisioning:
+  diskSelector:
+    {{- if hasPrefix "/" .Node.Data.disk }}
+    match: disk.dev_path == "{{ .Node.Data.disk }}" || "{{ .Node.Data.disk }}" in disk.symlinks
+    {{- else }}
+    match: disk.serial == "{{ .Node.Data.disk }}"
+    {{- end }}
+  wipe: false

@@ -32,7 +32,7 @@
     listen_ip: "192.168.50.10"
     tls_names:
       - "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_AGENT_NAME') | mandatory }}"
-    # Talos nodes (talos/talconfig.yaml); pod egress is masqueraded to these.
+    # Talos nodes (talos/topf.yaml); pod egress is masqueraded to these.
     k8s_nodes:
       - 192.168.10.10
       - 192.168.10.11

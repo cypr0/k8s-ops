@@ -1,0 +1,6 @@
+---
+# See ../all/90-new-defaults-off.yaml. Workers would accept only trustd
+# certificates with the extended key usage.
+machine:
+  features:
+    trustdCheckExtKeyUsage: false

@@ -5,7 +5,7 @@
 > **Hostname**   none — cluster-internal DNS only, `kube-dns` Service at `10.43.0.10`
 
 ## What it does here
-Cluster DNS, replacing Talos's built-in CoreDNS (`cluster.coreDNS.disabled: true` in `talos/patches/controller/cluster.yaml`) so it can be Flux/Helm-managed instead of static-pod-managed. Beyond stock service discovery, this deployment carries two cluster-specific behaviors: split-horizon resolution for three hostnames, and cluster-wide AAAA suppression (this cluster has no working IPv6 egress anywhere).
+Cluster DNS, replacing Talos's built-in CoreDNS (`KubeCoreDNSConfig` with `enabled: false` in `talos/patches/control-plane/10-cluster.yaml.tpl`) so it can be Flux/Helm-managed instead of static-pod-managed. Beyond stock service discovery, this deployment carries two cluster-specific behaviors: split-horizon resolution for three hostnames, and cluster-wide AAAA suppression (this cluster has no working IPv6 egress anywhere).
 
 ## Architecture at a glance
 - **Depends on:** nothing — first-tier cluster infrastructure, everything else depends on it.

@@ -1,6 +1,6 @@
 ---
 # Approves the kubelets' serving-certificate CSRs (signer
-# kubernetes.io/kubelet-serving, see talos/patches/global/machine-kubelet.yaml),
+# kubernetes.io/kubelet-serving, see talos/patches/all/30-kubelet.yaml),
 # so that the kubelet API on :10250 presents a certificate from the cluster CA
 # instead of a self-signed one. Kubernetes never auto-approves these CSRs on
 # purpose: a node could otherwise obtain a certificate for another node's name

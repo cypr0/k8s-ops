@@ -1,36 +1,42 @@
 ---
-# Talos v1.14 auto-generates the new Kubernetes multi-document config kinds
-# (KubeAPIServerConfig, KubeAdmissionControlConfig, KubeControllerManagerConfig,
-# KubeSchedulerConfig, KubeProxyConfig, ...) for every control-plane node, which
-# conflict with the equivalent legacy `.cluster.*` v1alpha1 fields (talhelper
-# genconfig fails with "... is already set in v1alpha1 config"). Only
-# `allowSchedulingOnControlPlanes`, `coreDNS`, and `etcd` have no dedicated
-# multi-doc replacement (yet) and stay in the legacy format below; everything
-# else moved to its own document further down in this file.
-cluster:
-  # Was true — control-plane nodes (8Gi allocatable each) were running
-  # arbitrary app workloads alongside kube-apiserver/etcd/scheduler with no
-  # taint to keep them apart. kube-apiserver alone uses 2-4Gi RSS per CP node
-  # (75d of accumulated CRD/webhook/watch-cache growth); combined with
-  # workload memory *limits* overcommitted to 137-160% of allocatable, this
-  # caused recurring cgroup-level OOM kills and node-wide reclaim stalls that
-  # cascaded into probe timeouts across every namespace (2026-08-15 incident —
-  # see barman-cloud/CNPG symptom that started the investigation). falco
-  # and alloy already exclude themselves from
-  # control-plane via nodeAffinity for the same reason (see
-  # kubernetes/apps/security/falco/app/helmrelease-falco.yaml); this is the
-  # cluster-wide version of that same fix via the standard
-  # node-role.kubernetes.io/control-plane:NoSchedule taint. Talos only applies
-  # this taint at boot, so it takes a rolling reboot of the 3 control-plane
-  # nodes to actually take effect on already-running nodes.
-  allowSchedulingOnControlPlanes: false
-  coreDNS:
-    disabled: true
-  etcd:
-    extraArgs:
-      listen-metrics-urls: http://0.0.0.0:2381
-    advertisedSubnets:
-      - 192.168.10.0/24
+# Talos sets this taint itself; it is written out because it must not get lost.
+# Until 2026-08 this taint was missing: control-plane nodes (8Gi allocatable
+# each) were running
+# arbitrary app workloads alongside kube-apiserver/etcd/scheduler with no
+# taint to keep them apart. kube-apiserver alone uses 2-4Gi RSS per CP node
+# (75d of accumulated CRD/webhook/watch-cache growth); combined with
+# workload memory *limits* overcommitted to 137-160% of allocatable, this
+# caused recurring cgroup-level OOM kills and node-wide reclaim stalls that
+# cascaded into probe timeouts across every namespace (2026-08-15 incident —
+# see barman-cloud/CNPG symptom that started the investigation). falco
+# and alloy already exclude themselves from
+# control-plane via nodeAffinity for the same reason (see
+# kubernetes/apps/security/falco/app/helmrelease-falco.yaml); this is the
+# cluster-wide version of that same fix via the standard
+# node-role.kubernetes.io/control-plane:NoSchedule taint. Talos only applies
+# this taint at boot, so it takes a rolling reboot of the 3 control-plane
+# nodes to actually take effect on already-running nodes.
+apiVersion: v1alpha1
+kind: KubeNodeConfig
+taints:
+  node-role.kubernetes.io/control-plane: NoSchedule
+---
+# Cilium is the CNI, CoreDNS comes from Flux (kubernetes/apps/kube-system).
+# Without these two documents Talos deploys Flannel and its own CoreDNS.
+apiVersion: v1alpha1
+kind: KubeFlannelCNIConfig
+$patch: delete
+---
+apiVersion: v1alpha1
+kind: KubeCoreDNSConfig
+enabled: false
+---
+apiVersion: v1alpha1
+kind: EtcdMemberConfig
+extraArgs:
+  listen-metrics-urls: http://0.0.0.0:2381
+advertisedSubnets:
+  - 192.168.10.0/24
 ---
 apiVersion: v1alpha1
 kind: KubeAdmissionControlConfig
@@ -105,7 +111,7 @@ configuration:
       - path: /healthz
   jwt:
     - issuer:
-        url: https://id.${clusterDomain}/application/o/kubernetes/
+        url: https://id.{{ .Data.clusterDomain }}/application/o/kubernetes/
         audiences:
           - kubernetes
       claimMappings:

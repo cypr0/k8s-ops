@@ -11,10 +11,6 @@ machine:
     kubespan:
       enabled: false
 ---
-# Talos v1.14 auto-generates a default ResolverConfig document for every
-# node, which conflicts with the legacy `.machine.network.nameservers`/
-# `disableSearchDomain` fields (talhelper genconfig: "... is already set in
-# v1alpha1 config"). Moved to the dedicated multi-doc config kind instead.
 apiVersion: v1alpha1
 kind: ResolverConfig
 nameservers:

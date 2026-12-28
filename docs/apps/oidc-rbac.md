@@ -9,7 +9,7 @@ Binds Authentik's `k8s-admins` OIDC group to Kubernetes' built-in `cluster-admin
 
 ## Architecture at a glance
 - **Depends on:**
-  - kube-apiserver's OIDC auth flags (`talos/patches/controller/cluster.yaml`, a `KubeAuthenticationConfig` document carrying an `AuthenticationConfiguration`: audience `kubernetes`, username claim `preferred_username`, groups claim `groups`, both prefixed `oidc:`; Talos 1.14 rejects the old `--oidc-*` flags. The same document narrows anonymous access to `/livez`, `/readyz` and `/healthz`) — this is what turns a validated ID token's `groups` claim into the literal `oidc:<name>` Group identity Kubernetes RBAC sees.
+  - kube-apiserver's OIDC auth flags (`talos/patches/control-plane/10-cluster.yaml.tpl`, a `KubeAuthenticationConfig` document carrying an `AuthenticationConfiguration`: audience `kubernetes`, username claim `preferred_username`, groups claim `groups`, both prefixed `oidc:`; Talos 1.14 rejects the old `--oidc-*` flags. The same document narrows anonymous access to `/livez`, `/readyz` and `/healthz`) — this is what turns a validated ID token's `groups` claim into the literal `oidc:<name>` Group identity Kubernetes RBAC sees.
   - Authentik's `kubernetes-oidc` OAuth2Provider and `k8s-admins` Group, provisioned by the `kubernetes-oidc` blueprint (`kubernetes/apps/security/authentik/app/blueprints/08-kubernetes-oidc.yaml`) — the `kubernetes-scope-mapping` custom scope in that blueprint is what puts `groups = [group.name for group in request.user.ak_groups.all()]` into the token in the first place.
 - **Depended on by:** nothing in-cluster — this is a leaf manifest consumed only by kube-apiserver's RBAC authorizer at request time, not referenced by any other app.
 
@@ -27,10 +27,10 @@ None. No `ExternalSecret` in this app's directory — the OIDC client itself is 
 No `HTTPRoute` or `CiliumNetworkPolicy` — this app exposes nothing over the network itself. The access path it grants:
 1. A user authenticates to Authentik and requests a token from the `kubernetes` application (`meta_launch_url: https://k8s.${SECRET_DOMAIN}:6443` per the blueprint, though the actual sign-in typically happens via a `kubectl`/`kubelogin`-style OIDC plugin rather than a browser hitting that URL directly).
 2. The ID token's `groups` claim includes every Authentik group the user belongs to (from the `kubernetes-scope-mapping` scope mapping).
-3. kube-apiserver validates the token against issuer `https://id.${SECRET_DOMAIN}/application/o/kubernetes/` and audience `kubernetes` (`talos/patches/controller/cluster.yaml`), then prefixes the username and each group with `oidc:`.
+3. kube-apiserver validates the token against issuer `https://id.${SECRET_DOMAIN}/application/o/kubernetes/` and audience `kubernetes` (`talos/patches/control-plane/10-cluster.yaml.tpl`), then prefixes the username and each group with `oidc:`.
 4. If the resulting identity includes group `oidc:k8s-admins`, this `ClusterRoleBinding`'s subject match grants `cluster-admin` — cluster-wide, no scoping.
 
-This is explicitly **additive**, not a replacement: the comment in `talos/patches/controller/cluster.yaml` (above `KubeAuthenticationConfig`) states the Talos-generated client-cert admin kubeconfig keeps working as a break-glass fallback.
+This is explicitly **additive**, not a replacement: the comment in `talos/patches/control-plane/10-cluster.yaml.tpl` (above `KubeAuthenticationConfig`) states the Talos-generated client-cert admin kubeconfig keeps working as a break-glass fallback.
 
 Only admin identities (username ending in `-cmd`) can sign in to the `kubernetes` application at all (`blueprints/12-cisotop-family.yaml`). Membership in the `k8s-admins` Authentik group is **not managed by this app or by GitOps at all** — the blueprint's own comment says membership is added manually via the Authentik UI (Directory > Groups > k8s-admins > Users) after the blueprint reconciles. Anyone added there gets full `cluster-admin` the next time they authenticate — this repo has no lower-privileged tier to fall back to.
 
