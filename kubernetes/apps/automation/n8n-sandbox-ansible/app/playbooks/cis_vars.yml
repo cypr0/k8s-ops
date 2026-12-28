@@ -68,8 +68,8 @@ deb13cis_ufw_allow_out_ports:
   - {port: 53, proto: udp}
   - {port: 123, proto: udp}
   - {port: 443, proto: tcp}
-  - {port: 1514, proto: tcp} # Wazuh agent events
-  - {port: 1515, proto: tcp,} # Wazuh agent enrollment
+  - {port: 1514, proto: tcp} # Wazuh agent 4.x, until it runs v5
+  - {port: 1517, proto: tcp,} # Wazuh agent
 
 ## Section 5 – access
 # The role only writes AllowUsers when deb13cis_sshd_limited is on.

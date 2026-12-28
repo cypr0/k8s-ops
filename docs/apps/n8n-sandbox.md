@@ -26,7 +26,7 @@ The n8n Assistant (Instance AI) can only build workflows with a code sandbox. Th
 - **Job → VM:** OPNsense LAN rule 241 (`Mgmt_K8s_Nodes` → `Sandbox_Host:22`). The job pins the VM's host key (`scripts/known_hosts`).
 - **Admin access:** VPN rule 170 (`Mgmt_Admins` → `Sandbox_Host:22`). Login as `ansible` with key only (sshd `AllowUsers ansible`).
 - **Everything else into the segment** is blocked by LAN rule 245 (block any → opt2, logged).
-- **Out of the segment** (rules 510–590): DNS to OPNsense, Wazuh 1514/1515, `!Private_Nets` on 443/tcp and 123/udp. Everything else is blocked and logged. Sandboxes therefore reach the internet on 443 only (pip, npm, APIs), never the LAN. The runner adds its own block on RFC1918, link-local and CGNAT on top (`egress: public`).
+- **Out of the segment** (rules 510–590): DNS to OPNsense, Wazuh 1517, `!Private_Nets` on 443/tcp and 123/udp. Everything else is blocked and logged. Sandboxes therefore reach the internet on 443 only (pip, npm, APIs), never the LAN. The runner adds its own block on RFC1918, link-local and CGNAT on top (`egress: public`).
 - **VM ufw outbound:** 53, 123, 443, 1514, 1515. Container traffic is forwarded and does not pass ufw's OUTPUT chain; OPNsense is the control there.
 
 ## Repo layout
@@ -44,7 +44,7 @@ The n8n Assistant (Instance AI) can only build workflows with a code sandbox. Th
 | `.../app/playbooks/cis.yml` + `cis_vars.yml` | DEBIAN13-CIS L1+L2 with the deviations below, plus local follow-ups (AppArmor fix, MTA removal, LLMNR off, AppArmor on the kernel command line) |
 | `.../app/playbooks/docker.yml` | Docker from Debian (`docker.io`, `docker-cli`, `docker-compose`), daemon.json, overlay/br_netfilter, forwarding sysctls, AIDE exclusion |
 | `.../app/playbooks/sandbox.yml` | CA and server cert, compose stack, systemd unit, nginx, ufw rules for 8443 |
-| `.../app/playbooks/wazuh.yml` | Wazuh agent 4.14.8-1 (held), enrollment name pinned |
+| `.../app/playbooks/wazuh.yml` | Keeps the Wazuh agent held and running; the manager upgrades it |
 
 ## Secrets
 | Key | Source | Used for |
@@ -55,7 +55,6 @@ The n8n Assistant (Instance AI) can only build workflows with a code sandbox. Th
 | `N8N_SANDBOX_API_KEY` | 1Password `n8n` | The service's `SANDBOX_API_KEYS`; n8n sends it as `X-Api-Key` (`N8N_SANDBOX_SERVICE_API_KEY`) |
 | `N8N_SANDBOX_REGISTRATION_TOKEN` | 1Password `n8n` | Runner → API registration (`SANDBOX_*_REGISTRATION_TOKEN`) |
 | `N8N_SANDBOX_RUNNER_API_KEY` | 1Password `n8n` | API → runner HTTP (`SANDBOX_API_RUNNER_API_KEY` / `SANDBOX_RUNNER_API_KEYS`) |
-| `WAZUH_AUTHD_PASS` | 1Password `wazuh` | Agent enrollment |
 
 The clear-text GRUB and root passwords themselves belong in 1Password next to their hashes; the job only needs the hashes. On the VM, the stack secrets sit in `/opt/n8n-sandbox/.env` (root, 0600).
 
