@@ -5,3 +5,7 @@ metadata:
   name: falco
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
+  labels:
+    # Exception to the cluster default "baseline":
+    # Falco watches the kernel (hostPath, BPF and SYS_PTRACE).
+    pod-security.kubernetes.io/enforce: privileged

@@ -65,7 +65,7 @@ spec:
                 - name: HOME
                   value: /tmp
                 - name: ISMS_TOOLING_COMMIT
-                  value: &tooling 8f9cde5fa3eb49d58ec1adc51b6f8769622bbaee
+                  value: &tooling ca89541d66d94ed680ee498f517cb9aed5487e05
                 - name: TOOLING_USER
                   valueFrom:
                     secretKeyRef:
@@ -144,6 +144,8 @@ spec:
                 # http-probe
                 - name: ISMS_PROBE_TOKEN_FILE
                   value: /run/isms/probe-token
+                - name: ISMS_PSA_NAMESPACE
+                  value: isms-psa-probe
                 # talos: approved networks and resolvers, as labels
                 - name: ISMS_TALOS_NET_LABELS
                   value: "vpn-admin=10.10.0.0/24;dns-cloudflare=1.1.1.1/32,1.0.0.1/32"

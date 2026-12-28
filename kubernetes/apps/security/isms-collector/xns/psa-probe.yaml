@@ -1,0 +1,47 @@
+---
+# Measures the PodSecurity level the API server applies by default. The
+# collector sends dry-run pods here and reads whether they are rejected;
+# Talos hides the setting from os:reader. No enforce label on purpose: it
+# would replace the default that is being measured.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: isms-psa-probe
+---
+# No pod can ever run here, so the create right below cannot be used for more
+# than the dry run.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: no-pods
+  namespace: isms-psa-probe
+spec:
+  hard:
+    pods: "0"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: isms-collector-psa-probe
+  namespace: isms-psa-probe
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - "pods"
+    verbs:
+      - "create"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: isms-collector-psa-probe
+  namespace: isms-psa-probe
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: isms-collector-psa-probe
+subjects:
+  - kind: ServiceAccount
+    name: isms-collector
+    namespace: security

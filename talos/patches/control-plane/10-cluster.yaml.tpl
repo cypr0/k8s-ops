@@ -41,15 +41,15 @@ advertisedSubnets:
 apiVersion: v1alpha1
 kind: KubeAdmissionControlConfig
 name: PodSecurity
-# PodSecurity: enforce stays "privileged" (no blocking) — Kyverno owns
-# actual pod-security enforcement. audit/warn run at "restricted" for
-# free, non-blocking visibility (audit log + kubectl warnings) until
-# Kyverno policies are proven out. See kubernetes/apps/security/kyverno.
+# PodSecurity (CIS 5.2.x): a namespace without a label of its own enforces
+# "baseline". Namespaces that need host access carry an explicit
+# pod-security.kubernetes.io/enforce label with the reason in their
+# namespace.yaml. audit/warn stay at "restricted" for visibility.
 configuration:
   apiVersion: pod-security.admission.config.k8s.io/v1alpha1
   kind: PodSecurityConfiguration
   defaults:
-    enforce: privileged
+    enforce: baseline
     enforce-version: latest
     audit: restricted
     audit-version: latest
@@ -58,12 +58,9 @@ configuration:
   exemptions:
     usernames: []
     runtimeClasses: []
-    # kube-system is added by Talos automatically — listing it here
-    # too causes a duplicate entry in the rendered config.
-    namespaces:
-      - falco
-      - monitoring
-      - logging
+    # Talos adds kube-system automatically; listing it here too causes a
+    # duplicate entry in the rendered config.
+    namespaces: []
 ---
 apiVersion: v1alpha1
 kind: KubeAPIServerConfig
