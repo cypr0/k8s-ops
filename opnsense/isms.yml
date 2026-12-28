@@ -36,21 +36,27 @@
           changed_when: false
           diff: false
 
+        # Raw, because the firewall prints the LDAP attributes of the account
+        # before the output of the command, which breaks the JSON of a module.
+        # Only the lines from the script ("isms> ") are shown.
         # The first run may wait minutes for the firmware check.
         - name: "{{ 'Compare' if ansible_check_mode else 'Install and write a summary' }}"
-          ansible.builtin.command:
-            argv:
-              - /bin/sh
-              - "{{ upload.path }}/isms-install.sh"
-              - "{{ 'check' if ansible_check_mode else 'install' }}"
+          ansible.builtin.raw: /bin/sh {{ upload.path }}/isms-install.sh {{ 'check' if ansible_check_mode else 'install' }}
           become: true
           check_mode: false
           register: result
-          changed_when: result.stdout_lines | select('match', 'changed:') | length > 0
+          failed_when: false
+          changed_when: result.stdout_lines | default([]) | select('match', 'isms> changed:') | length > 0
 
         - name: Result
           ansible.builtin.debug:
-            msg: "{{ result.stdout_lines }}"
+            msg: "{{ result.stdout_lines | default([]) | select('match', 'isms> ') | map('regex_replace', '^isms> ', '') | list }}"
+
+        - name: Did it work?
+          ansible.builtin.assert:
+            that: result.stdout_lines | default([]) | select('match', 'isms> done') | length > 0
+            fail_msg: "{{ result.msg | default('') or 'The script stopped early, see the lines above.' }}"
+            quiet: true
 
       always:
         - name: Remove the upload folder
