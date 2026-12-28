@@ -46,9 +46,10 @@ entries:
         # kubelogin's authcode flow uses the bare --listen-address as the
         # redirect URI (no /callback path), and may bind to either the
         # literal hostname or 127.0.0.1 depending on OS/version — regex
-        # covers both, with or without a trailing slash.
+        # covers both, with or without a trailing slash. HTTPS because the
+        # browser refuses plain HTTP, see docs/apps/oidc-rbac.md.
         - matching_mode: regex
-          url: ^http://(localhost|127\.0\.0\.1):8000/?$
+          url: ^https://(localhost|127\.0\.0\.1):18000/?$
       access_code_validity: minutes=1
       access_token_validity: minutes=10
       refresh_token_validity: days=30
@@ -80,8 +81,7 @@ entries:
           - - scope_name
             - kubernetes
   # ── Application ───────────────────────────────────────────────────────
-  -
-
+  - #magic___^_^___line
     model: authentik_core.application
     id: kubernetes-app
     identifiers:
