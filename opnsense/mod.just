@@ -12,7 +12,7 @@ cronjob := source_directory() / '../kubernetes/apps/security/isms-collector/v2/c
 default:
     just opnsense -l
 
-[doc('Install the ISMS summary script on the firewall, at the version the collector uses (add --check to only compare)')]
+[doc('Install the ISMS summary script, SSH banner and login message on the firewall (add --check to only compare)')]
 [group('opnsense')]
 [script]
 isms *args:

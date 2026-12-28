@@ -1,11 +1,12 @@
 ---
-# The local ISMS summary of the firewall (docs/apps/isms-collector.md). The
-# files come from isms/tooling; `just opnsense isms` passes their folder.
+# What the ISMS needs on the firewall and OPNsense has no setting for: the local
+# summary (docs/apps/isms-collector.md), the SSH banner and the login message.
+# The summary comes from isms/tooling; `just opnsense isms` passes their folder.
 #
 # Only one task may use sudo: the firewall checks the password together with a
 # TOTP code, and authentik accepts each code once. Hence the shell script, and
 # no async, which would call sudo again for every poll.
-- name: ISMS summary on OPNsense
+- name: ISMS files on OPNsense
   hosts: all
   gather_facts: false
   vars:
@@ -31,7 +32,7 @@
           loop:
             - "{{ src }}/isms_opn_summary.py"
             - "{{ src }}/actions_isms.conf"
-            - "{{ playbook_dir }}/isms-install.sh"
+            - "{{ playbook_dir }}/files/"
           check_mode: false
           changed_when: false
           diff: false
@@ -41,7 +42,7 @@
         # Only the lines from the script ("isms> ") are shown.
         # The first run may wait minutes for the firmware check.
         - name: "{{ 'Compare' if ansible_check_mode else 'Install and write a summary' }}"
-          ansible.builtin.raw: /bin/sh {{ upload.path }}/isms-install.sh {{ 'check' if ansible_check_mode else 'install' }}
+          ansible.builtin.raw: /bin/sh {{ upload.path }}/install.sh {{ 'check' if ansible_check_mode else 'install' }}
           become: true
           check_mode: false
           register: result
