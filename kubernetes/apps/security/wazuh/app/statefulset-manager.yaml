@@ -25,7 +25,7 @@ spec:
         # agent out: an agent the manager does not know enrolls again under a
         # new ID. Set to "yes" only after the 4.x identities are imported; the
         # restart this causes is the one the import needs anyway.
-        agents-admitted: "no"
+        agents-admitted: "yes"
     spec:
       automountServiceAccountToken: false
       # Starts as root, no fsGroup: see statefulset-indexer.yaml.

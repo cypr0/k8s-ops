@@ -18,6 +18,8 @@ data:
                                indices since v5)
         role   isms_collector  exactly that policy
         user   isms-collector  exactly that role; password from 1Password
+        rules  oidc_*          Authentik group -> built-in API role, for the people who
+                               log in to the dashboard (it calls the API as them)
 
       Wazuh indexer (OpenSearch security REST API)
         role        isms_collector  search on the findings, vulnerability, SCA and package streams
@@ -66,6 +68,8 @@ data:
     FLS_VULNS = ["wazuh.agent.name", "vulnerability.id", "vulnerability.severity", "vulnerability.detected_at"]
     FLS_SCA = ["wazuh.agent.name", "check.*", "policy.*"]
     FLS_PACKAGES = ["wazuh.agent.name", "package.name", "package.version"]
+    OIDC_RULES = {"oidc_admins": ("Wazuh Admins", "administrator"),
+                  "oidc_users": ("Wazuh Users", "readonly")}
     LIVENESS_USER = "siem-liveness"
     LIVENESS_ROLE = "siem_liveness"
 
@@ -181,6 +185,27 @@ data:
             print(f"api: {len(extra)} other roles removed from {USER}")
         print(f"api: {USER} -> {ROLE} (agent:read) ok")
 
+    def converge_api_rules():
+        """The dashboard calls the API with run_as: these rules turn the group in the
+        OIDC token (the same groups as in roles_mapping.yml) into an API role."""
+        tok = api_token(os.environ["WAZUH_ADMIN_USER"], os.environ["WAZUH_ADMIN_PASSWORD"])
+        for name, (group, role_name) in OIDC_RULES.items():
+            want = {"FIND": {"backend_roles": group}}
+            rule = find("/security/rules", "name", name, tok)
+            if rule is None:
+                rule = api("POST", "/security/rules", tok, {"name": name, "rule": want})["affected_items"][0]
+                print(f"api: rule {name} created")
+            elif rule.get("rule") != want:
+                api("PUT", f"/security/rules/{rule['id']}", tok, {"rule": want})
+                print(f"api: rule {name} updated")
+            role = find("/security/roles", "name", role_name, tok)
+            if role is None:
+                sys.exit(f"built-in API role {role_name} is missing")
+            if rule["id"] not in role.get("rules", []):
+                api("POST", f"/security/roles/{role['id']}/rules?rule_ids={rule['id']}", tok)
+                print(f"api: rule {name} linked to role {role_name}")
+            print(f"api: group {group} -> {role_name} ok")
+
     # ---- Wazuh indexer ----------------------------------------------------------
 
     def converge_indexer():
@@ -221,10 +246,11 @@ data:
             "tenant_permissions": []})
         call(IDX, IDX_TLS, "PUT", f"{sec}/internalusers/{LIVENESS_USER}", auth, {
             "password": os.environ["SIEM_LIVENESS_PASSWORD"], "backend_roles": [],
-            "description": "Gatus alert-flow liveness (monitoring/gatus), read only; written by the wazuh-setup Job"})
+            "description": "Gatus event-flow liveness (monitoring/gatus), read only; written by the wazuh-setup Job"})
         call(IDX, IDX_TLS, "PUT", f"{sec}/rolesmapping/{LIVENESS_ROLE}", auth, {"users": [LIVENESS_USER]})
         print(f"indexer: {LIVENESS_USER} -> {LIVENESS_ROLE} (search on wazuh-events-v5-*, FLS @timestamp) ok")
 
     if __name__ == "__main__":
         converge_indexer()
         converge_api()
+        converge_api_rules()
