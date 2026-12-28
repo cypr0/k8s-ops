@@ -1,0 +1,371 @@
+{
+  "id": "DestatisIndex001",
+  "name": "Destatis: Preisindizes",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 10 * * 1,3,5"
+            }
+          ]
+        }
+      },
+      "name": "Mo, Mi, Fr",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "2eb4003b-1d41-5cbe-8182-01f5da0759c4"
+    },
+    {
+      "parameters": {
+        "jsCode": "// One item per GENESIS table. Only public tables are requested; nothing about\n// the household or the flats leaves the cluster.\nconst jahr = new Date().getFullYear();\nconst land = '05'; // Bundesland for the rent index (05 = Nordrhein-Westfalen)\nreturn [\n  { reihe: 'vpi', name: '61111-0002', startyear: 2015 },            // consumer price index, months\n  { reihe: 'coicop', name: '61111-0004', startyear: jahr - 3 },     // by purpose, months (~21,000 values, limit 40,000)\n  { reihe: 'miete', name: '61111-0021', startyear: 2015, land },    // net cold rents by Bundesland, months\n  { reihe: 'haeuser', name: '61262-0002', startyear: 2015 },        // house prices, quarters\n].map(json => ({ json }));\n"
+      },
+      "name": "Konfiguration",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "f45f0d7c-3462-54b8-b181-9c78d86df024"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://genesis.destatis.de/genesisWS/rest/2020/data/tablefile",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "name",
+              "value": "={{ $json.name }}"
+            },
+            {
+              "name": "startyear",
+              "value": "={{ $json.startyear }}"
+            },
+            {
+              "name": "compress",
+              "value": "true"
+            },
+            {
+              "name": "format",
+              "value": "ffcsv"
+            },
+            {
+              "name": "language",
+              "value": "de"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 180000,
+          "batching": {
+            "batch": {
+              "batchSize": 1,
+              "batchInterval": 2000
+            }
+          },
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "name": "Tabelle abrufen",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "id": "ee5d47f7-96a2-5adb-9100-eec82f7c91f3",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "DestatisApi00001",
+          "name": "Destatis GENESIS (n8n)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "jsCode": "// GENESIS answers a table with a zip and every problem with a JSON status,\n// also under HTTP 200. Turn the latter into a readable error.\nconst plan = $('Konfiguration').all(), out = [];\nfor (const [i, item] of $input.all().entries()) {\n  const buf = await this.helpers.getBinaryDataBuffer(i, 'data');\n  if (buf[0] !== 0x50 || buf[1] !== 0x4b) {\n    const text = buf.toString('utf8');\n    let s; try { const j = JSON.parse(text); s = j.Status?.Content || j.Status || text; } catch (e) { s = text; }\n    throw new Error(`Destatis ${plan[i].json.name}: ${String(typeof s === 'string' ? s : JSON.stringify(s)).slice(0, 300)}`);\n  }\n  out.push({ json: plan[i].json, binary: { data: { ...item.binary.data, fileExtension: 'zip', mimeType: 'application/zip' } }, pairedItem: i });\n}\nreturn out;\n"
+      },
+      "name": "Antwort prüfen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "id": "6b7ab39b-3250-58da-abd6-15452f999477"
+    },
+    {
+      "parameters": {
+        "operation": "decompress",
+        "binaryPropertyName": "data",
+        "outputPrefix": "file_"
+      },
+      "name": "Entpacken",
+      "type": "n8n-nodes-base.compression",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        0
+      ],
+      "id": "e655b64b-6c18-5dda-b71b-335374cf39db"
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "binaryPropertyName": "file_0",
+        "destinationKey": "text",
+        "options": {}
+      },
+      "name": "Text lesen",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        0
+      ],
+      "id": "dd9dee06-266d-5e7c-9143-1fc36e45bef2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Flat CSV (ffcsv) to one row per series. Every run replaces a series as a\n// whole: Destatis rebases indices (2020=100 -> 2025=100), so old and new\n// values must never be mixed.\nconst plan = $('Konfiguration').all().map(i => i.json), out = [];\nconst zeile = l => { const o = []; let f = '', q = false; for (const ch of l) { if (ch === '\"') q = !q; else if (ch === ';' && !q) { o.push(f); f = ''; } else f += ch; } o.push(f); return o; };\nfor (const [i, item] of $input.all().entries()) {\n  const p = plan[i], z = String(item.json.text || '').replace(/^\\ufeff/, '').split(/\\r?\\n/).filter(Boolean);\n  const k = zeile(z[0] || ''), g = n => k.indexOf(n), serien = {};\n  if (g('time') < 0 || g('value') < 0) throw new Error(`Destatis ${p.name}: unbekanntes Format (${k.slice(0, 6).join(', ')})`);\n  const achsen = k.map((n, c) => /^\\d+_variable_code$/.test(n) ? [c, g(n.replace('_code', '_attribute_code'))] : null).filter(Boolean);\n  for (const l of z.slice(1)) {\n    const r = zeile(l), roh = r[g('value')], wert = /^-?[\\d.]*\\d(,\\d+)?$/.test(roh) ? Number(roh.replace(/\\./g, '').replace(',', '.')) : NaN;\n    const einheit = r[g('value_unit')] || '';\n    if (!(wert > 0) || !/=\\s*100/.test(einheit)) continue; // skips gaps and the change rates in percent\n    const a = Object.fromEntries(achsen.map(([c, v]) => [r[c], r[v]]));\n    const jahr = String(r[g('time')]).slice(0, 4), t = a.MONAT ? `${jahr}-${a.MONAT.slice(-2)}` : a.QUARTG ? `${jahr}-Q${a.QUARTG.slice(-1)}` : null;\n    if (!t) continue;\n    let code = '';\n    if (p.reihe === 'coicop') { code = Object.entries(a).filter(([n, v]) => /^CC13A/.test(n) && v).map(([, v]) => v).pop() || ''; if (!/^CC13-\\d{2,3}$/.test(code)) continue; }\n    if (p.reihe === 'miete' && a.DLAND !== p.land) continue;\n    if (p.reihe === 'haeuser' && !String(r[g('value_variable_code')]).startsWith('PRE038')) continue; // existing homes\n    const s = serien[code] = serien[code] || { einheit, daten: {} };\n    if (s.daten[t] !== undefined && s.daten[t] !== wert) throw new Error(`Destatis ${p.name}: zwei Werte für ${code || p.reihe} ${t}`);\n    s.daten[t] = wert;\n  }\n  if (Object.keys(serien).length < (p.reihe === 'coicop' ? 40 : 1)) throw new Error(`Destatis ${p.name}: nur ${Object.keys(serien).length} Reihen gelesen`);\n  for (const [code, s] of Object.entries(serien)) { const t = Object.keys(s.daten).sort();\n    out.push({ json: { schluessel: code ? `${p.reihe}:${code}` : p.reihe, tabelle: p.name, einheit: s.einheit, bis: t[t.length - 1], daten: JSON.stringify(s.daten), geladen: new Date().toISOString() } }); }\n}\nreturn out;\n"
+      },
+      "name": "Reihen lesen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "id": "607882db-1343-5945-b75f-9b6c1f14002b"
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "destatis_index",
+        "columns": {
+          "column": [
+            {
+              "name": "schluessel",
+              "type": "string"
+            },
+            {
+              "name": "tabelle",
+              "type": "string"
+            },
+            {
+              "name": "einheit",
+              "type": "string"
+            },
+            {
+              "name": "bis",
+              "type": "string"
+            },
+            {
+              "name": "daten",
+              "type": "string"
+            },
+            {
+              "name": "geladen",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "name": "Tabelle destatis_index",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        0
+      ],
+      "id": "4b5e8724-127f-5dae-936c-689076b2fe6d",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "return $('Reihen lesen').all();"
+      },
+      "name": "Reihen",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1760,
+        0
+      ],
+      "id": "9a0c4198-638e-5057-8630-f7a67d70b440"
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "destatis_index"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "schluessel",
+              "condition": "eq",
+              "keyValue": "={{ $json.schluessel }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "name": "Reihen speichern",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        0
+      ],
+      "id": "f2a07a8f-037f-5d8c-bb33-4786fbe77ac0"
+    }
+  ],
+  "connections": {
+    "Mo, Mi, Fr": {
+      "main": [
+        [
+          {
+            "node": "Konfiguration",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Konfiguration": {
+      "main": [
+        [
+          {
+            "node": "Tabelle abrufen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tabelle abrufen": {
+      "main": [
+        [
+          {
+            "node": "Antwort prüfen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Antwort prüfen": {
+      "main": [
+        [
+          {
+            "node": "Entpacken",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entpacken": {
+      "main": [
+        [
+          {
+            "node": "Text lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text lesen": {
+      "main": [
+        [
+          {
+            "node": "Reihen lesen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reihen lesen": {
+      "main": [
+        [
+          {
+            "node": "Tabelle destatis_index",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tabelle destatis_index": {
+      "main": [
+        [
+          {
+            "node": "Reihen",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reihen": {
+      "main": [
+        [
+          {
+            "node": "Reihen speichern",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/Berlin",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "Fehlermeldung001"
+  },
+  "pinData": {},
+  "tags": []
+}
