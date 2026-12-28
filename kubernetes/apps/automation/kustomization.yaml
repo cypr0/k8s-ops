@@ -13,3 +13,4 @@ resources:
   - ./config-backup/ks.yaml
   - ./pve-audit/ks.yaml
   - ./dnssrv-ansible/ks.yaml
+  - ./fritzbox-audit/ks.yaml

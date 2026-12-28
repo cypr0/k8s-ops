@@ -1,0 +1,68 @@
+---
+# Checks the FRITZ!Box every morning and fails on any difference (alert
+# KubeJobFailed). Reads only.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: fritzbox-audit
+spec:
+  schedule: "15 7 * * *"
+  timeZone: Europe/Berlin
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 300
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: fritzbox-audit
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: audit
+              image: python:3.15-alpine
+              command:
+                - "python3"
+                - "-I"
+                - "/scripts/audit.py"
+              env:
+                - name: FRITZ_HOST
+                  value: 192.168.40.1
+                # SHA-256 of the self-signed certificate. If it changes, the
+                # Job stops before the login and prints the new one.
+                - name: FRITZ_FINGERPRINT
+                  value: dfa2ef420c1085b6660af521851db8d7c6a1dd18a6467e14c53d9f829edf6b94
+              envFrom:
+                - secretRef:
+                    name: fritzbox-audit
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - "ALL"
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  memory: 128Mi
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: fritzbox-audit
