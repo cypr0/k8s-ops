@@ -18,6 +18,13 @@ spec:
         app: wazuh-dashboard
     spec:
       automountServiceAccountToken: false
+      # CoreDNS autopath answers the first search-domain query, so Cilium never
+      # sees the bare name "openrouter.ai" and the toFQDNs rule does not match.
+      # ndots:1 asks for the bare name first.
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
       # Starts as root, no fsGroup: see statefulset-indexer.yaml.
       initContainers:
         # The entrypoint writes into opensearch_dashboards.yml and creates the
