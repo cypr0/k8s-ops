@@ -13,12 +13,13 @@ import hashlib
 import http.client
 import os
 import re
-import secrets
 import ssl
 import sys
+import urllib.error
+import urllib.request
 from xml.sax.saxutils import unescape
 
-HOST, PORT = os.environ["FRITZ_HOST"], 49443
+BASE = f"https://{os.environ['FRITZ_HOST']}:49443"
 
 # name: (control URL, service, action, value)
 QUERIES = {
@@ -81,61 +82,57 @@ DECLARED = {
 }
 
 
-def request(method, path, body, headers):
-    ctx = ssl.create_default_context()
-    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE  # replaced by the pinned fingerprint
-    c = http.client.HTTPSConnection(HOST, PORT, timeout=30, context=ctx)
-    c.connect()
-    seen = hashlib.sha256(c.sock.getpeercert(binary_form=True)).hexdigest()
-    if seen != os.environ["FRITZ_FINGERPRINT"].replace(":", "").lower():
-        sys.exit(f"certificate of the box has changed, new fingerprint: {seen}")
-    c.request(method, path, body, headers)
-    r = c.getresponse()
-    return r.status, r.headers, r.read()
+class Pinned(http.client.HTTPSConnection):
+    """Accepts exactly the certificate with the declared fingerprint."""
+
+    def connect(self):
+        super().connect()
+        seen = hashlib.sha256(self.sock.getpeercert(binary_form=True)).hexdigest()
+        if seen != os.environ["FRITZ_FINGERPRINT"].replace(":", "").lower():
+            sys.exit(f"certificate of the box has changed, new fingerprint: {seen}")
 
 
-def md5(text):
-    return hashlib.md5(text.encode(), usedforsecurity=False).hexdigest()
+class PinnedHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        ctx = ssl.create_default_context()
+        ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE  # Pinned checks instead
+        return self.do_open(Pinned, req, context=ctx)
 
 
-def authorized(method, path, body, headers):
+def opener():
     """HTTP digest login; the box offers nothing else."""
-    status, h, data = request(method, path, body, headers)
-    if status != 401:
-        return status, data
-    asked = dict(re.findall(r'(\w+)="?([^",]+)"?', h["WWW-Authenticate"]))
-    user, cnonce = os.environ["FRITZ_USER"], secrets.token_hex(8)
-    a1 = md5(f"{user}:{asked['realm']}:{os.environ['FRITZ_PASSWORD']}")
-    answer = md5(f"{a1}:{asked['nonce']}:00000001:{cnonce}:auth:{md5(f'{method}:{path}')}")
-    login = (f'Digest username="{user}", realm="{asked["realm"]}", nonce="{asked["nonce"]}", uri="{path}", '
-             f'qop=auth, nc=00000001, cnonce="{cnonce}", response="{answer}"')
-    status, h, data = request(method, path, body, {**headers, "Authorization": login})
-    if status == 401:
-        sys.exit("login refused")
-    return status, data
+    logins = urllib.request.HTTPPasswordMgrWithDefaultRealm()
+    logins.add_password(None, BASE, os.environ["FRITZ_USER"], os.environ["FRITZ_PASSWORD"])
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), PinnedHandler(),
+                                       urllib.request.HTTPDigestAuthHandler(logins))
 
 
-def action(url, service, name):
+def action(box, url, service, name):
     kind = f"urn:dslforum-org:service:{service}"
     body = ('<?xml version="1.0" encoding="utf-8"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
             's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body>'
             f'<u:{name} xmlns:u="{kind}"/></s:Body></s:Envelope>')
-    status, data = authorized("POST", f"/upnp/control/{url}", body.encode(),
-                              {"Content-Type": 'text/xml; charset="utf-8"', "SOAPAction": f"{kind}#{name}"})
-    text = data.decode(errors="replace")
-    if status != 200:
+    req = urllib.request.Request(f"{BASE}/upnp/control/{url}", body.encode(), {
+        "Content-Type": 'text/xml; charset="utf-8"', "SOAPAction": f"{kind}#{name}"})
+    try:
+        with box.open(req, timeout=30) as r:
+            text = r.read().decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            sys.exit("login refused")
+        text = e.read().decode(errors="replace")
         code = re.search(r"<errorCode>(\d+)", text)
         why = re.search(r"<errorDescription>([^<]*)", text)
-        return {"error": f"{code[1] if code else status} {why[1] if why else ''}".strip()}
+        return {"error": f"{code[1] if code else e.code} {why[1] if why else ''}".strip()}
     return {k: unescape(v) for k, v in re.findall(r"<(New[^>/ ]+)>([^<]*)</", text)}
 
 
 def settings():
-    answers, out = {}, {}
+    box, answers, out = opener(), {}, {}
     for name, (url, service, act, field) in QUERIES.items():
         key = (url, act)
         if key not in answers:
-            answers[key] = action(url, service, act)
+            answers[key] = action(box, url, service, act)
         a = answers[key]
         out[name] = f"error {a['error']}" if "error" in a else a.get(field, "missing")
     # The list holds account names: only count them.
