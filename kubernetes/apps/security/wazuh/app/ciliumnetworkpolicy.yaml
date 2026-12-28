@@ -28,6 +28,15 @@ spec:
               protocol: TCP
             - port: "1517"
               protocol: TCP
+    # The agent that forwards the cluster's own events.
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": wazuh
+            app: wazuh-syslog
+      toPorts:
+        - ports:
+            - port: "1517"
+              protocol: TCP
     # Wazuh API
     - fromEndpoints:
         - matchLabels:
@@ -304,4 +313,47 @@ spec:
       toPorts:
         - ports:
             - port: "55000"
+              protocol: TCP
+---
+# Cluster events: syslog in from Falcosidekick and Fluent Bit, the agent channel
+# out to the manager.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: wazuh-syslog
+  namespace: wazuh
+spec:
+  endpointSelector:
+    matchLabels:
+      app: wazuh-syslog
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": falco
+            app.kubernetes.io/name: falcosidekick
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": monitoring
+            app.kubernetes.io/name: fluent-bit
+      toPorts:
+        - ports:
+            - port: "5514"
+              protocol: UDP
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": wazuh
+            app: wazuh-manager
+      toPorts:
+        - ports:
+            - port: "1517"
               protocol: TCP

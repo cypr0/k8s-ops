@@ -52,20 +52,48 @@ until the agents were connected to v5**.
   vulnerabilities or active response. OPNsense stays on 4.x: there is no v5
   agent for BSD.
 
-### Not ported yet
-
-Rules, decoders and notifications have a new format and live in the indexer.
-The v4 versions are in Git before v5 (`75148776`,
-`kubernetes/apps/security/wazuh/app/`).
+### Not ported
 
 | v4 | v5 |
 | --- | --- |
-| 44 rules (`local_rules.xml`) | detection rules (Sigma format), moved through the spaces draft → test → custom |
-| 8 decoders | YAML decoders |
-| IOC lists (`cronjob-ioc-feeds.yaml`) | Wazuh CTI ships IOCs; own feeds would become KVDBs |
-| VirusTotal lookups | no equivalent; IOC enrichment from Wazuh CTI |
-| Quarantine on the MacBook | active-response channel plus monitor; the script needs a new input format and a v5 agent |
-| Syslog input 514/UDP (Falcosidekick, Kubernetes API audit) | removed from the manager; needs a receiver with an agent behind the Service `wazuh-syslog`. Until then the datagrams are dropped (Falco events still reach Loki) |
+| VirusTotal lookups | no equivalent; hashes are looked up in Wazuh's own threat feed |
+| "SSH login from a listed attacker" | the feed lists addresses with their port, so a client address never matches |
+| Quarantine on the MacBook | open: active-response channel plus monitor, the script needs a new input format |
+
+## Own decoders and rules
+
+`config/ruleset/` holds them as code; the setup Job loads them into the space
+`custom`, which runs next to Wazuh's `standard` space.
+
+| Integration | Events | Rules |
+| --- | --- | --- |
+| `opnsense` | packet filter, DNS queries, logins, Suricata alerts | traffic to and lookups of known malicious targets, logins, IDS alerts caused from inside |
+| `falco` | Falco alerts | by priority; known malicious targets |
+| `kube-audit` | Kubernetes API audit, prefiltered by Fluent Bit | RBAC and webhook changes outside Flux, exec, secrets, denied and anonymous requests |
+| `isms` | summary lines of Proxmox and OPNsense | none |
+
+- **Own instead of shipped:** the shipped `pfsense` decoder does not know
+  OPNsense's line format, `suricata` rates internet scans as high, and
+  `kubernetes` loses the verb. They stay disabled.
+- **How a change goes live:** `ruleset.py` rebuilds `draft`, promotes it to `test`,
+  checks the lines in `samples.py`, and only then promotes to `custom`. A failed
+  sample leaves the running rules alone; see `kubectl logs job/wazuh-setup -c ruleset`.
+- A rule only runs if a *detector* lists it. The Job maintains one per
+  integration. The manager picks up new decoders within a few minutes.
+- **Counting** ("six failed logins") is not possible in a rule. Those are monitors
+  (`COUNTS` in `alerts.py`).
+- **Test it:** open a TCP connection to `192.0.2.100:31337` from inside the LAN.
+  The address is Wazuh's own entry in the threat feed and exists nowhere.
+
+### Cluster events
+
+The v5 manager has no syslog input. `statefulset-syslog.yaml` receives Falco and
+Kubernetes audit events on the Service `wazuh-syslog` and passes them on through
+its own agent, `k8s-events.${SECRET_DOMAIN}`. The agent's identity is on the
+volume. If the volume is lost, the agent has to enroll again: create a token in
+the manager pod (`wazuh-manager-authd --create-enrollment-token --address
+192.168.10.111 --ttl 30m --max-uses 1 --embed-ca`), store it as key `token` in
+the Secret `wazuh-syslog-enrollment`, restart the pod and delete the Secret.
 
 ## Repo layout
 
@@ -79,8 +107,10 @@ The v4 versions are in Git before v5 (`75148776`,
 | `kubernetes/apps/security/wazuh/app/configmap-dashboard.yaml` | `opensearch_dashboards.yml` — OIDC, plain-HTTP backend, API connection |
 | `kubernetes/apps/security/wazuh/app/externalsecret*.yaml` | Credentials, OIDC client |
 | `kubernetes/apps/security/wazuh/app/service-agents.yaml` | The LoadBalancer agents connect to |
-| `kubernetes/apps/security/wazuh/app/ciliumnetworkpolicy.yaml` | Four policies (manager, indexer, dashboard, setup Job) |
-| `kubernetes/apps/security/wazuh/config/job-setup.yaml` | Pushes the security configuration and converges the read-only accounts (`isms-access.py`) and the Pushover alerts (`alerts.py`), both in `configmap-setup.yaml` |
+| `kubernetes/apps/security/wazuh/app/ciliumnetworkpolicy.yaml` | Five policies (manager, indexer, dashboard, setup Job, syslog receiver) |
+| `kubernetes/apps/security/wazuh/config/job-setup.yaml` | Pushes the security configuration and converges the read-only accounts (`isms-access.py`) and the Pushover alerts (`alerts.py`), both in `configmap-setup.yaml`; loads the own rules |
+| `kubernetes/apps/security/wazuh/config/ruleset/` | Own decoders and rules (`content.py`), test lines (`samples.py`), loader (`ruleset.py`) |
+| `kubernetes/apps/security/wazuh/app/statefulset-syslog.yaml`, `syslog/receiver.py` | Receiver for Falco and Kubernetes audit events |
 | `kubernetes/apps/security/authentik/app/blueprints/09-wazuh-oidc.yaml` | Authentik provider, application, groups |
 
 ## Secrets
@@ -142,14 +172,19 @@ delete anything. `wazuh-states-*` holds the current state and is not expired.
 
 ## Alerts
 
-The setup Job writes a notification channel `pushover` and two monitors,
-`pushover-critical` and `pushover-high` (`alerts.py`). They check the findings
-every minute:
+The setup Job writes a notification channel `pushover` and its monitors
+(`alerts.py`). `pushover-critical` and `pushover-high` check the findings every
+minute:
 
 - One message per rule and agent when the first finding appears, then at most
   one reminder a day while findings keep coming.
 - After 6 hours without a finding the group closes and the next one alerts again.
 - Medium and lower findings only show up in the dashboard.
+- Not reported: "Firewall rule deleted" caused by the user `ansible`; ufw rebuilds
+  its chains in every nightly run.
+
+`count-opnsense-logins` (6 failed logins) and `count-k8s-denied` (10 denied
+requests) count events per user over 5 minutes.
 
 Changes made in the dashboard are overwritten by the next run of the Job. v5
 allows 10 own monitors.
@@ -331,6 +366,6 @@ and has to be removed by hand in the dashboard (*Agents*).
 
 ## TODOs / unknowns
 
-- Everything under [Not ported yet](#not-ported-yet).
+- Quarantine on the MacBook, see [Not ported](#not-ported).
 - The ISMS collector still queries the v4 indices and API.
 - `client.keys` is not backed up; see Storage.

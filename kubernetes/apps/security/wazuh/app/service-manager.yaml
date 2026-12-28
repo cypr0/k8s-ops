@@ -37,8 +37,7 @@ spec:
       targetPort: 55000
 ---
 # Remote syslog of the in-cluster senders (Falcosidekick, Fluent Bit). The v5
-# manager has no syslog input any more; a separate receiver (app: wazuh-syslog)
-# takes over. Without one, the datagrams are dropped.
+# manager has no syslog input any more, statefulset-syslog.yaml takes over.
 apiVersion: v1
 kind: Service
 metadata:
@@ -52,5 +51,5 @@ spec:
   ports:
     - name: syslog
       port: 514
-      targetPort: 514
+      targetPort: 5514
       protocol: UDP

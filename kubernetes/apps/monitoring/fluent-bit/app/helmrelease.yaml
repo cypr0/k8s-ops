@@ -225,9 +225,7 @@ spec:
             Retry_Limit      5
 
         # ── Wazuh (Kubernetes API audit, security-relevant events only) ──
-        # BSD/RFC3164 framing on purpose: Wazuh's pre-decoder recognises that
-        # header and sets program_name "kube-audit", which its local decoder
-        # keys on. Syslog_MaxSize raised from the 1 KiB default, which would
+        # The receiver drops the syslog header. Syslog_MaxSize raised from the 1 KiB default, which would
         # cut audit events in half.
         [OUTPUT]
             Name                syslog

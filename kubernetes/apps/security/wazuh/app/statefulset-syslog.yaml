@@ -1,0 +1,107 @@
+---
+# Events of the in-cluster senders (Falcosidekick, Fluent Bit's Kubernetes API
+# audit) for Wazuh. The v5 manager only talks to agents, so this pod is one:
+# receiver.py writes the datagrams to a file that the agent next to it reads.
+#
+# The agent's identity is on the volume. It enrolls once, with a one-time token
+# in the Secret wazuh-syslog-enrollment (docs/apps/wazuh.md, "Cluster events").
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: wazuh-syslog
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  serviceName: wazuh-syslog
+  selector:
+    matchLabels:
+      app: wazuh-syslog
+  template:
+    metadata:
+      labels:
+        app: wazuh-syslog
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: receiver
+          image: python:3.15-alpine
+          command:
+            - "python3"
+            - "-I"
+            - "/scripts/receiver.py"
+          env:
+            - name: PYTHONUNBUFFERED
+              value: "1"
+          ports:
+            - name: syslog
+              containerPort: 5514
+              protocol: UDP
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - "ALL"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: events
+              mountPath: /events
+        # Starts as root and drops privileges per daemon, like the manager.
+        - name: agent
+          image: wazuh/wazuh-agent:5.0.0
+          env:
+            - name: WAZUH_AGENT_NAME
+              value: "k8s-events.${SECRET_DOMAIN}"
+            - name: WAZUH_ENROLLMENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: wazuh-syslog-enrollment
+                  key: token
+                  optional: true
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 20m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: identity
+              mountPath: /var/ossec/etc
+            - name: events
+              mountPath: /events
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: wazuh-syslog-receiver
+        - name: events
+          emptyDir:
+            sizeLimit: 128Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: identity
+      spec:
+        accessModes:
+          - "ReadWriteOnce"
+        storageClassName: zfs-nfs
+        resources:
+          requests:
+            storage: 100Mi
