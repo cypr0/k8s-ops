@@ -1,0 +1,32 @@
+---
+# Local disk of k8s-wrk-3 instead of NFS. Wazuh 5.0 refreshes the index after
+# every single rule it loads; on NFS that never finishes, no rule becomes active
+# and no event is indexed (https://github.com/wazuh/wazuh-indexer/issues/2244).
+#
+# The directory is a Talos user volume (talos/talconfig.yaml). If it is missing,
+# the pod stays in ContainerCreating instead of starting on an empty directory.
+# Consequence: the indexer only runs on this node and pauses while it reboots.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: wazuh-indexer-local
+spec:
+  capacity:
+    storage: 30Gi
+  accessModes:
+    - "ReadWriteOnce"
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: wazuh-indexer-local
+  claimRef:
+    namespace: wazuh
+    name: local-wazuh-indexer-0
+  local:
+    path: /var/mnt/wazuh-indexer
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - "k8s-wrk-3"

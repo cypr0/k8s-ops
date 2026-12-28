@@ -5,4 +5,5 @@ kind: Kustomization
 resources:
   - ./configmap-setup.yaml
   - ./externalsecret-isms-collector.yaml
+  - ./externalsecret-pushover.yaml
   - ./job-setup.yaml

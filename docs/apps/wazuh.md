@@ -43,7 +43,8 @@ until the agents were connected to v5**.
   checksums). The StorageClass deletes a volume together with its claim.
 - **v4 alerts** can be copied over with a reindex from a temporary 4.14
   indexer on the old volume.
-- **Agents** kept their IDs and keys (`wazuh-migrate-identity.py`). The gate for
+- **Agents** kept their IDs and keys (imported on 2026-12-28 with Wazuh's
+  `wazuh-migrate-identity.py`). The gate for
   that is the pod label `agents-admitted` in `statefulset-manager.yaml`: only
   `"yes"` gives the `wazuh-agents` Service an endpoint. An agent that reaches a
   manager which does not know it enrolls again under a new ID.
@@ -62,7 +63,6 @@ The v4 versions are in Git before v5 (`75148776`,
 | 44 rules (`local_rules.xml`) | detection rules (Sigma format), moved through the spaces draft → test → custom |
 | 8 decoders | YAML decoders |
 | IOC lists (`cronjob-ioc-feeds.yaml`) | Wazuh CTI ships IOCs; own feeds would become KVDBs |
-| `custom-pushover` | notification channel (webhook) plus alerting monitors |
 | VirusTotal lookups | no equivalent; IOC enrichment from Wazuh CTI |
 | Quarantine on the MacBook | active-response channel plus monitor; the script needs a new input format and a v5 agent |
 | Syslog input 514/UDP (Falcosidekick, Kubernetes API audit) | removed from the manager; needs a receiver with an agent behind the Service `wazuh-syslog`. Until then the datagrams are dropped (Falco events still reach Loki) |
@@ -80,7 +80,7 @@ The v4 versions are in Git before v5 (`75148776`,
 | `kubernetes/apps/security/wazuh/app/externalsecret*.yaml` | Credentials, OIDC client |
 | `kubernetes/apps/security/wazuh/app/service-agents.yaml` | The LoadBalancer agents connect to |
 | `kubernetes/apps/security/wazuh/app/ciliumnetworkpolicy.yaml` | Four policies (manager, indexer, dashboard, setup Job) |
-| `kubernetes/apps/security/wazuh/config/job-setup.yaml` | Pushes the security configuration and converges the read-only accounts (`isms-access.py` in `configmap-setup.yaml`) |
+| `kubernetes/apps/security/wazuh/config/job-setup.yaml` | Pushes the security configuration and converges the read-only accounts (`isms-access.py`) and the Pushover alerts (`alerts.py`), both in `configmap-setup.yaml` |
 | `kubernetes/apps/security/authentik/app/blueprints/09-wazuh-oidc.yaml` | Authentik provider, application, groups |
 
 ## Secrets
@@ -91,6 +91,7 @@ The v4 versions are in Git before v5 (`75148776`,
 | `wazuh-authd-pass` | item `wazuh`: `WAZUH_AUTHD_PASS` | enrollment password |
 | `wazuh-cluster-key` | item `wazuh`: `WAZUH_CLUSTER_KEY` | manager cluster key, exactly 32 alphanumeric characters |
 | `wazuh-dashboard-oidc` | item `wazuh`: `WAZUH_OIDC_CLIENT_ID`, `WAZUH_OIDC_CLIENT_SECRET`, `WAZUH_COOKIE_SECRET` | dashboard login |
+| `wazuh-pushover` | item `pushover`: `ALERTMANAGER_PUSHOVER_API_TOKEN`, `PUSHOVER_USER_KEY` | Pushover alerts, written into the indexer by the setup Job |
 | `wazuh-isms-collector` | item `isms-collector`: `wazuh_api_password`, `wazuh_indexer_password`, `siem_liveness_password` | read-only accounts, created by the setup Job |
 
 - **Password rule of v5:** 12–64 characters from `A-Za-z0-9.,_+:@%^=~-`, with an
@@ -127,10 +128,10 @@ an agent dials.
 
 | PVC | Size | Contents |
 | --- | --- | --- |
-| `data-wazuh-indexer-0` | 30 Gi | All indices |
+| `local-wazuh-indexer-0` | 30 Gi | All indices, on the local disk of `k8s-wrk-3` |
 | `data-wazuh-manager-master-0` | 10 Gi | Configuration, agent keys, queues, vulnerability feed |
 
-Both on `zfs-nfs`, **not covered by Velero**. The one file that cannot be
+The manager volume is on `zfs-nfs`. **Neither is covered by Velero.** The one file that cannot be
 rebuilt is `client.keys` on the manager volume: losing it means re-enrolling
 every agent.
 
@@ -138,6 +139,20 @@ every agent.
 least 90 days, raw events 14 to 21 days, metrics 30 to 37 days. The shipped
 policies only roll over at 20 GB per stream, so a small installation would never
 delete anything. `wazuh-states-*` holds the current state and is not expired.
+
+## Alerts
+
+The setup Job writes a notification channel `pushover` and two monitors,
+`pushover-critical` and `pushover-high` (`alerts.py`). They check the findings
+every minute:
+
+- One message per rule and agent when the first finding appears, then at most
+  one reminder a day while findings keep coming.
+- After 6 hours without a finding the group closes and the next one alerts again.
+- Medium and lower findings only show up in the dashboard.
+
+Changes made in the dashboard are overwritten by the next run of the Job. v5
+allows 10 own monitors.
 
 ## Agents
 
@@ -200,6 +215,13 @@ proxmox-ansible installs auditd with `/etc/audit/rules.d/60-wazuh.rules`, and
 - **`"admin"` must stay in `all_access.backend_roles`,** and the role mappings
   that ship with the image (`dashboard_server`, `wazuh_manager`, …) must stay in
   `roles_mapping.yml`: a mounted file replaces the image's one completely.
+- **The indexer needs a local disk.** Wazuh 5.0 refreshes the index after every
+  single rule it loads. On NFS that never finishes
+  ([wazuh-indexer#2244](https://github.com/wazuh/wazuh-indexer/issues/2244)): the
+  manager logs `Synchronization skipped`, and no event is indexed. Hence the
+  volume in `persistentvolume-indexer.yaml`: a Talos user volume on `k8s-wrk-3`
+  (`talos/talconfig.yaml`). The indexer pauses while that node reboots, and its
+  indices are lost if the node is reset. They are in no backup.
 - **`run_as: true` is mandatory.** With `false` the dashboard only shows its
   health-check page (503). The API is called as the logged-in user, so the setup
   Job creates rules that map `Wazuh Admins` to the API role `administrator` and

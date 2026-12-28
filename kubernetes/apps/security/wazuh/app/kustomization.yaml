@@ -11,6 +11,7 @@ resources:
   - ./configmap-manager.yaml
   - ./configmap-dashboard.yaml
   - ./configmap-agents.yaml
+  - ./persistentvolume-indexer.yaml
   - ./statefulset-indexer.yaml
   - ./statefulset-manager.yaml
   - ./deployment-dashboard.yaml

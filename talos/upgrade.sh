@@ -200,7 +200,11 @@ upgrade_order() {
 }
 
 image_of() { # node ip -> installer image incl. schematic, from talconfig.yaml
-  talhelper gencommand upgrade --node "$1" | grep -oE -- '--image=[^ ;]+' | head -1 | cut -d= -f2-
+  # Not through talhelper: it refuses every Talos version it does not know yet.
+  local image
+  image=$(ip=$1 yq -r '.nodes[] | select(.ipAddress == strenv(ip)) | .talosImageURL // ""' talconfig.yaml)
+  [ -n "$image" ] || die "no talosImageURL for $1 in talconfig.yaml"
+  echo "$image:$talos_target"
 }
 
 rollback_hint() {
@@ -284,7 +288,7 @@ run_kubernetes() {
 
 # --- main -------------------------------------------------------------------
 
-for tool in kubectl talosctl talhelper jq yq; do command -v $tool >/dev/null || die "$tool is missing (mise install)"; done
+for tool in kubectl talosctl jq yq; do command -v $tool >/dev/null || die "$tool is missing (mise install)"; done
 
 baseline=""
 log "checking the cluster"

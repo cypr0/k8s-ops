@@ -254,3 +254,110 @@ data:
         converge_indexer()
         converge_api()
         converge_api_rules()
+  alerts.py: |-
+    #!/usr/bin/env python3
+    """Pushover alerts for Wazuh findings, as code.
+
+    Replaces v4's custom-pushover integration. Converges in the indexer, on every run:
+      notification channel  pushover (webhook; holds token and user key in its URL)
+      monitors              pushover-critical, pushover-high
+
+    A monitor groups the findings of the last WINDOW by rule and agent. A group sends
+    one message when it appears and at most one reminder a day while findings keep
+    coming. After WINDOW without a finding it closes and the next one alerts again. So a noisy
+    rule cannot use up the monthly Pushover quota shared with Alertmanager
+    (docs/incidents/2026-10-11-wazuh-pushover-quota-exhaustion.md).
+
+    Standard library only. Never prints a secret.
+    Environment: INDEXER_PASSWORD, PUSHOVER_TOKEN, PUSHOVER_USER, DASHBOARD_URL,
+    optional INDEXER (https://indexer:9200), INDEXER_CA (/certs/ca.crt).
+    """
+    import base64
+    import json
+    import os
+    import ssl
+    import sys
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    INDEXER = os.environ.get("INDEXER", "https://indexer:9200")
+    TLS = ssl.create_default_context(cafile=os.environ.get("INDEXER_CA", "/certs/ca.crt"))
+    AUTH = "Basic " + base64.b64encode(f"admin:{os.environ['INDEXER_PASSWORD']}".encode()).decode()
+    CHANNEL = "pushover"
+    WINDOW = "6h"
+    # rule level -> Pushover priority (1 = bypasses the quiet hours)
+    LEVELS = {"critical": 1, "high": 0}
+
+    def call(method, path, body=None, missing_ok=False):
+        req = urllib.request.Request(INDEXER + path, method=method,
+                                     data=None if body is None else json.dumps(body).encode())
+        req.add_header("Authorization", AUTH)
+        req.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(req, timeout=30, context=TLS) as r:
+                return json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            if missing_ok and e.code == 404:
+                return None
+            # The body of a channel request holds the token; an error may quote it.
+            sys.exit(f"{method} {path}: HTTP {e.code}")
+
+    def channel():
+        query = urllib.parse.urlencode({"token": os.environ["PUSHOVER_TOKEN"], "user": os.environ["PUSHOVER_USER"]})
+        config = {"name": "Pushover", "description": "Written by the wazuh-setup Job", "config_type": "webhook",
+                  "is_enabled": True, "webhook": {
+                      "url": f"https://api.pushover.net/1/messages.json?{query}", "method": "POST",
+                      "header_params": {"Content-Type": "application/json"}}}
+        base = "/_plugins/_notifications/configs"
+        if call("GET", f"{base}/{CHANNEL}", missing_ok=True):
+            call("PUT", f"{base}/{CHANNEL}", {"config": config})
+        else:
+            call("POST", base, {"config_id": CHANNEL, "config": config})
+        print("channel pushover ok")
+
+    def monitor(level, priority):
+        group = "{{bucket_keys}}"
+        text = ("{{#ctx.newAlerts}}" + group + "{{/ctx.newAlerts}}"
+                "{{#ctx.dedupedAlerts}}Still active: " + group + "{{/ctx.dedupedAlerts}}")
+        message = ('{"title": "Wazuh: %s", "priority": %d, "message": "%s", "url": "%s", "url_title": "Dashboard"}'
+                   % (level, priority, text, os.environ["DASHBOARD_URL"]))
+        return {
+            "type": "monitor", "name": f"pushover-{level}", "monitor_type": "bucket_level_monitor", "enabled": True,
+            "schedule": {"period": {"interval": 1, "unit": "MINUTES"}},
+            "inputs": [{"search": {"indices": ["wazuh-findings-v5-*"], "query": {
+                "size": 0,
+                "query": {"bool": {"filter": [
+                    {"range": {"@timestamp": {"gte": f"now-{WINDOW}"}}},
+                    {"term": {"wazuh.rule.level": level}}]}},
+                "aggregations": {"groups": {"composite": {"size": 50, "sources": [
+                    {"rule": {"terms": {"field": "wazuh.rule.title"}}},
+                    {"agent": {"terms": {"field": "wazuh.agent.name", "missing_bucket": True}}}]}}}}}}],
+            "triggers": [{"bucket_level_trigger": {
+                "name": f"{level} finding", "severity": "1" if level == "critical" else "2",
+                "condition": {"buckets_path": {"count": "_count"}, "parent_bucket_path": "groups",
+                              "script": {"source": "params.count > 0", "lang": "painless"}},
+                "actions": [{
+                    "name": "pushover", "destination_id": CHANNEL,
+                    "subject_template": {"source": f"Wazuh: {level}", "lang": "mustache"},
+                    "message_template": {"source": message, "lang": "mustache"},
+                    "throttle_enabled": True, "throttle": {"value": 1440, "unit": "MINUTES"},
+                    "action_execution_policy": {"action_execution_scope": {
+                        "per_alert": {"actionable_alerts": ["NEW", "DEDUPED"]}}}}]}}]}
+
+    def monitors():
+        base = "/_plugins/_alerting/monitors"
+        for level, priority in LEVELS.items():
+            want = monitor(level, priority)
+            found = call("POST", f"{base}/_search", {"query": {"term": {"monitor.name.keyword": want["name"]}}},
+                         missing_ok=True) or {}
+            hits = found.get("hits", {}).get("hits", [])
+            if hits:
+                call("PUT", f"{base}/{hits[0]['_id']}", want)
+            else:
+                call("POST", base, want)
+            print(f"monitor {want['name']} ok")
+
+    if __name__ == "__main__":
+        channel()
+        monitors()
