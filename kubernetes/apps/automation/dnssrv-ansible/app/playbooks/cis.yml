@@ -1,0 +1,12 @@
+---
+# CIS Debian 13 hardening with ansible-lockdown/DEBIAN13-CIS (pinned, fetched by
+# run.sh). Settings and deviations: cis_vars.yml.
+- name: CIS hardening of dnssrv
+  hosts: all
+  become: true
+  gather_facts: true
+  vars_files:
+    - vars.yml
+    - cis_vars.yml
+  roles:
+    - role: DEBIAN13-CIS

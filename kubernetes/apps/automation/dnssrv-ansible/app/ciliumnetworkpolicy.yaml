@@ -1,0 +1,36 @@
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: dnssrv-ansible
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: dnssrv-ansible
+  ingress: []
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports:
+            - port: "53"
+              protocol: UDP
+            - port: "53"
+              protocol: TCP
+    # SSH to dnssrv through the site-to-site tunnel (OPNsense rule 265:
+    # Mgmt_K8s_Nodes -> Dnssrv_Host:22).
+    - toCIDR:
+        - 192.168.40.250/32
+      toPorts:
+        - ports:
+            - port: "22"
+              protocol: TCP
+    # apk (Alpine mirror) and the DEBIAN13-CIS clone from GitHub.
+    - toEntities:
+        - world
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP

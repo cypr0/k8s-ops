@@ -1,0 +1,160 @@
+---
+# Morning check of dnssrv. Reads only; every difference ends up in one list,
+# and a non-empty list fails the Job (alert KubeJobFailed).
+- name: Check dnssrv
+  hosts: all
+  become: true
+  gather_facts: true
+  vars_files:
+    - vars.yml
+  vars:
+    dnssrv_tcp:
+      - "22"
+      - "53"
+      - "80"
+      - "443"
+    # 68 and 546 are the DHCP client.
+    dnssrv_udp:
+      - "53"
+      - "68"
+      - "546"
+    dnssrv_queries:
+      # name, expected status, expected answer ("" = any)
+      - {name: cloudflare.com, status: NOERROR, answer: ""}
+      - {name: "wazuh.{{ dnssrv_domain }}", status: NOERROR, answer: 192.168.10.101}
+      - {name: doubleclick.net, status: NOERROR, answer: 0.0.0.0}
+      - {name: dnssec-failed.org, status: SERVFAIL, answer: "",}
+
+  tasks:
+    - name: DNS answers
+      ansible.builtin.command: "dig +time=3 +tries=2 @127.0.0.1 {{ item.name }} A"
+      loop: "{{ dnssrv_queries }}"
+      register: dns
+      changed_when: false
+      failed_when: false
+
+    - name: Pi-hole settings
+      ansible.builtin.command:
+        argv:
+          - pihole-FTL
+          - --config
+          - "{{ item.key }}"
+      loop: "{{ pihole_settings | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      register: settings
+      changed_when: false
+      failed_when: false
+
+    - name: Pi-hole blocklists
+      ansible.builtin.command:
+        argv:
+          - pihole-FTL
+          - sqlite3
+          - /etc/pihole/gravity.db
+          - "SELECT address FROM adlist WHERE enabled = 1"
+      register: adlists
+      changed_when: false
+      failed_when: false
+
+    - name: Open ports
+      ansible.builtin.shell:
+        cmd: ss -H -{{ item }}ln | awk '{print $4}' | grep -vE '^(127\.|\[::1\])' | sed 's/.*://' | sort -un
+      loop:
+        - t
+        - u
+      register: ports
+      changed_when: false
+
+    - name: Failed units
+      ansible.builtin.command: systemctl list-units --state=failed --plain --no-legend
+      register: units
+      changed_when: false
+
+    - name: Services
+      ansible.builtin.command: "systemctl is-active {{ item }}"
+      loop:
+        - pihole-FTL
+        - wazuh-agent
+        - chrony
+        - auditd
+        - ufw
+        - unattended-upgrades
+      register: services
+      changed_when: false
+      failed_when: false
+
+    - name: Certificate valid for another 14 days
+      ansible.builtin.command: openssl x509 -in /etc/pihole/dnssrv.pem -noout -checkend 1209600
+      register: certificate
+      changed_when: false
+      failed_when: false
+
+    # Bit 0 = undervoltage now, bit 16 = undervoltage since the last start.
+    - name: Power supply
+      ansible.builtin.command: vcgencmd get_throttled
+      register: power
+      changed_when: false
+      failed_when: false
+
+    - name: SSH settings
+      ansible.builtin.command: sshd -T
+      register: sshd
+      changed_when: false
+
+    - name: Last run of the automatic updates
+      ansible.builtin.stat:
+        path: /var/lib/apt/periodic/unattended-upgrades-stamp
+      register: updates
+
+    - name: Space on the SD card
+      ansible.builtin.command: df --output=pcent /
+      register: disk
+      changed_when: false
+
+    - name: Collect the differences
+      ansible.builtin.set_fact:
+        problems: >-
+          {%- set p = [] -%}
+          {%- for r in dns.results -%}
+          {%-   if ('status: ' ~ r.item.status) not in r.stdout or (r.item.answer and r.item.answer not in r.stdout) -%}
+          {%-     set _ = p.append('DNS: unexpected answer for ' ~ r.item.name) -%}
+          {%-   endif -%}
+          {%- endfor -%}
+          {%- for r in settings.results -%}
+          {%-   set w = r.item.value -%}
+          {%-   set shown = ('[ ' ~ (w | join(', ')) ~ ' ]') if (w is sequence and w is not string) else ((w | string | lower) if w is boolean else (w | string)) -%}
+          {%-   if r.stdout | trim != shown -%}
+          {%-     set _ = p.append('Pi-hole setting differs: ' ~ r.item.key) -%}
+          {%-   endif -%}
+          {%- endfor -%}
+          {%- if adlists.stdout_lines | default([]) | sort != pihole_blocklists | sort -%}
+          {%-   set _ = p.append('Pi-hole blocklists differ') -%}
+          {%- endif -%}
+          {%- for port in ports.results[0].stdout_lines | difference(dnssrv_tcp) -%}
+          {%-   set _ = p.append('unexpected open port ' ~ port ~ '/tcp') -%}
+          {%- endfor -%}
+          {%- for port in ports.results[1].stdout_lines | difference(dnssrv_udp) -%}
+          {%-   set _ = p.append('unexpected open port ' ~ port ~ '/udp') -%}
+          {%- endfor -%}
+          {%- for u in units.stdout_lines -%}
+          {%-   set _ = p.append('failed unit ' ~ u.split()[0]) -%}
+          {%- endfor -%}
+          {%- for r in services.results if r.stdout != 'active' -%}
+          {%-   set _ = p.append('service not running: ' ~ r.item) -%}
+          {%- endfor -%}
+          {%- if certificate.rc != 0 -%}{%- set _ = p.append('certificate missing or about to expire') -%}{%- endif -%}
+          {%- if power.stdout != 'throttled=0x0' -%}{%- set _ = p.append('power or temperature: ' ~ power.stdout) -%}{%- endif -%}
+          {%- if 'passwordauthentication no' not in sshd.stdout_lines -%}{%- set _ = p.append('SSH accepts passwords') -%}{%- endif -%}
+          {%- if 'permitrootlogin no' not in sshd.stdout_lines -%}{%- set _ = p.append('SSH lets root in') -%}{%- endif -%}
+          {%- if not updates.stat.exists or (ansible_facts['date_time']['epoch'] | int - updates.stat.mtime) > 259200 -%}
+          {%-   set _ = p.append('no automatic updates for 3 days') -%}
+          {%- endif -%}
+          {%- if disk.stdout_lines[1] | replace('%', '') | int > 80 -%}{%- set _ = p.append('SD card over 80 % full') -%}{%- endif -%}
+          {{ p }}
+
+    - name: Everything as declared
+      ansible.builtin.assert:
+        that: problems | length == 0
+        fail_msg: "{{ problems }}"
+        success_msg: dnssrv matches its declared state

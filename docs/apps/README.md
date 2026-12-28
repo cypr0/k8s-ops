@@ -26,6 +26,7 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | CoreDNS | kube-system | [coredns.md](coredns.md) |
 | csi-driver-nfs | kube-system | [csi-driver-nfs.md](csi-driver-nfs.md) |
 | DMARC Exporter | mail | [dmarc-exporter.md](dmarc-exporter.md) |
+| dnssrv (Raspberry Pi with Pi-hole) | automation | [dnssrv.md](dnssrv.md) |
 | Dragonfly | database | [dragonfly.md](dragonfly.md) |
 | Echo | echo | [echo.md](echo.md) |
 | Elasticsearch (Nextcloud) | nextcloud | [elasticsearch.md](elasticsearch.md) |

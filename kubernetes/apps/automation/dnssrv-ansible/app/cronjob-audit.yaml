@@ -1,0 +1,74 @@
+---
+# Checks dnssrv every morning and fails on any difference (alert KubeJobFailed).
+# Reads only: DNS answers, Pi-hole settings, open ports, services, power.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: dnssrv-audit
+spec:
+  # Until the new card runs and scripts/known_hosts holds its key.
+  suspend: true
+  schedule: "0 7 * * *"
+  timeZone: Europe/Berlin
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: dnssrv-ansible
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: ansible
+              image: docker.io/library/alpine:3.25.1
+              command:
+                - "/bin/sh"
+                - "/scripts/run.sh"
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: DNSSRV_PLAYBOOK
+                  value: audit.yml
+                - name: DNSSRV_DOMAIN
+                  value: "${SECRET_DOMAIN}"
+              # root only for `apk add` at start, like the other Ansible jobs.
+              securityContext:
+                runAsUser: 0
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - "ALL"
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 192Mi
+                limits:
+                  memory: 512Mi
+              volumeMounts:
+                - name: scripts
+                  mountPath: /scripts
+                  readOnly: true
+                - name: ssh-key
+                  mountPath: /secrets
+                  readOnly: true
+          volumes:
+            - name: scripts
+              configMap:
+                name: dnssrv-ansible
+            - name: ssh-key
+              secret:
+                secretName: dnssrv-ansible-secret
+                defaultMode: 0400
+                items:
+                  - key: DNSSRV_SSH_KEY
+                    path: ssh_key

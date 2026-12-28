@@ -1,0 +1,26 @@
+---
+# postBuild only for the certificate and the CronJobs' environment. The
+# generated ConfigMap opts out of substitution (app/kustomization.yaml).
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: dnssrv-ansible
+  namespace: flux-system
+spec:
+  interval: 1h
+  path: ./kubernetes/apps/automation/dnssrv-ansible/app
+  dependsOn:
+    - name: external-secrets-stores
+      namespace: security
+  postBuild:
+    substituteFrom:
+      - name: cluster-secrets
+        kind: Secret
+  prune: true
+  retryInterval: 2m
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  targetNamespace: automation
+  wait: false
