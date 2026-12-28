@@ -262,6 +262,12 @@ writes a PDF report with returns, cash flow, tax effect and charts.
 - Tax: rental result = rent − non-allocable Hausgeld − interest − AfA (the
   reserve is not deductible until spent), times the marginal rate from the
   § 32a tariff (splitting, Soli, church tax) for the year's taxable income.
+- After inflation (`destatis_index`): rent, value, net worth and return in
+  today's prices, next to the rent index of the Land and the national house
+  price index. The report notes a value that grew more than 15 points apart
+  from the national index since the purchase, and a national change of more
+  than 5 % since the reference date. These are plausibility checks only: the
+  valuation and the rent check do not use the indices.
 - Report (Gotenberg, A4) in Nextcloud `<ordner>/Immobilienbericht <date>.pdf`:
   net worth, value, debt, cash flow after tax and the internal rate of
   return on equity; per object the valuation table, the yearly cash flow
@@ -270,6 +276,27 @@ writes a PDF report with returns, cash flow, tax effect and charts.
 - Credentials: Paperless and OpenRouter as in paperless-classify, the
   Nextcloud API one of datev-ablage, the CalDAV one of nk-abrechnung and
   the webhook header one.
+
+## destatis-preisindizes.json
+
+Fetches public price indices from GENESIS-Online (Destatis) for the two
+reports: consumer prices (61111-0002), consumer prices by purpose, COICOP
+groups with two and three digits (61111-0004), net cold rents of one
+Bundesland (61111-0021, `land` in "Konfiguration") and prices of existing
+homes (61262-0002).
+
+- Trigger: Monday, Wednesday and Friday at 10:00. Consumer prices come out
+  around the 10th for the month before, house prices about once a quarter.
+- Data table `destatis_index`, one row per series with all values as JSON.
+  Every run replaces a series as a whole, because Destatis rebases indices
+  (2020=100 to 2025=100) and old and new values must not be mixed.
+- The API is POST only, answers with a zipped flat CSV and reports errors as
+  JSON under HTTP 200, which "Antwort prüfen" turns into a failed run. A
+  table may hold at most 40,000 values per request.
+- Credential: "Destatis GENESIS (n8n)" (header auth, id `DestatisApi00001`),
+  empty in n8n and filled at runtime (`externalsecret-openrouter.yaml`).
+- The reports only read the table. Without data they leave the section out
+  and say so in the notes. The source has to be named (dl-de/by-2-0).
 
 ## haushalt-bericht.json
 
@@ -309,12 +336,21 @@ matched no rule, and the securities account by region against a world index.
   purchases into an overweight group and a depot export older than 45 days,
   and lists the group shares of the last twelve exports. It does arithmetic
   on the owner's target and names no securities to buy or sell.
+- Personal inflation: the spending of the last twelve months, priced at the
+  indices of the report month and of a year before, next to the official
+  rate. `preise.mix` maps a category to COICOP groups with their estimated
+  share of its spending; categories without an entry stay out, and the report
+  shows the coverage. The change against the same months last year is split
+  into price and quantity (needs bookings from January of last year). After a
+  full budget year the budget is also shown at today's prices. The newest
+  price month is part of the report's key, so the report is rebuilt, with its
+  own message, when the index for the report month arrives.
 - Report month: the last month that every account's exports cover fully.
   Output is `<ordner>/Haushaltsbericht <YYYY-MM>.pdf` in Nextcloud, and the
   data table `haushalt_berichte` keeps an unchanged report from being rebuilt.
 - Pushover: one message per new report and, from day `erinnern_ab_tag` on, one
   reminder when last month's export is missing. Messages name categories and
-  the depot's group shares in percent, never amounts. The credential is empty in n8n and filled at runtime
+  the depot's group shares and the inflation rates in percent, never amounts. The credential is empty in n8n and filled at runtime
   (`externalsecret-openrouter.yaml`).
 - Successful executions are not saved, because they would copy the bank
   statements into n8n's database.
