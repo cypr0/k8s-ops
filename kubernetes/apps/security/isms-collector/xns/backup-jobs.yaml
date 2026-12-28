@@ -1,0 +1,31 @@
+---
+# k8s-backup-jobs: the time of the last successful off-box backup of the
+# firewall configuration (status of the CronJob, nothing else is copied).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: isms-collector-backup-jobs
+  namespace: automation
+rules:
+  - apiGroups:
+      - batch
+    resources:
+      - "cronjobs"
+    resourceNames:
+      - "config-backup"
+    verbs:
+      - "get"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: isms-collector-backup-jobs
+  namespace: automation
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: isms-collector-backup-jobs
+subjects:
+  - kind: ServiceAccount
+    name: isms-collector
+    namespace: security

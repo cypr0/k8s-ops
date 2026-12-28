@@ -74,8 +74,12 @@ DECODERS = {
                       {"event.type": "array_append(protocol)"}]},
              CLEANUP]},
         {"name": "decoder/opnsense-audit/0", "parents": [ROOT], "check": program("audit"),
-         "parse|event.original": [HEAD + "user <user.name> <_tmp.result> for <service.name> <~>",
-                                  HEAD + "user <user.name> <_tmp.result> for <service.name>"],
+         # The last pattern keeps everything else the audit log says (sessions, firmware), so
+         # that receipt of the log is visible on days without a login.
+         "parse|event.original": [HEAD + "user <user.name> <_tmp.result> to <file.path> in <message>",
+                                  HEAD + "user <user.name> <_tmp.result> for <service.name> <~>",
+                                  HEAD + "user <user.name> <_tmp.result> for <service.name>",
+                                  HEAD + "<message>"],
          "normalize": [
              dataset("opnsense.audit", "authentication"), OPNSENSE,
              {"map": [{"event.type": "array_append(start)"}, {"related.user": "array_append($user.name)"},
@@ -84,6 +88,15 @@ DECODERS = {
               "map": [{"event.action": "logged-in"}, {"event.outcome": "success"}]},
              {"check": "string_eq($_tmp.result, 'could not authenticate')",
               "map": [{"event.action": "authentication-failure"}, {"event.outcome": "failure"}]},
+             {"check": "string_eq($_tmp.result, 'changed configuration')",
+              "map": [{"event.action": "configuration-changed"}]},
+             CLEANUP]},
+        # Same log file: which backend action was run for which user.
+        {"name": "decoder/opnsense-configd/0", "parents": [ROOT], "check": program("configd.py"),
+         "parse|event.original": [HEAD + "<message>"],
+         "normalize": [
+             dataset("opnsense.configd", "process"), OPNSENSE,
+             {"map": [{"event.type": "array_append(info)"}, {"event.action": "backend-action"}]},
              CLEANUP]},
         # Alerts only: http and tls records are routine traffic.
         {"name": "decoder/opnsense-suricata/0", "parents": [ROOT],
@@ -199,6 +212,9 @@ RULES = {
              {"selection": {"event.dataset": "opnsense.audit", "event.outcome": "success"}, "condition": "selection"}),
         rule("OPNsense: login of {{user.name}} to {{service.name}} failed", "medium",
              {"selection": {"event.dataset": "opnsense.audit", "event.outcome": "failure"}, "condition": "selection"}, "T1110"),
+        rule("OPNsense: {{user.name}} changed the configuration", "low",
+             {"selection": {"event.dataset": "opnsense.audit", "event.action": "configuration-changed"},
+              "condition": "selection"}),
         # From inside only: scans of the public address are dropped by the
         # firewall anyway. OPN_* are OPNsense's own app-detection signatures.
         rule("IDS: {{rule.name}} from {{source.ip}}", "high",
