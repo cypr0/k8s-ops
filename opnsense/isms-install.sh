@@ -2,7 +2,14 @@
 # Runs as root on the firewall, started by isms.yml: isms-install.sh check|install
 # Compares or installs the files next to it, then writes a summary.
 set -eu
+PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
 mode=$1
+
+# isms.yml shows only marked lines. The inner run does the work.
+if [ "${2-}" != inner ]; then
+    { if /bin/sh "$0" "$mode" inner; then echo "done"; else echo "failed with exit code $?"; fi; } 2>&1 | sed 's/^/isms> /'
+    exit 0
+fi
 cd "$(dirname "$0")"
 
 root=/usr/local/opnsense
