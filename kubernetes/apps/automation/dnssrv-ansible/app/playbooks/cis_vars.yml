@@ -1,0 +1,110 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/ansible/ansible-lint/main/src/ansiblelint/schemas/vars.json
+# CIS Debian 13 (DEBIAN13-CIS, benchmark 1.0.0) for dnssrv: Level 1 + 2, server.
+# Every deviation is listed here with its reason, and in docs/apps/dnssrv.md.
+
+deb13cis_level_1: true
+deb13cis_level_2: true
+# Rebuilt from an image and Ansible, so disruptive remediations are fine.
+deb13cis_disruption_high: true
+# Goss downloads extra binaries; Wazuh SCA scores instead.
+setup_audit: false
+run_audit: false
+
+## Section 1
+# DEVIATION 1.1.2.3-1.1.2.7 (own filesystems for /home, /var, ...): the image
+# has one root partition on the SD card.
+deb13cis_rule_1_1_2_3_1: false
+deb13cis_rule_1_1_2_3_2: false
+deb13cis_rule_1_1_2_3_3: false
+deb13cis_rule_1_1_2_4_1: false
+deb13cis_rule_1_1_2_4_2: false
+deb13cis_rule_1_1_2_4_3: false
+deb13cis_rule_1_1_2_5_1: false
+deb13cis_rule_1_1_2_5_2: false
+deb13cis_rule_1_1_2_5_3: false
+deb13cis_rule_1_1_2_5_4: false
+deb13cis_rule_1_1_2_6_1: false
+deb13cis_rule_1_1_2_6_2: false
+deb13cis_rule_1_1_2_6_3: false
+deb13cis_rule_1_1_2_6_4: false
+deb13cis_rule_1_1_2_7_1: false
+deb13cis_rule_1_1_2_7_2: false
+deb13cis_rule_1_1_2_7_3: false
+deb13cis_rule_1_1_2_7_4: false
+# DEVIATION 1.4.x (boot loader password): no GRUB on a Raspberry Pi.
+deb13cis_rule_1_4_1: false
+deb13cis_rule_1_4_2: false
+# 1.3.1.2 without GRUB: base.yml writes the kernel command line.
+deb13cis_rule_1_3_1_2: false
+# 1.3.1.3: the role's blanket aa-enforce breaks profiles that are unconfined by
+# design (seen on the n8n sandbox VM).
+deb13cis_rule_1_3_1_3: false
+
+## Section 2: OPNsense is the common time source, the Fritzbox the reserve.
+deb13cis_time_sync_tool: chrony
+deb13cis_time_pool: []
+deb13cis_time_servers:
+  - name: 192.168.10.1
+    options: iburst prefer
+  - name: 192.168.40.1
+    options: iburst
+
+## Section 3
+deb13cis_ipv6_required: true
+
+## Section 4: ufw. Incoming: ssh by the role, the rest in pihole.yml.
+deb13cis_firewall_package: ufw
+deb13cis_ufw_allow_out_ports:
+  - {port: 53, proto: tcp}
+  - {port: 53, proto: udp}
+  - {port: 80, proto: tcp} # apt
+  - {port: 123, proto: udp}
+  - {port: 443, proto: tcp}
+  - {port: 1517, proto: tcp,} # Wazuh agent
+
+## Section 5
+deb13cis_sshd_limited: true
+deb13cis_sshd_allow_users: "ansible cypr0"
+# The role's default list still lets hmac-sha1 and umac-128 without etm through.
+deb13cis_sshd_weak_macs:
+  - hmac-md5
+  - hmac-md5-96
+  - hmac-ripemd160
+  - hmac-sha1
+  - hmac-sha1-96
+  - umac-64@openssh.com
+  - umac-128@openssh.com
+  - hmac-md5-etm@openssh.com
+  - hmac-md5-96-etm@openssh.com
+  - hmac-ripemd160-etm@openssh.com
+  - hmac-sha1-etm@openssh.com
+  - hmac-sha1-96-etm@openssh.com
+  - umac-64-etm@openssh.com
+  - umac-128-etm@openssh.com
+# DEVIATION 5.2.4 (sudo without NOPASSWD): the user `ansible` has no password.
+# Compensating: key-only SSH, every command audited.
+deb13cis_rule_5_2_4: false
+# DEVIATION 5.4.2.4 (root password): root stays locked. Recovery is the SD card.
+deb13cis_rule_5_4_2_4: false
+
+## Section 6
+deb13cis_syslog: journald
+# DEVIATION 6.1.1.2.x: no journal-remote server; the Wazuh agent ships the logs.
+deb13cis_rule_6_1_1_2_1: false
+deb13cis_rule_6_1_1_2_2: false
+deb13cis_rule_6_1_1_2_3: false
+deb13cis_rule_6_1_1_2_4: false
+deb13cis_journald_systemmaxuse: 500M
+deb13cis_journald_systemkeepfree: 1G
+deb13cis_journald_runtimemaxuse: 50M
+deb13cis_journald_runtimekeepfree: 100M
+# 6.2.1.3 and 6.2.1.4 without GRUB: base.yml.
+deb13cis_rule_6_2_1_3: false
+deb13cis_rule_6_2_1_4: false
+# DEVIATION 6.2.2.2-6.2.2.4: rotate, and never halt. A full audit log must not
+# take DNS away from the home network.
+deb13cis_auditd_max_log_file_action: rotate
+deb13cis_auditd_max_log_file_size: 20
+deb13cis_auditd_disk_full_action: syslog
+deb13cis_auditd_admin_space_left_action: syslog

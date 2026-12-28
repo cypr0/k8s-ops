@@ -1,0 +1,226 @@
+---
+# Pi-hole on dnssrv: install once, update, then make settings, lists and the
+# certificate match vars.yml. Anything changed in the web interface that
+# vars.yml declares is put back.
+- name: Pi-hole
+  hosts: all
+  become: true
+  gather_facts: false
+  # A later failure must not swallow a pending restart or list update.
+  force_handlers: true
+  vars_files:
+    - vars.yml
+  vars:
+    pihole_password: "{{ lookup('ansible.builtin.env', 'DNSSRV_PIHOLE_PASSWORD') }}"
+    pihole_allowed_domains: "{{ lookup('ansible.builtin.env', 'DNSSRV_ALLOWED_DOMAINS').split(',') | reject('equalto', '') | list }}"
+    # Regex per domain, subdomains included. Type 0 = exact allow, 2 = regex allow.
+    pihole_domainlist: >-
+      {{ (pihole_allow_exact | map('regex_replace', '^(.*)$', "(0, '\1')") | list)
+         + (pihole_allowed_domains | map('replace', '.', '\.')
+            | map('regex_replace', '^(.*)$', "(2, '(\\.|^)\1$')") | list) }}
+
+  tasks:
+    - name: Check the input
+      ansible.builtin.assert:
+        that:
+          - pihole_password | length > 0
+          - pihole_allowed_domains | length > 0
+          - dnssrv_domain | length > 0
+        quiet: true
+
+    - name: Is Pi-hole installed?
+      ansible.builtin.stat:
+        path: /usr/bin/pihole-FTL
+      register: pihole_ftl
+
+    - name: Install Pi-hole
+      when: not pihole_ftl.stat.exists
+      block:
+        - name: Fetch the installer
+          ansible.builtin.git:
+            repo: https://github.com/pi-hole/pi-hole.git
+            dest: /root/pi-hole-installer
+            version: "{{ pihole_installer_tag }}"
+            depth: 1
+
+        - name: Configuration directory
+          ansible.builtin.file:
+            path: /etc/pihole
+            state: directory
+            mode: "0755"
+
+        # With a pihole.toml in place the installer asks nothing.
+        - name: Minimal settings for the unattended installer
+          ansible.builtin.copy:
+            dest: /etc/pihole/pihole.toml
+            content: |
+              [dns]
+                upstreams = [ "{{ dnssrv_router }}" ]
+                interface = "eth0"
+            force: false
+            mode: "0644"
+
+        - name: Run the installer
+          ansible.builtin.command:
+            cmd: bash "/root/pi-hole-installer/automated install/basic-install.sh" --unattended
+            creates: /usr/bin/pihole-FTL
+          environment:
+            DEBIAN_FRONTEND: noninteractive
+
+    - name: Update Pi-hole
+      when: pihole_ftl.stat.exists
+      ansible.builtin.command: pihole -up
+      register: pihole_update
+      changed_when: "'Everything is up to date' not in pihole_update.stdout"
+
+    - name: Install the certificate
+      ansible.builtin.copy:
+        dest: /etc/pihole/dnssrv.pem
+        content: "{{ lookup('ansible.builtin.file', '/tls/tls.key') }}\n{{ lookup('ansible.builtin.file', '/tls/tls.crt') }}\n"
+        owner: pihole
+        group: pihole
+        mode: "0600"
+      no_log: true
+      notify: Restart pihole-FTL
+
+    - name: Read the settings
+      ansible.builtin.command:
+        argv:
+          - pihole-FTL
+          - --config
+          - "{{ item.key }}"
+      loop: "{{ pihole_settings | dict2items }}"
+      loop_control:
+        label: "{{ item.key }}"
+      register: pihole_current
+      changed_when: false
+      check_mode: false
+
+    # Lists read as "[ a, b ]" and are written as JSON.
+    - name: Change the settings that differ
+      vars:
+        want: "{{ item.item.value }}"
+        is_list: "{{ want is sequence and want is not string }}"
+        shown: "{{ ('[ ' ~ (want | join(', ')) ~ ' ]') if is_list else ((want | string | lower) if want is boolean else (want | string)) }}"
+      when: item.stdout | trim != shown
+      ansible.builtin.command:
+        argv:
+          - pihole-FTL
+          - --config
+          - "{{ item.item.key }}"
+          - "{{ (want | to_json) if is_list else shown }}"
+      loop: "{{ pihole_current.results }}"
+      loop_control:
+        label: "{{ item.item.key }}"
+      changed_when: true
+      notify: Restart pihole-FTL
+
+    - name: Does the web password match?
+      ansible.builtin.uri:
+        url: http://127.0.0.1/api/auth
+        method: POST
+        body_format: json
+        body:
+          password: "{{ pihole_password }}"
+        status_code:
+          - 200
+          - 401
+      register: pihole_auth
+      retries: 10
+      delay: 3
+      until: pihole_auth.status in [200, 401]
+      changed_when: false
+      check_mode: false
+      no_log: true
+
+    # Without any password set, every login succeeds, but without a session ID.
+    - name: Set the web password
+      when: pihole_auth.status == 401 or pihole_auth.json.session.sid is none
+      ansible.builtin.command:
+        argv:
+          - pihole
+          - setpassword
+          - "{{ pihole_password }}"
+      changed_when: true
+      no_log: true
+
+    - name: Log out again
+      when: pihole_auth.status == 200 and pihole_auth.json.session.sid is not none
+      ansible.builtin.uri:
+        url: http://127.0.0.1/api/auth
+        method: DELETE
+        headers:
+          X-FTL-SID: "{{ pihole_auth.json.session.sid }}"
+        status_code:
+          - 204
+          - 401
+          - 410
+      changed_when: false
+      no_log: true
+
+    - name: Blocklists
+      ansible.builtin.command:
+        argv:
+          - pihole-FTL
+          - sqlite3
+          - /etc/pihole/gravity.db
+          # Blocked domains refer to their list; "pihole -g" rebuilds them.
+          - >-
+            PRAGMA foreign_keys = OFF;
+            DELETE FROM adlist WHERE address NOT IN ({{ pihole_blocklists | map('regex_replace', '^(.*)$', "'\1'") | join(', ') }});
+            SELECT changes();
+            INSERT OR IGNORE INTO adlist (address, comment) VALUES {{ pihole_blocklists | map('regex_replace', '^(.*)$', "('\1', 'k8s-ops')") | join(', ') }};
+            SELECT changes();
+      register: pihole_adlists
+      changed_when: pihole_adlists.stdout_lines != ['0', '0']
+      notify: Update gravity
+
+    - name: Allowed domains
+      ansible.builtin.command:
+        argv:
+          - pihole-FTL
+          - sqlite3
+          - /etc/pihole/gravity.db
+          - >-
+            DELETE FROM domainlist WHERE (type, domain) NOT IN (VALUES {{ pihole_domainlist | join(', ') }});
+            SELECT changes();
+            INSERT OR IGNORE INTO domainlist (type, domain) VALUES {{ pihole_domainlist | join(', ') }};
+            SELECT changes();
+      register: pihole_domains
+      changed_when: pihole_domains.stdout_lines != ['0', '0']
+      # The names are private.
+      no_log: true
+      notify: Reload the lists
+
+    - name: Open DNS and the web interface for our networks
+      community.general.ufw:
+        rule: allow
+        direction: in
+        from_ip: "{{ item[0] }}"
+        to_port: "{{ item[1].port }}"
+        proto: "{{ item[1].proto }}"
+      loop: >-
+        {{ dnssrv_clients | product([{'port': '53', 'proto': 'udp'}, {'port': '53', 'proto': 'tcp'},
+                                     {'port': '80', 'proto': 'tcp'}, {'port': '443', 'proto': 'tcp'}]) | list }}
+      loop_control:
+        label: "{{ item[0] }} {{ item[1].port }}/{{ item[1].proto }}"
+
+    - name: Pi-hole starts at boot
+      ansible.builtin.service:
+        name: pihole-FTL
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Restart pihole-FTL
+      ansible.builtin.service:
+        name: pihole-FTL
+        state: restarted
+
+    - name: Update gravity
+      ansible.builtin.command: pihole -g
+      changed_when: true
+
+    - name: Reload the lists
+      ansible.builtin.command: pihole reloadlists
+      changed_when: true

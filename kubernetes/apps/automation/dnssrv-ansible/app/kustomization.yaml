@@ -1,0 +1,27 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/kustomization
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ./certificate.yaml
+  - ./ciliumnetworkpolicy.yaml
+  - ./cronjob.yaml
+  - ./cronjob-audit.yaml
+  - ./externalsecret.yaml
+# All files land flat in /scripts (playbooks refer to each other by name).
+configMapGenerator:
+  - name: dnssrv-ansible
+    files:
+      - playbooks/audit.yml
+      - playbooks/base.yml
+      - playbooks/cis.yml
+      - playbooks/cis_vars.yml
+      - playbooks/pihole.yml
+      - playbooks/site.yml
+      - playbooks/vars.yml
+      - playbooks/wazuh.yml
+      - scripts/known_hosts
+      - scripts/run.sh
+    options:
+      annotations:
+        kustomize.toolkit.fluxcd.io/substitute: disabled

@@ -1,0 +1,14 @@
+---
+# Full run, in order. Each play is idempotent.
+#   base.yml    only the packages a DNS server needs, network, updates
+#   cis.yml     CIS Debian 13 L1+L2 (DEBIAN13-CIS role)
+#   pihole.yml  Pi-hole: install, update, settings, lists, certificate
+#   wazuh.yml   Wazuh agent
+- name: Base system
+  ansible.builtin.import_playbook: base.yml
+- name: CIS hardening
+  ansible.builtin.import_playbook: cis.yml
+- name: Pi-hole
+  ansible.builtin.import_playbook: pihole.yml
+- name: Wazuh agent
+  ansible.builtin.import_playbook: wazuh.yml

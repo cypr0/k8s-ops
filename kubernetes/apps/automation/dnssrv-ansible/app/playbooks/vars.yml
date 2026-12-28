@@ -1,0 +1,63 @@
+---
+# Declared state of Pi-hole. pihole.yml applies it, audit.yml compares.
+dnssrv_domain: "{{ lookup('ansible.builtin.env', 'DNSSRV_DOMAIN') }}"
+dnssrv_fqdn: "dnssrv.{{ dnssrv_domain }}"
+dnssrv_ipv4: 192.168.40.250
+dnssrv_ipv6: fd00::250
+dnssrv_router: 192.168.40.1
+
+# Who may use DNS and the web interface: home network, Hetzner LAN, VPN.
+dnssrv_clients:
+  - 192.168.40.0/24
+  - 192.168.10.0/24
+  - 10.10.0.0/24
+  - fd00::/8
+  - fe80::/10
+
+# Pi-hole installer, pinned; Pi-hole then updates itself (pihole -up).
+pihole_installer_tag: v6.7
+
+pihole_settings:
+  # The Fritzbox resolves and validates DNSSEC. Pi-hole's own validation stays
+  # off: the own domain is signed in public, but its internal answers are not.
+  dns.upstreams:
+    - "{{ dnssrv_router }}"
+  dns.dnssec: false
+  dns.interface: eth0
+  # Clients also come from other networks (tunnel); ufw limits who.
+  dns.listeningMode: ALL
+  dns.EDNS0ECS: false
+  dns.bogusPriv: false
+  dns.queryLogging: true
+  dns.rateLimit.count: 1000
+  dns.rateLimit.interval: 10
+  dns.hosts:
+    - "{{ dnssrv_ipv4 }} {{ dnssrv_fqdn }}"
+    - "{{ dnssrv_router }} fritzbox.{{ dnssrv_domain }}"
+    - "192.168.10.1 secsrv.{{ dnssrv_domain }}"
+    - "192.168.40.150 scan.{{ dnssrv_domain }}"
+    - "192.168.10.104 mail.{{ dnssrv_domain }}"
+    - "192.168.10.101 ai.{{ dnssrv_domain }}"
+  # Names of the home network come from the Fritzbox, the own domain and the
+  # Hetzner LAN from the cluster's k8s-gateway.
+  dns.revServers:
+    - "true,192.168.40.0/24,{{ dnssrv_router }}"
+    - "true,192.168.10.0/24,192.168.10.102,{{ dnssrv_domain }}"
+  dhcp.active: false
+  # chrony keeps the time (cis_vars.yml).
+  ntp.ipv4.active: false
+  ntp.ipv6.active: false
+  ntp.sync.active: false
+  database.maxDBdays: 30
+  # Fewer writes to the SD card.
+  database.DBinterval: 1800
+  webserver.domain: "{{ dnssrv_fqdn }}"
+  webserver.tls.cert: /etc/pihole/dnssrv.pem
+
+pihole_blocklists:
+  - https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
+  - https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/fakenews-gambling-porn-only/hosts
+  - https://cdn.jsdelivr.net/gh/hagezi/dns-blocklists@latest/adblock/pro.plus.txt
+
+pihole_allow_exact:
+  - tc.tradetracker.net

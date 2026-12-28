@@ -1,0 +1,151 @@
+---
+# Raspberry Pi OS Lite (Debian 13) reduced to what a DNS server needs.
+- name: Base system of dnssrv
+  hosts: all
+  become: true
+  gather_facts: true
+  vars_files:
+    - vars.yml
+
+  tasks:
+    - name: Only run on Debian 13
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == 'Debian'
+          - ansible_facts['distribution_major_version'] == '13'
+        fail_msg: dnssrv does not run Debian 13, see docs/apps/dnssrv.md.
+        quiet: true
+
+    - name: Host name
+      ansible.builtin.hostname:
+        name: dnssrv
+
+    - name: Time zone
+      community.general.timezone:
+        name: Europe/Berlin
+
+    # The Fritzbox hands out this host as the DNS server. The host itself asks
+    # the Fritzbox, so that updates work while Pi-hole is down.
+    # IPv4 stays on DHCP (fixed lease in the Fritzbox).
+    - name: Name of the active Ethernet connection
+      ansible.builtin.command: nmcli --get-values GENERAL.CONNECTION device show eth0
+      register: dnssrv_connection
+      changed_when: false
+      check_mode: false
+
+    - name: Read the network settings
+      ansible.builtin.command:
+        argv:
+          - nmcli
+          - --escape
+          - "no"
+          - --get-values
+          - ipv4.ignore-auto-dns,ipv4.dns,ipv6.method,ipv6.addresses,ipv6.ignore-auto-dns
+          - connection
+          - show
+          - "{{ dnssrv_connection.stdout }}"
+      register: dnssrv_network
+      changed_when: false
+      check_mode: false
+
+    - name: Network settings
+      when: dnssrv_network.stdout_lines != ['yes', dnssrv_router, 'auto', dnssrv_ipv6 ~ '/64', 'yes']
+      ansible.builtin.command:
+        argv:
+          - nmcli
+          - connection
+          - modify
+          - "{{ dnssrv_connection.stdout }}"
+          - ipv4.ignore-auto-dns
+          - "yes"
+          - ipv4.dns
+          - "{{ dnssrv_router }}"
+          - ipv6.method
+          - auto
+          - ipv6.addresses
+          - "{{ dnssrv_ipv6 }}/64"
+          - ipv6.ignore-auto-dns
+          - "yes"
+      changed_when: true
+      register: dnssrv_network_change
+
+    - name: Apply the network settings
+      when: dnssrv_network_change is changed
+      ansible.builtin.command: nmcli device reapply eth0
+      changed_when: true
+
+    - name: Remove what a DNS server does not need
+      ansible.builtin.apt:
+        name:
+          - avahi-daemon
+          - bluez
+          - cups-daemon
+          - modemmanager
+          - nfs-common
+          - rpcbind
+          - triggerhappy
+        state: absent
+        purge: true
+        autoremove: true
+
+    - name: Install the basics
+      ansible.builtin.apt:
+        name:
+          - bind9-dnsutils
+          - ca-certificates
+          - curl
+          - git
+          - openssl
+          - unattended-upgrades
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    # Updates of Debian and Raspberry Pi, with a restart before the nightly run
+    # when one is needed. DNS is away for about a minute then.
+    - name: Automatic updates
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/52dnssrv
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+          Unattended-Upgrade::Origins-Pattern {
+            "origin=Debian,codename=${distro_codename},label=Debian";
+            "origin=Debian,codename=${distro_codename}-security,label=Debian-Security";
+            "origin=Raspberry Pi Foundation,codename=${distro_codename}";
+          };
+          Unattended-Upgrade::Remove-Unused-Dependencies "true";
+          Unattended-Upgrade::Automatic-Reboot "true";
+          Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+          Unattended-Upgrade::Automatic-Reboot-Time "04:15";
+        owner: root
+        group: root
+        mode: "0644"
+
+    # The Raspberry Pi has no GRUB: the kernel command line is one line in the
+    # firmware partition (CIS 1.3.1.2, 6.2.1.3, 6.2.1.4).
+    - name: Read the kernel command line
+      ansible.builtin.slurp:
+        src: /boot/firmware/cmdline.txt
+      register: dnssrv_cmdline
+
+    - name: AppArmor and auditing from the start
+      vars:
+        dnssrv_words: "{{ (dnssrv_cmdline.content | b64decode).split() }}"
+        dnssrv_wanted:
+          - apparmor=1
+          - security=apparmor
+          - audit=1
+          - audit_backlog_limit=8192
+      when: dnssrv_wanted | difference(dnssrv_words) | length > 0
+      ansible.builtin.copy:
+        dest: /boot/firmware/cmdline.txt
+        content: "{{ (dnssrv_words + (dnssrv_wanted | difference(dnssrv_words))) | join(' ') }}\n"
+        backup: true
+        mode: "0755"
+      notify: Reboot
+
+  handlers:
+    - name: Reboot
+      ansible.builtin.reboot:
+        reboot_timeout: 600

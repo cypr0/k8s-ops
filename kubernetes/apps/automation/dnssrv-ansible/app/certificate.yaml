@@ -1,0 +1,18 @@
+---
+# Pi-hole's web interface. The nightly run copies it to the Pi, so the
+# Cloudflare token stays in the cluster.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: dnssrv
+spec:
+  dnsNames:
+    - "dnssrv.${SECRET_DOMAIN}"
+  issuerRef:
+    name: letsencrypt-production
+    kind: ClusterIssuer
+  privateKey:
+    algorithm: ECDSA
+    size: 384
+    rotationPolicy: Always
+  secretName: dnssrv-tls

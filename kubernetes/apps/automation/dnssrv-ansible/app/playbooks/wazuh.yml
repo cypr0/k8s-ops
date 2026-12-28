@@ -1,0 +1,33 @@
+---
+# Wazuh agent on dnssrv, reporting through the site-to-site tunnel to the
+# in-cluster manager (192.168.10.111:1517). The manager distributes upgrades;
+# this play only holds the package. Installing: docs/apps/wazuh.md, Agents.
+- name: Wazuh agent on dnssrv
+  hosts: all
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Is the agent installed and enrolled?
+      ansible.builtin.stat:
+        path: /var/ossec/etc/client.keys
+      register: wazuh_client_keys
+
+    - name: Stop if it is not
+      ansible.builtin.assert:
+        that: wazuh_client_keys.stat.exists and wazuh_client_keys.stat.size > 0
+        fail_msg: >-
+          No enrolled Wazuh agent. v5 enrolls with a one-time token, see
+          docs/apps/wazuh.md, section Agents.
+        quiet: true
+
+    - name: Hold the agent, the manager upgrades it
+      ansible.builtin.dpkg_selections:
+        name: wazuh-agent
+        selection: hold
+
+    - name: Enable and start the Wazuh agent
+      ansible.builtin.service:
+        name: wazuh-agent
+        enabled: true
+        state: started
