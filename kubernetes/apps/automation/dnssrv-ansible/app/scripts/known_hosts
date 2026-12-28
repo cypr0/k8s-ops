@@ -1,1 +1,2 @@
-# Host key of dnssrv, added once the new card has booted.
+# Host key of dnssrv (public), created on the card before its first boot.
+192.168.40.250 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIS7I7bTwtXzppMh56lcL99XnnwmY+lJmV6ZY00m3Qzb
