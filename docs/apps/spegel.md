@@ -26,7 +26,7 @@ None — no `externalsecret*.yaml` in `kubernetes/apps/kube-system/spegel/app/`.
 ## Routing & access
 - Not exposed via Gateway/HTTPRoute — internal-only, node-local by design.
 - `CiliumNetworkPolicy`:
-  - Ingress: peer spegel pods on ports 5000 (registry) and 5001 (P2P router); `fromEntities: host` on port 5000 only (this is how the node's own containerd, via the `hostPort` binding, reaches the local registry); `monitoring` namespace's Prometheus on port 9090 (metrics).
+  - Ingress: peer spegel pods on ports 5000 (registry) and 5001 (P2P router); `fromEntities: host, remote-node` on port 5000 only (containerd asks its own node's NodePort 30020, and the Service balances over the Spegel pods of all nodes; without `remote-node` those requests are dropped and containerd falls back to the upstream registry after a timeout); `monitoring` namespace's Prometheus on port 9090 (metrics).
   - Egress: DNS to `kube-dns` (53/UDP+TCP); peer spegel pods on 5000/5001; `toEntities: world` on 443 (upstream registry pulls when no peer has the layer).
 - Chart's Pod Security Standards needs (hostPath mounts, hostPort) are why `kube-system` is excluded wholesale from the Kyverno baseline PSS audit policy, spegel named explicitly as one of the reasons.
 
