@@ -1261,6 +1261,23 @@ data:
         cis_rpc_lockdown_allow4: "{{ (lookup('env', 'RPC_ALLOWED_NETS') | default('', true)).split(',') | map('trim') | reject('equalto', '') | list }}"
         cis_rpc_lockdown_allow6: ["::1/128", "fe80::/10"]
 
+        # Default-deny firewall of the hypervisor (pve_hostfw.yml; PVE_HOSTFW:
+        # off, observe, enforce, remove). SSH and the web UI from the owner's
+        # address, the internal networks, the VPN and the firewall VM; NFS, FTP
+        # and SPICE from the internal networks only.
+        pve_hostfw_mode: "{{ lookup('env', 'PVE_HOSTFW') | default('off', true) }}"
+        pve_hostfw_internal4: "{{ cis_rpc_lockdown_allow4 }}"
+        pve_hostfw_config:
+          uplink: enp5s0
+          wan_bridge: vmbr0
+          bridges: [vmbr0, vmbr1, vmbr2]
+          firewall_vm: 192.168.100.1
+          transfer_net: 192.168.100.0/31
+          mgmt_ports: [22, 8006]
+          mgmt4: "{{ ([allowed_ip ~ ('' if '/' in allowed_ip else '/32')] + pve_hostfw_internal4 + ['10.10.0.0/24', '192.168.100.1/32']) | unique | list }}"
+          internal_ports: [21, 111, 2049, 3128, 20048, 20049, 20050, "21100:21110"]
+          internal4: "{{ pve_hostfw_internal4 }}"
+
       tasks:
         - name: Guard — these controls were written for Debian 13
           ansible.builtin.assert:
@@ -1382,6 +1399,10 @@ data:
         - name: Wave 6 — modules, APT keys, password length, journald, audit
           ansible.builtin.include_tasks: cis_wave6.yml
           when: 6 in cis_waves and cis_wave6_mode in ['on', 'remove']
+
+        - name: Default-deny firewall of the hypervisor
+          ansible.builtin.include_tasks: pve_hostfw.yml
+          when: pve_hostfw_mode != 'off'
 
         # Last of all: the baseline is taken after the other waves have written
         # their files.
@@ -5955,6 +5976,400 @@ data:
         bad.append("no active source found")
     print("\n".join(bad) or "%d sources, all with their own key" % total)
     sys.exit(bool(bad))
+  pve_hostfw.yml: |-
+    ---
+    # Default-deny packet filter of the hypervisor (POAM-003). The rules, the modes
+    # and the rollback are documented in pve_hostfw.py, the rollout in
+    # docs/apps/proxmox-ansible.md.
+    #
+    # Switch: PVE_HOSTFW in cronjob.yaml. off = nothing is touched; observe = load the
+    # rules without the final drop and log what would be dropped; enforce = drop;
+    # remove = take everything out again. In an emergency, as root on the host:
+    #   pve-hostfw rollback
+    #
+    # The configuration holds the owner's public address, hence `diff: false`.
+    - name: Host firewall | the requested mode must be one we know
+      ansible.builtin.assert:
+        that:
+          - pve_hostfw_mode in ['observe', 'enforce', 'remove']
+          - pve_hostfw_mode == 'remove' or pve_hostfw_internal4 | length > 0
+          - pve_hostfw_mode == 'remove' or allowed_ip | length > 0
+        fail_msg: PVE_HOSTFW is unknown, or RPC_ALLOWED_NETS or ALLOWED_IP is empty. Nothing was changed.
+
+    - name: Host firewall | take it out
+      when: pve_hostfw_mode == 'remove'
+      block:
+        - name: Host firewall (remove) | is it installed
+          ansible.builtin.stat:
+            path: /usr/local/sbin/pve-hostfw
+          register: pve_hostfw_script
+
+        - name: Host firewall (remove) | take the rules out
+          ansible.builtin.command: /usr/local/sbin/pve-hostfw remove
+          register: pve_hostfw_removed
+          changed_when: "'result: changed' in pve_hostfw_removed.stdout"
+          when: pve_hostfw_script.stat.exists and not ansible_check_mode
+
+        - name: Host firewall (remove) | not at boot either
+          ansible.builtin.systemd:
+            name: pve-hostfw.service
+            enabled: no
+          when: pve_hostfw_script.stat.exists and not ansible_check_mode
+
+        - name: Host firewall (remove) | delete the files
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop:
+            - /etc/systemd/system/pve-hostfw.service
+            - /etc/pve-hostfw.json
+            - /usr/local/sbin/pve-hostfw
+
+    - name: Host firewall | load it
+      when: pve_hostfw_mode != 'remove'
+      block:
+        - name: Host firewall | install the script
+          ansible.builtin.copy:
+            src: /scripts/pve_hostfw.py
+            dest: /usr/local/sbin/pve-hostfw
+            owner: root
+            group: root
+            mode: "0750"
+
+        - name: Host firewall | write the configuration
+          ansible.builtin.copy:
+            dest: /etc/pve-hostfw.json
+            owner: root
+            group: root
+            mode: "0600"
+            content: "{{ pve_hostfw_config | combine({'mode': pve_hostfw_mode}) | to_nice_json }}\n"
+          diff: false
+
+        # Loads nothing when nothing differs. Otherwise the rules disappear again
+        # after three minutes unless the confirm below is reached over a NEW
+        # connection; the old one would survive as ESTABLISHED and prove nothing.
+        - name: Host firewall | load the rules, with a timer that takes them out again
+          ansible.builtin.command: /usr/local/sbin/pve-hostfw apply --rollback 180
+          register: pve_hostfw_apply
+          changed_when: "'result: changed' in pve_hostfw_apply.stdout"
+          when: not ansible_check_mode
+
+        - name: Host firewall | confirm over a new connection
+          when: not ansible_check_mode and pve_hostfw_apply is changed
+          block:
+            - name: Host firewall | drop the current connection
+              ansible.builtin.meta: reset_connection
+
+            - name: Host firewall | connect again
+              ansible.builtin.wait_for_connection:
+                timeout: 60
+
+            - name: Host firewall | the host can still look up names and open connections
+              ansible.builtin.command: curl -sS -o /dev/null --max-time 20 https://deb.debian.org/
+              changed_when: false
+
+            - name: Host firewall | keep the rules
+              ansible.builtin.command: /usr/local/sbin/pve-hostfw confirm
+              changed_when: false
+
+        - name: Host firewall | verify what is loaded
+          ansible.builtin.command: /usr/local/sbin/pve-hostfw status
+          changed_when: false
+          when: not ansible_check_mode
+
+        # Last, so that a configuration that was rolled back is never loaded at boot
+        # in enforce mode (rollback also sets the mode back to observe).
+        - name: Host firewall | systemd unit
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/pve-hostfw.service
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              # Managed by proxmox-ansible (pve_hostfw.yml). Do not edit.
+              [Unit]
+              Description=Default-deny packet filter of the hypervisor
+              After=local-fs.target
+
+              [Service]
+              Type=oneshot
+              RemainAfterExit=yes
+              ExecStart=/usr/local/sbin/pve-hostfw apply
+
+              [Install]
+              WantedBy=multi-user.target
+
+        - name: Host firewall | load it at boot
+          ansible.builtin.systemd:
+            name: pve-hostfw.service
+            enabled: yes
+            daemon_reload: yes
+          when: not ansible_check_mode
+  pve_hostfw.py: |-
+    #!/usr/bin/env python3
+    """Default-deny filter for the hypervisor itself and for what it routes.
+
+    Managed by Ansible (proxmox-ansible, pve_hostfw.yml). Do not edit by hand.
+
+    Two chains per address family, jumped to from the END of INPUT and FORWARD, so
+    that the fail2ban and RPC rules in front keep working:
+        PVE-HOSTFW-IN   to the host: loopback, answers, ICMP, SSH and the web UI from
+                        the management networks, NFS/FTP/SPICE from the internal ones
+        PVE-HOSTFW-FWD  through the host: traffic inside one bridge, answers, what the
+                        uplink DNATs to the firewall VM, and what that VM sends out
+    Everything else is logged (rate limited) and, in mode "enforce", dropped. Mode
+    "observe" loads the same rules without the final drop. The built-in policies stay
+    ACCEPT, so taking the chains out always opens the host again. IPv6 gets no
+    management access at all.
+
+        apply [--rollback SECONDS]   load; with --rollback a systemd timer runs
+                                     `rollback` unless `confirm` comes first
+        confirm                      stop that timer; refuses if it already fired
+        rollback                     take the rules out and set the mode to observe
+        remove                       take the rules out
+        status                       exit 1 if what is loaded differs from the config
+        report                       count the logged packets of the last 24 hours
+
+    Exit status: 0 ok, 1 a command failed or something differs, 2 refused.
+    """
+    import argparse
+    import collections
+    import ipaddress
+    import json
+    import os
+    import re
+    import subprocess
+    import sys
+
+    CONFIG = "/etc/pve-hostfw.json"
+    SELF = "/usr/local/sbin/pve-hostfw"
+    UNIT = "pve-hostfw-rollback"
+    CHAINS = {"INPUT": "PVE-HOSTFW-IN", "FORWARD": "PVE-HOSTFW-FWD"}
+    LOG = {"INPUT": "PVEFW-IN ", "FORWARD": "PVEFW-FWD "}
+    MODES = ("observe", "enforce")
+
+    class Refused(Exception):
+        pass
+
+    class Failed(Exception):
+        pass
+
+    def run(cmd, data=None):
+        return subprocess.run(cmd, input=data, capture_output=True, text=True, check=False)
+
+    def must(cmd, data=None):
+        res = run(cmd, data)
+        if res.returncode:
+            raise Failed("%s: %s" % (" ".join(cmd[:4]), res.stderr.strip()[-300:]))
+        return res.stdout
+
+    def load():
+        try:
+            with open(CONFIG) as handle:
+                cfg = json.load(handle)
+            for key in ("mgmt4", "internal4"):
+                cfg[key] = [ipaddress.ip_network(n) for n in cfg[key]]
+                if not cfg[key] or any(n.version != 4 or n.prefixlen < 16 for n in cfg[key]):
+                    raise Refused("%s is empty, not IPv4 or wider than /16" % key)
+            if any(not n.is_private for n in cfg["internal4"]):
+                raise Refused("internal4 holds a public network")
+            for key in ("mgmt_ports", "internal_ports"):
+                cfg[key] = [str(p) for p in cfg[key]]
+                if not cfg[key] or not all(re.fullmatch(r"\d+(:\d+)?", p) for p in cfg[key]):
+                    raise Refused("%s is empty or not a list of ports" % key)
+            cfg["firewall_vm"] = ipaddress.ip_address(cfg["firewall_vm"])
+            cfg["transfer_net"] = ipaddress.ip_network(cfg["transfer_net"])
+            if cfg["mode"] not in MODES:
+                raise Refused("mode must be observe or enforce")
+            for name in [cfg["uplink"], cfg["wan_bridge"]] + cfg["bridges"]:
+                if not re.fullmatch(r"[a-z0-9.]+", name):
+                    raise Refused("bad interface name %r" % name)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise Refused("%s: %r" % (CONFIG, exc))
+        return cfg
+
+    def want(cfg, version):
+        """{hook: rules}, spelled the way `iptables -S` prints them."""
+        icmp = "icmp" if version == 4 else "ipv6-icmp"
+        est = "-m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+        rules = ["-i lo -j ACCEPT", est, "-p %s -j ACCEPT" % icmp]
+        if version == 4:
+            for ports, nets in (("mgmt_ports", "mgmt4"), ("internal_ports", "internal4")):
+                for net in cfg[nets]:
+                    for proto in ("tcp",) if ports == "mgmt_ports" else ("tcp", "udp"):
+                        rules.append("-s %s -p %s -m multiport --dports %s -j ACCEPT"
+                                     % (net, proto, ",".join(cfg[ports])))
+        fwd = ["-i %s -o %s -j ACCEPT" % (b, b) for b in cfg["bridges"]] + [est]
+        out = "-i %s -o %s -j ACCEPT" % (cfg["wan_bridge"], cfg["uplink"])
+        if version == 4:
+            fwd.append("-d %s/32 -i %s -o %s -m conntrack --ctstate DNAT -j ACCEPT"
+                       % (cfg["firewall_vm"], cfg["uplink"], cfg["wan_bridge"]))
+            out = "-s %s %s" % (cfg["transfer_net"], out)
+        fwd.append(out)
+        result = {"INPUT": rules, "FORWARD": fwd}
+        for hook, lst in result.items():
+            lst.append('-m limit --limit 30/min -j LOG --log-prefix "%s"' % LOG[hook])
+            if cfg["mode"] == "enforce":
+                lst.append("-j DROP")
+            result[hook] = ["-A %s %s" % (CHAINS[hook], r) for r in lst]
+        return result
+
+    def tool(version):
+        return "iptables" if version == 4 else "ip6tables"
+
+    def listing(version, chain):
+        res = run([tool(version), "-w", "10", "-S", chain])
+        return [x for x in res.stdout.splitlines() if x.startswith("-A ")] if res.returncode == 0 else None
+
+    def differences(cfg):
+        out = []
+        for version in (4, 6):
+            for hook, rules in want(cfg, version).items():
+                if listing(version, CHAINS[hook]) != rules:
+                    out.append("ipv%d %s: rules differ or are missing" % (version, CHAINS[hook]))
+                jumps = (listing(version, hook) or []).count("-A %s -j %s" % (hook, CHAINS[hook]))
+                if jumps != 1:
+                    out.append("ipv%d %s: %d jumps instead of 1" % (version, hook, jumps))
+        return out
+
+    def strangers(cfg):
+        """Peers connected right now that the rules would not accept as new."""
+        listening = {l.split()[3].rsplit(":", 1)[1] for l in must(["ss", "-Hltn"]).splitlines()}
+        out = set()
+        for line in must(["ss", "-Htn", "state", "established"]).splitlines():
+            local, peer = line.split()[-2:]
+            port, addr = local.rsplit(":", 1)[1], peer.rsplit(":", 1)[0].strip("[]").split("%")[0]
+            ip = ipaddress.ip_address(addr)
+            ip = getattr(ip, "ipv4_mapped", None) or ip
+            if port not in listening or ip.is_loopback:
+                continue
+            ok = False
+            for ports, nets in (("mgmt_ports", "mgmt4"), ("internal_ports", "internal4")):
+                for spec in cfg[ports]:
+                    low, _, high = spec.partition(":")
+                    if int(low) <= int(port) <= int(high or low):
+                        ok = ok or (ip.version == 4 and any(ip in n for n in cfg[nets]))
+            if not ok:
+                out.add("%s -> %s" % (ip, port))
+        return sorted(out)
+
+    def timer_active():
+        return run(["systemctl", "is-active", UNIT + ".timer"]).stdout.strip() == "active"
+
+    def disarm():
+        run(["systemctl", "stop", UNIT + ".timer"])
+        run(["systemctl", "reset-failed", UNIT + ".service"])
+
+    def write_mode(mode):
+        with open(CONFIG) as handle:
+            raw = json.load(handle)
+        raw["mode"] = mode
+        tmp = CONFIG + ".new"
+        with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as handle:
+            json.dump(raw, handle, indent=4)
+            handle.write("\n")
+        os.replace(tmp, CONFIG)
+
+    def apply(cfg, rollback):
+        if not differences(cfg):
+            print("result: unchanged")
+            return 0
+        if cfg["mode"] == "enforce" and rollback:
+            found = strangers(cfg)
+            if found:
+                raise Refused("connected right now, but not allowed: " + "; ".join(found))
+        if rollback:
+            disarm()
+            must(["systemd-run", "--unit", UNIT, "--on-active=%ds" % rollback,
+                  "--timer-property=AccuracySec=1s", "--collect", SELF, "rollback"])
+            if not timer_active():
+                raise Failed("the rollback timer did not start, nothing loaded")
+        for version in (4, 6):
+            # One transaction per family. ":CHAIN" creates or flushes it.
+            lines = ["*filter"]
+            for hook, rules in want(cfg, version).items():
+                lines += [":%s - [0:0]" % CHAINS[hook]] + rules
+                lines += ["-D %s -j %s" % (hook, CHAINS[hook])] * (
+                    (listing(version, hook) or []).count("-A %s -j %s" % (hook, CHAINS[hook])))
+                lines.append("-A %s -j %s" % (hook, CHAINS[hook]))
+            must([tool(version) + "-restore", "-w", "10", "--noflush"], "\n".join(lines + ["COMMIT", ""]))
+        left = differences(cfg)
+        if left:
+            raise Failed("loaded, but: " + "; ".join(left))
+        print("result: changed")
+        return 0
+
+    def remove():
+        changed, failed = False, False
+        for version in (4, 6):
+            for hook, chain in CHAINS.items():
+                while run([tool(version), "-w", "10", "-D", hook, "-j", chain]).returncode == 0:
+                    changed = True
+                if listing(version, chain) is not None:
+                    run([tool(version), "-w", "10", "-F", chain])
+                    failed = run([tool(version), "-w", "10", "-X", chain]).returncode != 0 or failed
+                    changed = True
+        print("result: %s" % ("changed" if changed else "unchanged"))
+        return int(failed)
+
+    def report():
+        """Address, port and direction of the logged packets, counted."""
+        text = run(["journalctl", "-k", "--since", "-24h", "-o", "cat", "--no-pager"]).stdout
+        seen = collections.Counter()
+        for line in text.splitlines():
+            if "PVEFW-" not in line:
+                continue
+            f = dict(re.findall(r"(\w+)=(\S*)", line))
+            seen["%s in=%s out=%s src=%s dst=%s %s/%s" % (
+                "FWD" if "PVEFW-FWD" in line else "IN", f.get("IN", ""), f.get("OUT", ""), f.get("SRC"),
+                f.get("DST"), f.get("PROTO"), f.get("DPT", "-"))] += 1
+        print("%d packets logged in 24 h, %d kinds" % (sum(seen.values()), len(seen)))
+        for key, count in seen.most_common(40):
+            print("%6d  %s" % (count, key))
+        return 0
+
+    def main():
+        parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+        sub = parser.add_subparsers(dest="command", required=True)
+        sub.add_parser("apply").add_argument("--rollback", type=int, default=0)
+        for name in ("confirm", "rollback", "remove", "status", "report"):
+            sub.add_parser(name)
+        args = parser.parse_args()
+        try:
+            if os.geteuid():
+                raise Refused("needs root")
+            if args.command == "apply":
+                return apply(load(), args.rollback)
+            if args.command == "confirm":
+                if not timer_active():
+                    raise Failed("the rollback timer is not running: it fired or was never armed")
+                disarm()
+                left = differences(load())
+                if left:
+                    raise Failed("; ".join(left))
+                print("confirmed")
+                return 0
+            if args.command == "rollback":
+                try:
+                    return remove()
+                finally:
+                    write_mode("observe")
+            if args.command == "remove":
+                return remove()
+            if args.command == "report":
+                return report()
+            left = differences(load())
+            print("\n".join(left) or "status: ok")
+            return int(bool(left))
+        except Refused as exc:
+            print("refused: %s" % exc, file=sys.stderr)
+            return 2
+        except Failed as exc:
+            print("failed: %s" % exc, file=sys.stderr)
+            return 1
+
+    if __name__ == "__main__":
+        sys.exit(main())
   cis_rpc_lockdown.yml: |-
     ---
     # RPC/NFS and SPICE proxy ports reachable from the internal networks only,
@@ -11040,7 +11455,12 @@ data:
         "_comment": "Uplink and the bridge behind it; ACCEPT rules in forwarding chains must match one of approved_forward_rules (regexes over iptables -S text).",
         "uplink_iface": "enp5s0",
         "probe_out_iface": "vmbr0",
-        "approved_forward_rules": [],
+        "approved_forward_rules": [
+          "^-i (vmbr[012]) -o \\1 -j ACCEPT$$",
+          "^-m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT$$",
+          "^-d 192\\.168\\.100\\.1/32 -i enp5s0 -o vmbr0 -m conntrack --ctstate DNAT -j ACCEPT$$",
+          "^(-s 192\\.168\\.100\\.0/31 )?-i vmbr0 -o enp5s0 -j ACCEPT$$"
+        ],
         "approved_dnat_targets": ["192.168.100.1"],
         "approved_masquerade_sources": ["192.168.100.1/31"]
       }

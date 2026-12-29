@@ -50,6 +50,10 @@ spec:
                   value: "on"
                 - name: CIS_WAVE6
                   value: "on"
+                # Default-deny firewall of the host: off, observe (log only),
+                # enforce, remove. See docs/apps/proxmox-ansible.md.
+                - name: PVE_HOSTFW
+                  value: "observe"
                 - name: PROXMOX_SSH_HOST
                   valueFrom:
                     secretKeyRef:
