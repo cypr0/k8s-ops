@@ -92,6 +92,13 @@ puts deadlines and appointments into the mailbox owner's calendar.
   (display name, CalDAV collection URL, the household's own addresses).
   They are placeholders here (`__POSTFACH_1__` and so on); fill them in
   before importing. Mail from the household's own addresses is skipped.
+- `ohne_ki` in the same nodes lists addresses whose mail must never reach the
+  LLM (the blog's public contact addresses; its privacy policy promises it).
+  "Mail vorbereiten" drops such mail before any request. It looks at To, Cc and
+  the delivery headers. Limit: n8n keeps only one `Received` line per mail, so an
+  address that is only in Bcc is usually not recognised (tested 2026-12-29).
+- Keep `staticData` when importing (it holds the last seen UID per inbox).
+  Without it, the workflow processes all mail of the current day again.
 - One LLM call per mail (`anthropic/claude-haiku-5.5`, ZDR providers only)
   decides: does it belong in Paperless (as attachment or as the mail text
   itself), and does the recipient have to act or attend on a date?
