@@ -55,10 +55,10 @@ spec:
                 - name: PVE_HOSTFW
                   value: "observe"
                 # Public key of the Raspberry Pi that unlocks the encrypted
-                # storage after a reboot (docs/apps/proxmox-ansible.md). Empty:
-                # not set up yet; the nightly run of dnssrv-ansible prints it.
+                # storage after a reboot (docs/apps/proxmox-ansible.md). A new
+                # SD card makes a new key; the run of dnssrv-ansible prints it.
                 - name: PVE_UNLOCK_PUBKEY
-                  value: ""
+                  value: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPNLmbNQ3ociAJoB9juW+cY+06+JJrBbf8rXGJopnIYO dnssrv-pve-unlock"
                 - name: PROXMOX_SSH_HOST
                   valueFrom:
                     secretKeyRef:
