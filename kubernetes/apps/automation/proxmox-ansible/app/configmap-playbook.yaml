@@ -11909,7 +11909,7 @@ data:
           "enp5s0": {"disable_ipv6": false, "global": true, "forwarding": true},
           "vmbr0": {"disable_ipv6": false, "global": true, "forwarding": true},
           "vmbr1": {"disable_ipv6": false, "global": false, "forwarding": true},
-          "vmbr2": {"disable_ipv6": true, "global": false, "forwarding": true}
+          "vmbr2": {"disable_ipv6": true, "global": false, "forwarding": false}
         }
       },
       "suid_sgid": {
