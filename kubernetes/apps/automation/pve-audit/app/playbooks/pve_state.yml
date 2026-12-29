@@ -55,7 +55,7 @@ pve_vm_roles:
     memory: "12288"
     startup: order=2,up=20
     ide2: zfs-isos:iso/talos-nocloud-amd64-v1.13.2.iso,media=cdrom,size=331084K
-    scsi0: zfs-vms:vm-{id}-disk-0,discard=on,iothread=1,size=50G,ssd=1
+    scsi0: zfs-crypt:vm-{id}-disk-0,discard=on,iothread=1,size=50G,ssd=1
     tags: mgmt-talhelper;net-lan;os-talos;role-k8s-cp
   k8s-worker:
     boot: order=scsi0;ide2;net0
@@ -63,7 +63,7 @@ pve_vm_roles:
     memory: "15360"
     startup: order=3,up=10
     ide2: zfs-isos:iso/talos-nocloud-amd64-v1.13.2.iso,media=cdrom,size=331084K
-    scsi0: zfs-vms:vm-{id}-disk-0,iothread=1,size=100G
+    scsi0: zfs-crypt:vm-{id}-disk-0,iothread=1,size=100G
     tags: mgmt-talhelper;net-lan;os-talos;role-k8s-worker
 pve_vms:
   "100":
@@ -79,7 +79,7 @@ pve_vms:
       net0: virtio=BC:24:11:E0:EC:2E,bridge=vmbr0,firewall=1,queues=8
       net1: virtio=BC:24:11:06:FB:FE,bridge=vmbr1,firewall=1,queues=8
       net2: virtio=BC:24:11:E5:48:90,bridge=vmbr2,firewall=1,queues=8
-      scsi0: zfs-vms:vm-{id}-disk-0,iothread=1,size=120G
+      scsi0: zfs-crypt:vm-{id}-disk-0,iothread=1,size=120G
       tags: mgmt-manual;net-lan;net-sandbox;net-wan;os-opnsense;role-firewall
   # MAC addresses of the Talos nodes: same values as in talos/topf.yaml.
   "110": {role: k8s-cp, config: {name: k8s-cp-0, net0: "virtio=BC:24:11:BF:B4:39,bridge=vmbr1,firewall=1,queues=8"}}
@@ -98,15 +98,15 @@ pve_vms:
       ciupgrade: "0"
       ciuser: ansible
       cores: "4"
-      efidisk0: zfs-vms:vm-{id}-disk-0,efitype=4m,ms-cert=2023k,pre-enrolled-keys=1,size=1M
+      efidisk0: zfs-crypt:vm-{id}-disk-0,efitype=4m,ms-cert=2023k,pre-enrolled-keys=1,size=1M
       ipconfig0: ip=192.168.50.10/24,gw=192.168.50.1
       machine: q35
       memory: "6144"
       startup: order=4
       nameserver: 192.168.50.1
       net0: virtio=BC:24:11:8E:0E:D4,bridge=vmbr2,firewall=1
-      scsi0: zfs-vms:vm-{id}-disk-1,discard=on,iothread=1,size=16G,ssd=1
-      scsi1: zfs-vms:vm-{id}-disk-2,discard=on,iothread=1,size=64G,ssd=1
+      scsi0: zfs-crypt:vm-{id}-disk-1,discard=on,iothread=1,size=16G,ssd=1
+      scsi1: zfs-crypt:vm-{id}-disk-2,discard=on,iothread=1,size=64G,ssd=1
       scsi2: zfs-vms:vm-{id}-cloudinit,media=cdrom
       searchdomain: "{{ domain }}"
       serial0: socket

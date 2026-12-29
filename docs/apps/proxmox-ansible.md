@@ -445,14 +445,25 @@ machine: the SSH host key lies on the unencrypted part, so they could pose as th
    (`pve-unlock-client once` as the user `pve-unlock` on `dnssrv`). Go on only if that works.
 3. `pve-crypt-move plan`, then `pve-crypt-move vm <ID>` for each VM, the sandbox first and OPNsense last. The VMs keep
    running. The old, unencrypted disk is deleted as soon as its copy is in use; there is no room for both.
-4. `pve-crypt-move nfs-copy`, then `pve-crypt-move nfs-switch`: NFS and FTP stop briefly. `nfs-back` returns to the old
-   data and loses what was written since.
-5. Update `pve-audit` (`storage.cfg`, the disks' storage, `pve_zfs`), `pve-crypt-move verify`, then reboot the host once.
-   With the sandbox stopped, recreate its cloud-init drive on `zfs-crypt`.
-6. Only after that delete the old NFS data (`rpool/k8s`) and the snapshots `@crypt1` and `@crypt2`.
+4. `pve-crypt-move nfs-copy` copies the NFS data while everything runs.
+5. Maintenance window: `systemd-run --unit=crypt-move --collect pve-crypt-move finish`. It shuts down all VMs, stops NFS
+   and FTP, copies the rest, writes the new mount points and reboots; the Pi then unlocks. If something fails before the
+   reboot, everything starts again on the old data. Without the VMs there is no VPN: reach the host on its public
+   address from home.
+6. `pve-crypt-move verify`, and update `pve-audit` (the disks' storage, `pve_zfs`). With the sandbox stopped, recreate
+   its cloud-init drive on `zfs-crypt`.
+7. Only after that delete the old NFS data (`rpool/k8s`), its snapshots, and the storage entries `zfs-k8s` and `zfs-vms`.
 
-**Tested 2026-12-29** in a virtual machine with ZFS 2.2 and a stand-in for `qm`: move, open NFS files across the switch,
-wrong passphrase, foreign commands refused, reboot with unlocking by the Pi's script. Not tested: Proxmox's own disk move.
+**Back to the old NFS data** after the reboot (loses what was written since): `zfs set -u mountpoint=none
+rpool/crypt/k8s`, `zfs set -u mountpoint=/rpool/k8s-rwx rpool/k8s`, reboot.
+
+**Not while it runs:** the first attempt (2026-12-29) wanted to swap the mount points under running VMs. The host refused
+to unmount `rpool/k8s` as busy, although NFS was stopped and `fuser` showed no process; the cause was not found. Hence
+the reboot. The VM disks moved without interruption that day.
+
+**Tested 2026-12-29** in a virtual machine with ZFS 2.2 and stand-ins for `qm` and `pvesh`: move, wrong passphrase,
+foreign commands refused, `finish` with an open file on the old data, both ways of failing, reboot with unlocking by the
+Pi's script.
 
 ### Wave 5: nologin out of /etc/shells
 Decided 2026-12-12 as a wave of its own. Lifts the exception 5.4.3.1 and, through it, 6.1.3.1 of the ISMS policy (see above).
