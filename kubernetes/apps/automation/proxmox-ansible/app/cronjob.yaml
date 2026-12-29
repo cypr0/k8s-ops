@@ -44,6 +44,12 @@ spec:
                 # files out again (see docs/apps/proxmox-ansible.md).
                 - name: CIS_WAVE4
                   value: "on"
+                # Wave 5 (vsftpd without pam_shells) and wave 6 (what the ISMS
+                # assessment of 2026-12-29 left open); same values as above.
+                - name: CIS_WAVE5
+                  value: "on"
+                - name: CIS_WAVE6
+                  value: "on"
                 - name: PROXMOX_SSH_HOST
                   valueFrom:
                     secretKeyRef:
