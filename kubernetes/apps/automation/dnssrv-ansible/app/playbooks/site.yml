@@ -4,6 +4,7 @@
 #   pihole.yml  Pi-hole: install, update, settings, lists, certificate
 #   cis.yml     CIS Debian 13 L1+L2 (DEBIAN13-CIS role)
 #   wazuh.yml   Wazuh agent
+#   pve_unlock.yml  brings the Proxmox host its storage passphrase
 # Pi-hole comes before the hardening: on a new card DNS is back early, and its
 # firewall rules exist before the role switches the firewall on.
 - name: Base system
@@ -14,3 +15,5 @@
   ansible.builtin.import_playbook: cis.yml
 - name: Wazuh agent
   ansible.builtin.import_playbook: wazuh.yml
+- name: Unlock the storage of the Proxmox host
+  ansible.builtin.import_playbook: pve_unlock.yml

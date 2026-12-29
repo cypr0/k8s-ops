@@ -43,6 +43,13 @@ spec:
                 # Domains that no blocklist may touch, subdomains included.
                 - name: DNSSRV_ALLOWED_DOMAINS
                   value: "${SECRET_DOMAIN},${SECRET_SECOND_DOMAIN},${SECRET_THIRD_DOMAIN},${SECRET_FOURTH_DOMAIN},${SECRET_FIFTH_DOMAIN}"
+                - name: PVE_WAN_IPV4
+                  value: "${SECRET_MAIL_PUBLIC_IP}"
+                - name: PVE_ZFS_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: dnssrv-ansible-secret
+                      key: PVE_ZFS_KEY
                 - name: DNSSRV_PIHOLE_PASSWORD
                   valueFrom:
                     secretKeyRef:
