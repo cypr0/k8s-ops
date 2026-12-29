@@ -8,6 +8,31 @@ spec:
     kind: OCIRepository
     name: k8s-gateway
   interval: 1h
+  # The chart allows "*" in gateway.networking.k8s.io (CIS 5.1.3). This is the list
+  # of what that group has today; list and watch only, as in the chart.
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              kind: ClusterRole
+              name: k8s-gateway
+            patch: |
+              - op: test
+                path: /rules/3/apiGroups/0
+                value: gateway.networking.k8s.io
+              - op: replace
+                path: /rules/3/resources
+                value:
+                  - backendtlspolicies
+                  - gatewayclasses
+                  - gateways
+                  - grpcroutes
+                  - httproutes
+                  - listenersets
+                  - referencegrants
+                  - tcproutes
+                  - tlsroutes
+                  - udproutes
   values:
     fullnameOverride: k8s-gateway
     domain: "${SECRET_DOMAIN}"
@@ -18,7 +43,9 @@ spec:
       annotations:
         lbipam.cilium.io/ips: "192.168.10.102"
       externalTrafficPolicy: Cluster
-    watchedResources: ["HTTPRoute", "Service"]
+    watchedResources:
+      - "HTTPRoute"
+      - "Service"
     resources:
       requests:
         cpu: 10m
@@ -35,4 +62,5 @@ spec:
       allowPrivilegeEscalation: false
       readOnlyRootFilesystem: true
       capabilities:
-        drop: ["ALL"]
+        drop:
+          - "ALL"

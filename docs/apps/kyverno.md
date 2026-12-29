@@ -55,6 +55,8 @@ None. Stateless; findings live as `PolicyReport`/`ClusterPolicyReport` custom re
 
 **Common namespace exemption set:** `pod-security-baseline`, `pod-security-restricted`, `add-default-seccomp`, `restrict-default-serviceaccount`, and `restrict-token-automount` all exclude the same four namespaces — `kube-system`, `falco`, `monitoring`, `logging` (the `kubescape` namespace was removed from this list when Kubescape was decommissioned). Per the comment in `clusterpolicy-pod-security.yaml`, this was "verified via live pod scan to be exactly the namespaces that legitimately run privileged/hostNetwork/hostPID/hostPath workloads."
 
+**`falco` and `velero` (CIS 5.2.1):** four extra rules in `pod-security-baseline` (`*-enforced`) apply the baseline to both namespaces, although their namespace label is `privileged`. Only the DaemonSets `falco` (host paths, capabilities) and `node-agent` (host paths) are excused, and only from those controls. The rules start in Audit; set their `failureAction` to `Enforce` once `kubectl get polr -n falco` and `-n velero` show no failure for them.
+
 ## Known quirks
 - **Fails open cluster-wide by design.** `features.forceFailurePolicyIgnore.enabled: true` means an unreachable webhook never blocks resource creation.
 - **Kept off control-plane nodes entirely.** All four controllers use `nodeAffinity` excluding `node-role.kubernetes.io/control-plane`. The inline comment states this is because CP nodes have "basically no headroom (confirmed live: the Talos OOM controller was killing cgroups on a CP node during rollout)" — fixed in commit `99800b4`, same pattern as Falco.

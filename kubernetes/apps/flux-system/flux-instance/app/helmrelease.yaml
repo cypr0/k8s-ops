@@ -29,6 +29,14 @@ spec:
           app.kubernetes.io/name: flux
       kustomize:
         patches:
+          - # No wildcard (CIS 5.1.3). Both are aggregated into view, edit and admin.
+            patch: |
+              - op: replace
+                path: /rules/0/resources
+                value: [alerts, buckets, externalartifacts, gitrepositories, helmcharts, helmreleases, helmrepositories, kustomizations, ocirepositories, providers, receivers]
+            target:
+              kind: ClusterRole
+              name: (flux-edit|flux-view).*
           - # Increase the number of workers
             patch: |
               - op: add

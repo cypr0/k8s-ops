@@ -8,8 +8,15 @@
 # Namespace exemptions mirror the ones in talos/patches/control-plane/10-cluster.yaml.tpl
 # (kube-system, falco, monitoring) — verified via live
 # pod scan to be exactly the namespaces that legitimately run
-# privileged/hostNetwork/hostPID/hostPath workloads (Cilium, csi-driver-nfs,
-# Falco, node-exporter, OpenSearch, fluent-bit, spegel).
+# privileged/hostNetwork/hostPath workloads (Cilium, csi-driver-nfs,
+# Falco, node-exporter, fluent-bit, spegel).
+#
+# falco and velero carry the namespace label "privileged" because one DaemonSet
+# in each needs the host. The four *-enforced rules put the baseline back for
+# everything else there, and for those two DaemonSets for every control but the
+# ones they need (CIS 5.2.1). They start in Audit and move to Enforce once the
+# reports of the running pods are clean. Kyverno's webhook fails open, so an
+# outage of Kyverno would not stop pods then.
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
@@ -35,6 +42,84 @@ spec:
         podSecurity:
           level: baseline
           version: latest
+    - name: falco-enforced
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - falco
+      exclude:
+        any:
+          - resources:
+              selector:
+                matchLabels:
+                  app.kubernetes.io/name: falco
+      validate:
+        failureAction: Audit
+        podSecurity:
+          level: baseline
+          version: latest
+    - name: falco-agent-enforced
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - falco
+              selector:
+                matchLabels:
+                  app.kubernetes.io/name: falco
+      validate:
+        failureAction: Audit
+        podSecurity:
+          level: baseline
+          version: latest
+          exclude:
+            - controlName: HostPath Volumes
+            # BPF, PERFMON, SYS_PTRACE, SYS_RESOURCE
+            - controlName: Capabilities
+              images:
+                - "*"
+    - name: velero-enforced
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - velero
+      exclude:
+        any:
+          - resources:
+              selector:
+                matchLabels:
+                  name: node-agent
+      validate:
+        failureAction: Audit
+        podSecurity:
+          level: baseline
+          version: latest
+    - name: velero-node-agent-enforced
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - velero
+              selector:
+                matchLabels:
+                  name: node-agent
+      validate:
+        failureAction: Audit
+        podSecurity:
+          level: baseline
+          version: latest
+          exclude:
+            - controlName: HostPath Volumes
 ---
 # Restricted is the CIS Level 2 target (also covers root containers,
 # allowPrivilegeEscalation, NET_RAW/added capabilities — CIS 5.2.6–5.2.8).
