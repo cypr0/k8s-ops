@@ -154,6 +154,7 @@ data:
 
       vars:
         ansible_pubkey: "{{ lookup('env', 'PROXMOX_ANSIBLE_SSH_PUBKEY') }}"
+        pve_unlock_pubkey: "{{ lookup('env', 'PVE_UNLOCK_PUBKEY') | default('', true) | trim }}"
 
       tasks:
         - name: Create the account of the automation
@@ -167,6 +168,7 @@ data:
       vars:
         allowed_ip: "{{ allowed_ip }}"
         ansible_pubkey: "{{ lookup('env', 'PROXMOX_ANSIBLE_SSH_PUBKEY') }}"
+        pve_unlock_pubkey: "{{ lookup('env', 'PVE_UNLOCK_PUBKEY') | default('', true) | trim }}"
         ftp_password: "{{ lookup('env', 'FTP_SCANNER_PASSWORD') }}"
         # The PAM service vsftpd logs the scanner in through: the packaged one, or
         # with CIS_WAVE5=on in the Job's environment the own service without
@@ -1377,6 +1379,9 @@ data:
         - name: Default-deny firewall of the hypervisor
           ansible.builtin.include_tasks: pve_hostfw.yml
           when: pve_hostfw_mode != 'off'
+
+        - name: Encrypted ZFS storage — wait for the passphrase at boot
+          ansible.builtin.include_tasks: pve_unlock.yml
 
         # Last of all: the baseline is taken after the other waves have written
         # their files.
@@ -6375,6 +6380,413 @@ data:
 
     if __name__ == "__main__":
         sys.exit(main())
+  pve_unlock.yml: |-
+    ---
+    # Encrypted ZFS storage (POAM-005): VMs, NFS and FTP wait after a reboot until
+    # the key is there. How it works: pve_unlock.py; how to unlock by hand and how
+    # the data got there: docs/apps/proxmox-ansible.md.
+    #
+    # Safe before the storage exists: `wait` and `ready` succeed when there is no
+    # rpool/crypt. pve-unlock.service is only enabled here, never started or
+    # restarted: it belongs to the boot.
+    # pve-crypt-move is the tool of the one-time move; it does nothing on its own.
+    - name: ZFS unlock | install the scripts
+      ansible.builtin.copy:
+        src: "/scripts/{{ item.src }}"
+        dest: "/usr/local/sbin/{{ item.dest }}"
+        owner: root
+        group: root
+        mode: "0755"
+      loop:
+        - {src: pve_unlock.py, dest: pve-unlock}
+        - {src: pve_crypt_move.py, dest: pve-crypt-move}
+      loop_control:
+        label: "{{ item.dest }}"
+
+    - name: ZFS unlock | directories of the drop-ins
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ item }}.service.d"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+      loop: [pve-guests, nfs-server, vsftpd]
+
+    - name: ZFS unlock | unit that waits for the key
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/pve-unlock.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by proxmox-ansible (pve_unlock.yml). Do not edit.
+          [Unit]
+          Description=Wait for the key of the encrypted ZFS storage
+          After=zfs-import.target zfs-mount.service
+          RefuseManualStop=yes
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          TimeoutStartSec=infinity
+          ExecStart=/usr/local/sbin/pve-unlock wait
+
+          [Install]
+          WantedBy=multi-user.target
+      register: pve_unlock_unit
+
+    # Wants, not Requires: with Requires, stopping pve-unlock would stop pve-guests,
+    # and that shuts down every VM.
+    - name: ZFS unlock | the VMs start after it
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/pve-guests.service.d/10-unlock.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by proxmox-ansible (pve_unlock.yml). Do not edit.
+          [Unit]
+          Wants=pve-unlock.service
+          After=pve-unlock.service
+      register: pve_unlock_guests
+
+    - name: ZFS unlock | NFS and FTP start after it, and never while locked
+      ansible.builtin.copy:
+        dest: "/etc/systemd/system/{{ item }}.service.d/10-unlock.conf"
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by proxmox-ansible (pve_unlock.yml). Do not edit.
+          [Unit]
+          Wants=pve-unlock.service
+          After=pve-unlock.service
+
+          [Service]
+          ExecStartPre=/usr/local/sbin/pve-unlock ready
+      loop: [nfs-server, vsftpd]
+      register: pve_unlock_shares
+
+    - name: ZFS unlock | wait at boot
+      ansible.builtin.systemd:
+        name: pve-unlock.service
+        enabled: yes
+        daemon_reload: "{{ pve_unlock_unit is changed or pve_unlock_guests is changed or pve_unlock_shares is changed }}"
+      when: not ansible_check_mode
+
+    - name: ZFS unlock | state
+      ansible.builtin.command: /usr/local/sbin/pve-unlock status
+      register: pve_unlock_state
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: ZFS unlock | result
+      ansible.builtin.debug:
+        msg: "encrypted storage: {{ pve_unlock_state.stdout | default('not read in a dry run') }}"
+
+  pve_unlock.py: |-
+    #!/usr/bin/env python3
+    """Holds VMs and NFS back until the encrypted ZFS storage has its key.
+
+    Managed by Ansible (proxmox-ansible, pve_unlock.yml). Do not edit by hand.
+
+    Everything below rpool/crypt is encrypted. The passphrase is never
+    stored on this host, so after a reboot somebody has to bring it: the Raspberry Pi
+    at home (docs/apps/proxmox-ansible.md), or a person with `pve-unlock unlock`.
+
+        status   absent (no such dataset), locked or unlocked
+        unlock   read the passphrase (32 characters or more) from standard input and load it
+        wait     block until unlocked, then mount; what pve-unlock.service runs
+        ready    exit 1 while locked; guards NFS and FTP, which would otherwise
+                 write into the empty directory below the mount point
+        gate     forced command of the Pi's SSH key: allows status and unlock only
+    """
+    import getpass
+    import os
+    import re
+    import subprocess
+    import sys
+    import time
+
+    DATASET = os.environ.get("PVE_UNLOCK_TEST_DATASET", "rpool/crypt")
+    SELF = "/usr/local/sbin/pve-unlock"
+
+    def zfs(*args, data=None):
+        return subprocess.run(["zfs", *args], input=data, capture_output=True, text=True, check=False)
+
+    def status():
+        res = zfs("get", "-H", "-o", "value", "keystatus", DATASET)
+        if res.returncode:
+            if "dataset does not exist" in res.stderr:
+                return "absent"
+            raise RuntimeError(res.stderr.strip())
+        value = res.stdout.strip()
+        if value not in ("available", "unavailable"):
+            raise RuntimeError("%s is not encrypted" % DATASET)
+        return "unlocked" if value == "available" else "locked"
+
+    def unlock():
+        state = status()
+        if state != "locked":
+            print(state)
+            return 0
+        key = getpass.getpass("Passphrase: ") if sys.stdin.isatty() else sys.stdin.readline(600)
+        if not re.fullmatch(r"[!-~]{32,512}", key.strip()):
+            print("the passphrase must be 32 to 512 characters without spaces", file=sys.stderr)
+            return 2
+        res = zfs("load-key", "-L", "prompt", DATASET, data=key.strip() + "\n")
+        print(status())
+        if res.returncode:
+            print(res.stderr.strip(), file=sys.stderr)
+        return res.returncode
+
+    def unmounted():
+        """Filesystems below DATASET that should be mounted and are not."""
+        res = zfs("list", "-H", "-r", "-t", "filesystem", "-o", "name,canmount,mountpoint,mounted", DATASET)
+        if res.returncode:
+            raise RuntimeError(res.stderr.strip())
+        rows = (line.split("\t") for line in res.stdout.splitlines())
+        return [n for n, can, point, done in rows if can == "on" and point.startswith("/") and done != "yes"]
+
+    def wait():
+        said = None
+        while True:
+            try:
+                state = status()
+            except RuntimeError as exc:
+                state = "error: %s" % exc
+            if state != said:
+                print("%s is %s" % (DATASET, state), flush=True)
+                said = state
+            if state == "absent":
+                return 0
+            if state == "unlocked":
+                break
+            time.sleep(2)
+        # Volumes get their device nodes from udev, a moment after the key is loaded.
+        subprocess.run(["zvol_wait"], check=False)
+        res = zfs("mount", "-a")
+        left = unmounted()
+        if left:
+            print("not mounted: %s %s" % (", ".join(left), res.stderr.strip()), file=sys.stderr)
+            return 1
+        print("mounted, going on")
+        return 0
+
+    def ready():
+        state = status()
+        if state == "locked" or (state == "unlocked" and unmounted()):
+            print("%s is not ready (%s)" % (DATASET, state), file=sys.stderr)
+            return 1
+        return 0
+
+    def gate():
+        wanted = os.environ.get("SSH_ORIGINAL_COMMAND", "")
+        if wanted not in ("status", "unlock"):
+            print("refused", file=sys.stderr)
+            return 2
+        os.execvp("sudo", ["sudo", "-n", SELF, wanted])
+
+    COMMANDS = {"status": lambda: print(status()) or 0, "unlock": unlock, "wait": wait, "ready": ready, "gate": gate}
+
+    if __name__ == "__main__":
+        if len(sys.argv) != 2 or sys.argv[1] not in COMMANDS:
+            sys.exit(__doc__)
+        try:
+            sys.exit(COMMANDS[sys.argv[1]]())
+        except RuntimeError as err:
+            print("failed: %s" % err, file=sys.stderr)
+            sys.exit(1)
+
+  pve_crypt_move.py: |-
+    #!/usr/bin/env python3
+    """Moves VM disks and NFS data into the encrypted ZFS storage. Run by hand, once.
+
+    Managed by Ansible (proxmox-ansible, pve_unlock.yml). Do not edit by hand.
+    Procedure: docs/apps/proxmox-ansible.md, "Encrypted storage".
+
+        plan         what would move, and the space it needs
+        create       make rpool/crypt (asks for the passphrase) and the PVE storage
+        vm ID        move all disks of one VM while it runs; each old disk is
+                     deleted as soon as its copy is complete and in use
+        nfs-copy     first copy of the NFS data, without interrupting anything
+        nfs-switch   stop NFS and FTP, copy the rest, swap the mount points, start
+        nfs-back     swap back (loses what was written after the switch)
+        verify       is everything that should be encrypted encrypted?
+
+    Nothing here deletes the old NFS data.
+    """
+    import getpass
+    import os
+    import re
+    import subprocess
+    import sys
+
+    POOL = os.environ.get("PVE_CRYPT_TEST_POOL", "rpool")
+    CRYPT, VMS, NFS = POOL + "/crypt", POOL + "/crypt/vms", POOL + "/crypt/k8s"
+    OLD_NFS = POOL + "/k8s"
+    MOUNT = os.environ.get("PVE_CRYPT_TEST_MOUNT", "/rpool/k8s-rwx")
+    OLD_STORAGE, STORAGE = "zfs-vms", "zfs-crypt"
+    SERVICES = ["nfs-server", "vsftpd"]
+    BWLIMIT = "150000"  # KiB/s: etcd shares the disks
+    DISK = re.compile(r"^((?:scsi|virtio|sata|ide|efidisk|tpmstate)\d+): %s:([^,\s]+)(.*)$$" % OLD_STORAGE, re.M)
+
+    def run(*cmd, data=None, quiet=True):
+        res = subprocess.run(cmd, input=data, text=True, check=False,
+                             stdout=subprocess.PIPE if quiet else None, stderr=subprocess.PIPE if quiet else None)
+        if res.returncode:
+            raise SystemExit("failed: %s\n%s" % (" ".join(cmd), (res.stderr or "").strip()))
+        return (res.stdout or "").strip()
+
+    def exists(name):
+        return subprocess.run(["zfs", "list", "-H", name], capture_output=True, check=False).returncode == 0
+
+    def get(prop, name):
+        return run("zfs", "get", "-Hp", "-o", "value", prop, name)
+
+    def gib(value):
+        return "%.1f GiB" % (int(value) / 2**30)
+
+    def vm_ids():
+        return sorted(line.split()[0] for line in run("qm", "list").splitlines()[1:])
+
+    def disks(vmid):
+        """(key, volume) of the VM's disks that are still on the old storage."""
+        config = run("qm", "config", vmid)
+        return [(k, v) for k, v, rest in DISK.findall(config) if "media=cdrom" not in rest]
+
+    def need_unlocked():
+        if not exists(CRYPT) or get("keystatus", CRYPT) != "available":
+            raise SystemExit("%s does not exist or is locked" % CRYPT)
+
+    def plan():
+        print("free in %s: %s" % (POOL, gib(get("available", POOL))))
+        for vmid in vm_ids():
+            for key, vol in disks(vmid):
+                size = get("volsize", "%s/vms/%s" % (POOL, vol))
+                print("VM %s %s: %s, space needed until the old disk is gone: %s" % (vmid, key, vol, gib(size)))
+        print("NFS %s: %s, needed twice until the old data is deleted" % (OLD_NFS, gib(get("used", OLD_NFS))))
+
+    def create():
+        if exists(CRYPT):
+            raise SystemExit("%s exists already" % CRYPT)
+        key = getpass.getpass("Passphrase from 1Password: ") if sys.stdin.isatty() else sys.stdin.readline()
+        key = key.strip()
+        if not re.fullmatch(r"[!-~]{32,512}", key):
+            raise SystemExit("the passphrase must be 32 to 512 characters without spaces")
+        run("zfs", "create", "-o", "encryption=aes-256-gcm", "-o", "keyformat=passphrase", "-o", "keylocation=prompt",
+            "-o", "mountpoint=none", "-o", "canmount=off", "-o", "compression=lz4", "-o", "atime=off", CRYPT, data=key + "\n")
+        run("zfs", "create", VMS)
+        run("pvesm", "add", "zfspool", STORAGE, "--pool", VMS, "--content", "images,rootdir", "--sparse", "0")
+        print("created. Now test the unlocking while it is empty: zfs unload-key -r %s" % CRYPT)
+
+    def vm(vmid):
+        need_unlocked()
+        if vmid not in vm_ids():
+            raise SystemExit("no VM %s" % vmid)
+        todo = disks(vmid)
+        for key, vol in todo:
+            size, free = int(get("volsize", "%s/vms/%s" % (POOL, vol))), int(get("available", VMS))
+            if free < size + 50 * 2**30:
+                raise SystemExit("%s needs %s, only %s free (50 GiB stay reserved)" % (vol, gib(size), gib(free)))
+            print("VM %s: moving %s (%s)" % (vmid, key, gib(size)), flush=True)
+            run("qm", "disk", "move", vmid, key, STORAGE, "--delete", "1", "--bwlimit", BWLIMIT, quiet=False)
+        left = disks(vmid)
+        if left:
+            raise SystemExit("still on %s: %s" % (OLD_STORAGE, left))
+        print("VM %s: %d disk(s) moved, none left on %s" % (vmid, len(todo), OLD_STORAGE))
+
+    def send(new, old=None):
+        """Replicate OLD_NFS with all children; the copy must not get a mount point yet."""
+        cmd = ["zfs", "send", "-R"] + (["-i", "@" + old] if old else []) + ["%s@%s" % (OLD_NFS, new)]
+        recv = ["zfs", "recv", "-u", "-F", "-x", "encryption", "-o", "mountpoint=none", NFS]
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE) as src:
+            dst = subprocess.run(recv, stdin=src.stdout, check=False)
+            src.stdout.close()
+        if src.returncode or dst.returncode:
+            raise SystemExit("copy failed")
+        for name in run("zfs", "list", "-H", "-r", "-o", "name", OLD_NFS).splitlines():
+            copy = NFS + name[len(OLD_NFS):]
+            if get("guid", "%s@%s" % (name, new)) != get("guid", "%s@%s" % (copy, new)):
+                raise SystemExit("%s differs from %s" % (copy, name))
+
+    def nfs_copy():
+        need_unlocked()
+        if exists(NFS):
+            raise SystemExit("%s exists already" % NFS)
+        if int(get("available", CRYPT)) < int(get("used", OLD_NFS)) + 50 * 2**30:
+            raise SystemExit("not enough space")
+        run("zfs", "snapshot", "-r", OLD_NFS + "@crypt1")
+        send("crypt1")
+        print("copied; the live data is untouched. Next: nfs-switch")
+
+    def services(action):
+        for name in SERVICES if action == "start" else SERVICES[::-1]:
+            run("systemctl", action, name)
+
+    def swap(away, here):
+        """Take `away` off MOUNT, then mount `here` there. Services must be stopped."""
+        run("zfs", "set", "mountpoint=none", away)
+        if os.path.ismount(MOUNT):
+            raise SystemExit("%s is still mounted" % MOUNT)
+        run("zfs", "set", "mountpoint=" + MOUNT, here)
+        run("zfs", "mount", "-a")
+        if not os.path.ismount(MOUNT):
+            raise SystemExit("%s is not mounted" % MOUNT)
+
+    def nfs_switch():
+        need_unlocked()
+        if not exists(NFS + "@crypt1") or get("mountpoint", NFS) != "none":
+            raise SystemExit("run nfs-copy first (or the switch is already done)")
+        if not exists(OLD_NFS + "@crypt2"):
+            services("stop")
+            try:
+                run("zfs", "snapshot", "-r", OLD_NFS + "@crypt2")
+                send("crypt2", "crypt1")
+            except SystemExit:
+                services("start")
+                print("nothing was switched, NFS runs on the old data", file=sys.stderr)
+                raise
+            try:
+                swap(OLD_NFS, NFS)
+            except SystemExit:
+                swap(NFS, OLD_NFS)
+                services("start")
+                print("switched back, NFS runs on the old data", file=sys.stderr)
+                raise
+            services("start")
+            print("NFS and FTP run on the encrypted data")
+        else:
+            raise SystemExit("snapshot @crypt2 exists: an earlier attempt stopped half way, look first")
+
+    def nfs_back():
+        services("stop")
+        swap(NFS, OLD_NFS)
+        services("start")
+        print("NFS and FTP run on the old, unencrypted data")
+
+    def verify():
+        bad = ["VM %s %s is still on %s" % (v, k, OLD_STORAGE) for v in vm_ids() for k, _ in disks(v)]
+        for line in run("zfs", "list", "-H", "-r", "-t", "filesystem,volume", "-o", "name,encryption,keystatus", CRYPT).splitlines():
+            name, enc, state = line.split("\t")
+            if enc != "aes-256-gcm" or state != "available":
+                bad.append("%s: %s, %s" % (name, enc, state))
+        source = run("findmnt", "-n", "-o", "SOURCE", MOUNT)
+        if source != NFS:
+            bad.append("%s comes from %s" % (MOUNT, source))
+        print("\n".join(bad) or "all VM disks and the NFS data are encrypted")
+        return 1 if bad else 0
+
+    COMMANDS = {"plan": plan, "create": create, "nfs-copy": nfs_copy, "nfs-switch": nfs_switch, "nfs-back": nfs_back, "verify": verify}
+
+    if __name__ == "__main__":
+        args = sys.argv[1:]
+        if len(args) == 2 and args[0] == "vm":
+            sys.exit(vm(args[1]))
+        if len(args) != 1 or args[0] not in COMMANDS:
+            sys.exit(__doc__)
+        sys.exit(COMMANDS[args[0]]())
+
   ansible_user.yml: |-
     ---
     # The account the automation logs in with. Included by both plays of
@@ -6403,9 +6815,15 @@ data:
         group: ansible
         mode: "0700"
 
-    - name: Install SSH public key for ansible user
+    # The second key belongs to dnssrv, the Raspberry Pi at home. It may only ask
+    # for and unlock the encrypted storage (pve_unlock.py), from home only.
+    - name: Install the SSH public keys for ansible user
       ansible.builtin.copy:
-        content: "{{ ansible_pubkey }}\n"
+        content: |
+          {{ ansible_pubkey }}
+          {% if pve_unlock_pubkey | length > 0 %}
+          restrict,from="{{ allowed_ip }}",command="/usr/local/sbin/pve-unlock gate" {{ pve_unlock_pubkey }}
+          {% endif %}
         dest: /home/ansible/.ssh/authorized_keys
         owner: ansible
         group: ansible

@@ -17,10 +17,12 @@ configMapGenerator:
       - playbooks/cis.yml
       - playbooks/cis_vars.yml
       - playbooks/pihole.yml
+      - playbooks/pve_unlock.yml
       - playbooks/site.yml
       - playbooks/vars.yml
       - playbooks/wazuh.yml
       - scripts/known_hosts
+      - scripts/pve_unlock_client.py
       - scripts/run.sh
     options:
       annotations:

@@ -1,0 +1,154 @@
+---
+# Unlocks the encrypted storage of the Proxmox host after it has rebooted
+# (scripts/pve_unlock_client.py; docs/apps/proxmox-ansible.md, Encrypted storage).
+# The SSH key is made here and never leaves this machine; its public half goes into
+# PVE_UNLOCK_PUBKEY of proxmox-ansible.
+- name: Unlock the storage of the Proxmox host
+  hosts: all
+  become: true
+  gather_facts: false
+  vars_files:
+    - vars.yml
+
+  tasks:
+    - name: Address and passphrase must be there
+      ansible.builtin.assert:
+        that:
+          - pve_unlock_host is match('^[0-9.]+$')
+          - pve_unlock_passphrase is match('^[!-~]{32,512}$')
+        fail_msg: PVE_WAN_IPV4 is no address, or PVE_ZFS_KEY (1Password) is not 32 characters or longer without spaces.
+        quiet: true
+      no_log: true
+
+    - name: Group
+      ansible.builtin.group:
+        name: pve-unlock
+        system: true
+
+    - name: Account
+      ansible.builtin.user:
+        name: pve-unlock
+        group: pve-unlock
+        system: true
+        shell: /usr/sbin/nologin
+        home: /etc/pve-unlock
+        create_home: false
+
+    - name: Directory
+      ansible.builtin.file:
+        path: /etc/pve-unlock
+        state: directory
+        owner: root
+        group: pve-unlock
+        mode: "0750"
+
+    - name: SSH key
+      ansible.builtin.command:
+        argv:
+          - ssh-keygen
+          - -q
+          - -t
+          - ed25519
+          - -N
+          - ""
+          - -C
+          - dnssrv-pve-unlock
+          - -f
+          - /etc/pve-unlock/id_ed25519
+        creates: /etc/pve-unlock/id_ed25519
+
+    # Owned by the account: ssh refuses a private key that others may read.
+    - name: Rights of the SSH key
+      ansible.builtin.file:
+        path: /etc/pve-unlock/id_ed25519
+        owner: pve-unlock
+        group: pve-unlock
+        mode: "0400"
+      when: not ansible_check_mode
+
+    - name: Files
+      ansible.builtin.copy:
+        dest: "/etc/pve-unlock/{{ item.name }}"
+        content: "{{ item.content }}\n"
+        owner: root
+        group: pve-unlock
+        mode: "0440"
+      loop:
+        - {name: config.json, content: "{{ {'host': pve_unlock_host, 'firewall': '192.168.10.1'} | to_json }}"}
+        - {name: known_hosts, content: "proxmox {{ pve_unlock_host_key }}"}
+        - {name: passphrase, content: "{{ pve_unlock_passphrase }}"}
+      loop_control:
+        label: "{{ item.name }}"
+      no_log: true
+      notify: Restart pve-unlock
+
+    - name: Script
+      ansible.builtin.copy:
+        src: pve_unlock_client.py
+        dest: /usr/local/sbin/pve-unlock-client
+        owner: root
+        group: root
+        mode: "0755"
+      notify: Restart pve-unlock
+
+    # The CIS role closes outgoing traffic except for a few ports.
+    - name: Let SSH out to the Proxmox host
+      community.general.ufw:
+        rule: allow
+        direction: out
+        to_ip: "{{ pve_unlock_host }}"
+        to_port: "22"
+        proto: tcp
+
+    - name: Service
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/pve-unlock.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          # Managed by dnssrv-ansible (pve_unlock.yml). Do not edit.
+          [Unit]
+          Description=Unlock the storage of the Proxmox host after a reboot
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          User=pve-unlock
+          ExecStart=/usr/local/sbin/pve-unlock-client run
+          Restart=always
+          RestartSec=30
+          NoNewPrivileges=yes
+          ProtectSystem=strict
+          ProtectHome=yes
+          PrivateTmp=yes
+          PrivateDevices=yes
+
+          [Install]
+          WantedBy=multi-user.target
+      notify: Restart pve-unlock
+
+    - name: Service runs and starts at boot
+      ansible.builtin.systemd:
+        name: pve-unlock.service
+        enabled: true
+        state: started
+        daemon_reload: true
+      when: not ansible_check_mode
+
+    - name: Read the public key
+      ansible.builtin.command: cat /etc/pve-unlock/id_ed25519.pub
+      register: pve_unlock_public
+      changed_when: false
+      when: not ansible_check_mode
+
+    - name: Public key for PVE_UNLOCK_PUBKEY of proxmox-ansible
+      ansible.builtin.debug:
+        msg: "{{ pve_unlock_public.stdout | default('not read in a dry run') }}"
+
+  handlers:
+    - name: Restart pve-unlock
+      ansible.builtin.systemd:
+        name: pve-unlock.service
+        state: restarted
+        daemon_reload: true

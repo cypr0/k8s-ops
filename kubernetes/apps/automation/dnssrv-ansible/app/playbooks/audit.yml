@@ -93,6 +93,7 @@
         - chrony
         - auditd
         - ufw
+        - pve-unlock
         - unattended-upgrades
       register: services
       changed_when: false
@@ -110,6 +111,13 @@
     - name: Power supply
       ansible.builtin.command: vcgencmd get_throttled
       register: power
+      changed_when: false
+      failed_when: false
+
+    # Same way as after a reboot of the Proxmox host: address, key, passphrase file.
+    - name: Can this machine reach the Proxmox host to unlock its storage?
+      ansible.builtin.command: runuser -u pve-unlock -- /usr/local/sbin/pve-unlock-client once
+      register: pve_unlock
       changed_when: false
       failed_when: false
 
@@ -170,6 +178,7 @@
           {%- endfor -%}
           {%- if certificate.rc != 0 -%}{%- set _ = p.append('certificate missing or about to expire') -%}{%- endif -%}
           {%- if power.stdout != 'throttled=0x0' -%}{%- set _ = p.append('power or temperature: ' ~ power.stdout) -%}{%- endif -%}
+          {%- if pve_unlock.rc != 0 -%}{%- set _ = p.append('unlocking the Proxmox storage: ' ~ pve_unlock.stdout) -%}{%- endif -%}
           {%- if time_servers.stdout_lines != ['192.168.10.1', '192.168.40.1'] -%}{%- set _ = p.append('time servers: ' ~ time_servers.stdout_lines | join(', ')) -%}{%- endif -%}
           {%- if 'passwordauthentication no' not in sshd.stdout_lines -%}{%- set _ = p.append('SSH accepts passwords') -%}{%- endif -%}
           {%- if 'permitrootlogin no' not in sshd.stdout_lines -%}{%- set _ = p.append('SSH lets root in') -%}{%- endif -%}

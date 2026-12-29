@@ -299,7 +299,7 @@ The sections below describe the first version from October, when root was still 
 
 **Applied on the host 2026-10-17.** Dry run: `failed=0`, `changed=3`; the `sshd_config` diff held only the appended `Include` lines, so the host's file had been identical to the template (no `Match` block, no other access list), all three accounts existed, `sshd_config.d` was empty, and the drop-in showed as the planned new file. Real run: `failed=0`, `changed=8`, nothing rescued; the probe let all three accounts in and the control refused, after the restart fresh logins as `root` and `ansible` worked, and `sshd -T` showed `allowusers root`, `allowusers ansible`, `allowusers phiros-cmd` with sshd active. Verification run: `failed=0`, `changed=3` (the known tasks only); the SSH tasks were all skipped, so no probe, no restart and no login. The Wazuh verdict of 5.1.4 is `passed` in the scan of 2026-10-17 17:16 CEST.
 
-The owner reported on 2026-10-17 that the password of `phiros-cmd` is set (not observed from here). **Not verified.** That the `phiros-cmd` account can really log in over SSH and use `sudo` (the probe tests the `AllowUsers` decision with its own key, not the account's `authorized_keys`, which this wave does not touch); whether the Job's source address is on the fail2ban whitelist; that the host's OpenSSH behaves like the one tested (its version was not read).
+The owner reported on 2026-10-17 that the password of `phiros-cmd` is set (not observed from here). Login over SSH and `sudo` confirmed on 2026-12-29. **Not verified.** Whether the Job's source address is on the fail2ban whitelist; that the host's OpenSSH behaves like the one tested (its version was not read).
 
 ### Wave 3: PAM
 `cis_wave3_pam.yml` with the helper `cis_pam.py` (installed as `/usr/local/sbin/cis-pam`), after the SSH access list in `cis.yml`. PAM is shared by sshd, sudo, su, login, vsftpd and the PVE web login (there is no `/etc/pam.d/proxmox-ve-auth` on this host, so that login falls back to `other` and with it to `common-auth`), and a broken stack can lock out the very connection that is changing it, `sudo` included. So nothing here changes PAM unguarded.
@@ -416,6 +416,43 @@ through the host's connection tracking, and its iptables version has no default 
 
 Tested 2026-12-29 in a Debian 13 container with real packets between network namespaces: allowed and
 blocked paths over IPv4 and IPv6, timer, refusals, second run without changes, removal. In `observe` on the host since 2026-12-29; the nightly run prints the report.
+
+### Encrypted storage
+
+VM disks and the NFS data belong below `rpool/crypt` (aes-256-gcm, POAM-005). Proxmox itself stays unencrypted, so
+the host always boots and is reachable over SSH. The passphrase is never stored on the host.
+
+**After a reboot**
+
+1. `pve-unlock.service` waits for the passphrase. The VMs (`pve-guests`), NFS and FTP start after it; NFS and FTP
+   refuse to start while the storage is locked.
+2. `dnssrv`, the Raspberry Pi at home, notices that OPNsense does not answer, asks the host on its public address and
+   sends the passphrase (`dnssrv-ansible`, `pve_unlock.yml`). Its key works for the account `ansible`, but only from the
+   home address and only for `status` and `unlock`.
+3. If the Pi is away, unlock by hand with the passphrase from 1Password (item `dnssrv`, field `PVE_ZFS_KEY`):
+   `ssh -t phiros-cmd@<public address> sudo pve-unlock unlock`
+
+The morning check of `dnssrv` goes the same way every day, so a broken path is noticed before it is needed.
+
+**What it protects:** disks that are removed, replaced or thrown away. Not against somebody who controls the running
+machine: the SSH host key lies on the unencrypted part, so they could pose as the host and receive the passphrase.
+
+**Setting it up.** Until `rpool/crypt` exists, all of this does nothing. As `phiros-cmd` with `sudo`:
+
+1. Put a passphrase of 32 or more characters without spaces into 1Password (see above), let `dnssrv-ansible` run and
+   copy the public key it prints into `PVE_UNLOCK_PUBKEY` (`cronjob.yaml`).
+2. `pve-crypt-move create`, then `zfs unload-key -r rpool/crypt` and let the Pi unlock the empty storage
+   (`pve-unlock-client once` as the user `pve-unlock` on `dnssrv`). Go on only if that works.
+3. `pve-crypt-move plan`, then `pve-crypt-move vm <ID>` for each VM, the sandbox first and OPNsense last. The VMs keep
+   running. The old, unencrypted disk is deleted as soon as its copy is in use; there is no room for both.
+4. `pve-crypt-move nfs-copy`, then `pve-crypt-move nfs-switch`: NFS and FTP stop briefly. `nfs-back` returns to the old
+   data and loses what was written since.
+5. Update `pve-audit` (`storage.cfg`, the disks' storage, `pve_zfs`), `pve-crypt-move verify`, then reboot the host once.
+   With the sandbox stopped, recreate its cloud-init drive on `zfs-crypt`.
+6. Only after that delete the old NFS data (`rpool/k8s`) and the snapshots `@crypt1` and `@crypt2`.
+
+**Tested 2026-12-29** in a virtual machine with ZFS 2.2 and a stand-in for `qm`: move, open NFS files across the switch,
+wrong passphrase, foreign commands refused, reboot with unlocking by the Pi's script. Not tested: Proxmox's own disk move.
 
 ### Wave 5: nologin out of /etc/shells
 Decided 2026-12-12 as a wave of its own. Lifts the exception 5.4.3.1 and, through it, 6.1.3.1 of the ISMS policy (see above).
