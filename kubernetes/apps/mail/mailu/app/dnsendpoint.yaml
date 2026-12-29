@@ -60,11 +60,12 @@
 #     the MX entry -- still nothing. The reproducible pattern: every record
 #     at a bare zone apex of a *secondary* filtered domain (this zone's
 #     apex, not ${SECRET_DOMAIN}'s) failed silently, while every subdomain
-#     record (DKIM, DMARC, both CNAMEs) succeeded normally. Consistent with
-#     a known category of external-dns domain-filter bugs where suffix
-#     matching requires a leading "." and so never matches the bare filtered
-#     domain itself -- not confirmed against this version's exact source,
-#     but the apex-vs-subdomain split is unambiguous from what was observed.
+#     record (DKIM, DMARC, both CNAMEs) succeeded normally. The
+#     likely cause, found in the source of v0.24.0 on 2026-12-30:
+#     external-dns creates nothing at a name that already holds a managed
+#     record it does not own, such as a TXT record made by hand, and says so
+#     only in the debug log. The primary domain is affected as well (see
+#     docs/apps/cloudflare-dns.md).
 #   - The SRV records Mailu also recommends (_submission._tcp etc.):
 #     external-dns v0.21.0's Cloudflare provider has no working SRV support
 #     at all (confirmed live against Cloudflare's API directly -- it

@@ -89,6 +89,18 @@ data:
         alerts:
           - type: pushover
 
+      # Through Cloudflare, not the LAN: pods resolve the bare domain publicly.
+      # Covers its hand-made DNS record, the tunnel, Envoy and nginx.
+      - name: Blog
+        group: Apps
+        url: "https://${SECRET_DOMAIN}/"
+        interval: 1m
+        conditions:
+          - "[STATUS] == 200"
+          - "[RESPONSE_TIME] < 3000"
+        alerts:
+          - type: pushover
+
       # ── Internal cluster services ──────────────────────────────────────
       - name: Prometheus
         group: Monitoring
