@@ -61,7 +61,10 @@ pve_vm_roles:
     boot: order=scsi0;ide2;net0
     cores: "6"
     memory: "15360"
-    startup: order=3,up=10
+    # down: when all workers stop at once, Talos waits for pods that a
+    # disruption budget protects (Postgres, Kyverno) and only then stops them.
+    # After PVE's default of 180 s three of four were cut off (2026-12-29).
+    startup: order=3,up=10,down=420
     ide2: zfs-isos:iso/talos-nocloud-amd64-v1.13.2.iso,media=cdrom,size=331084K
     scsi0: zfs-crypt:vm-{id}-disk-0,iothread=1,size=100G
     tags: mgmt-talhelper;net-lan;os-talos;role-k8s-worker
@@ -107,7 +110,7 @@ pve_vms:
       net0: virtio=BC:24:11:8E:0E:D4,bridge=vmbr2,firewall=1
       scsi0: zfs-crypt:vm-{id}-disk-1,discard=on,iothread=1,size=16G,ssd=1
       scsi1: zfs-crypt:vm-{id}-disk-2,discard=on,iothread=1,size=64G,ssd=1
-      scsi2: zfs-vms:vm-{id}-cloudinit,media=cdrom
+      scsi2: zfs-crypt:vm-{id}-cloudinit,media=cdrom
       searchdomain: "{{ domain }}"
       serial0: socket
       tags: mgmt-ansible;net-sandbox;os-debian;role-sandbox
