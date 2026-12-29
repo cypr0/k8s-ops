@@ -21,9 +21,11 @@ spec:
               protocol: TCP
             - port: "5001"
               protocol: TCP
-    # Containerd / kubelet on the same node pulls from local registry
+    # containerd asks its own node's NodePort. The Service balances over all
+    # Spegel pods, so most requests arrive from another node (remote-node).
     - fromEntities:
         - host
+        - remote-node
       toPorts:
         - ports:
             - port: "5000"
