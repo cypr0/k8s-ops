@@ -416,7 +416,8 @@ through the host's connection tracking, and its iptables version has no default 
 - **Boot:** `pve-hostfw.service` loads the rules. If `ALLOWED_IP` is stale, the VPN and the LAN still work.
 
 Tested 2026-12-29 in a Debian 13 container with real packets between network namespaces: allowed and
-blocked paths over IPv4 and IPv6, timer, refusals, second run without changes, removal. In `observe` on the host since 2026-12-29; the nightly run prints the report.
+blocked paths over IPv4 and IPv6, timer, refusals, second run without changes, removal. On the host it observed first,
+from 2026-12-29 on, including a reboot, and enforces since the same evening. `pve-hostfw report` on the host counts what it drops.
 
 ### Encrypted storage
 
