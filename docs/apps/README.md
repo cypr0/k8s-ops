@@ -16,6 +16,7 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | Alloy | monitoring | [alloy.md](alloy.md) |
 | Authentik | security | [authentik.md](authentik.md) |
 | Calendar Public | mail | [calendar-public.md](calendar-public.md) |
+| Web Key Directory | mail | [wkd.md](wkd.md) |
 | cert-manager | cert-manager | [cert-manager.md](cert-manager.md) |
 | Cilium | kube-system | [cilium.md](cilium.md) |
 | ClamAV | nextcloud | [clamav.md](clamav.md) |

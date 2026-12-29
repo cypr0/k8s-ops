@@ -1,0 +1,111 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wkd
+  labels:
+    app.kubernetes.io/name: wkd
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: wkd
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: wkd
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: wkd
+      containers:
+        - name: nginx
+          # "slim" ships without dynamic modules.
+          image: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
+          # Skips the image's entrypoint scripts, which edit the configuration.
+          command:
+            - "nginx"
+            - "-g"
+            - "daemon off;"
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+              readOnly: true
+            - name: keys
+              mountPath: /srv
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - "ALL"
+      volumes:
+        - name: config
+          configMap:
+            name: wkd-nginx
+        # The file name is the hashed local part of the address (z-base-32 of
+        # its SHA-1), as the draft requires: security@ and mail@.
+        - name: keys
+          secret:
+            secretName: wkd-keys
+            defaultMode: 0444
+            items:
+              - key: security
+                path: .well-known/openpgpkey/${SECRET_DOMAIN}/hu/t5s8ztdbon8yzntexy6oz5y48etqsnbb
+              - key: mail
+                path: .well-known/openpgpkey/${SECRET_SECOND_DOMAIN}/hu/dizb37aqa5h4skgu7jf1xjr4q71w4paq
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wkd
+  labels:
+    app.kubernetes.io/name: wkd
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: wkd
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

@@ -273,6 +273,15 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
+    # Backend: mail namespace (PGP key directory on :8080)
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": mail
+            app.kubernetes.io/name: wkd
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
     # Backend: flux-system namespace (webhook-receiver :9292)
     - toEndpoints:
         - matchLabels:
