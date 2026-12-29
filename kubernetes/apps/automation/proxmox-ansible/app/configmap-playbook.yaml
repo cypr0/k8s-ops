@@ -6610,8 +6610,9 @@ data:
         vm ID        move all disks of one VM while it runs; each old disk is
                      deleted as soon as its copy is complete and in use
         nfs-copy     first copy of the NFS data, without interrupting anything
-        nfs-switch   stop NFS and FTP, copy the rest, swap the mount points, start
-        nfs-back     swap back (loses what was written after the switch)
+        finish       shut down all VMs, stop NFS and FTP, copy the rest, make the
+                     encrypted data the one to mount, reboot. If anything fails
+                     before the reboot, everything starts again on the old data
         verify       is everything that should be encrypted encrypted?
 
     Nothing here deletes the old NFS data.
@@ -6621,6 +6622,7 @@ data:
     import re
     import subprocess
     import sys
+    import time
 
     POOL = os.environ.get("PVE_CRYPT_TEST_POOL", "rpool")
     CRYPT, VMS, NFS = POOL + "/crypt", POOL + "/crypt/vms", POOL + "/crypt/k8s"
@@ -6718,52 +6720,67 @@ data:
             raise SystemExit("not enough space")
         run("zfs", "snapshot", "-r", OLD_NFS + "@crypt1")
         send("crypt1")
-        print("copied; the live data is untouched. Next: nfs-switch")
+        print("copied; the live data is untouched. Next: finish")
 
     def services(action):
         for name in SERVICES if action == "start" else SERVICES[::-1]:
             run("systemctl", action, name)
 
-    def swap(away, here):
-        """Take `away` off MOUNT, then mount `here` there. Services must be stopped."""
-        run("zfs", "set", "mountpoint=none", away)
-        if os.path.ismount(MOUNT):
-            raise SystemExit("%s is still mounted" % MOUNT)
-        run("zfs", "set", "mountpoint=" + MOUNT, here)
-        run("zfs", "mount", "-a")
-        if not os.path.ismount(MOUNT):
-            raise SystemExit("%s is not mounted" % MOUNT)
+    def latest_common():
+        """Newest snapshot that OLD_NFS and its copy share."""
+        def snaps(name):
+            out = run("zfs", "list", "-H", "-d", "1", "-t", "snapshot", "-o", "name,guid", "-s", "createtxg", name)
+            return dict(line.replace("@", "\t").split("\t")[1:] for line in out.splitlines())
+        ours, copy = snaps(OLD_NFS), snaps(NFS)
+        both = [name for name, guid in ours.items() if copy.get(name) == guid]
+        if not both:
+            raise SystemExit("%s and %s have no snapshot in common" % (OLD_NFS, NFS))
+        return both[-1]
 
-    def nfs_switch():
+    def running():
+        return [line.split()[0] for line in run("qm", "list").splitlines()[1:] if " running " in line]
+
+    def guests(action):
+        """PVE's own task, in the order of the VMs' startup setting. The caller checks the result."""
+        subprocess.run(["pvesh", "--nooutput", "create", "/nodes/localhost/" + action], check=False)
+
+    def mountpoints(old, new):
+        """-u: only write the property. Nothing is unmounted, so nothing can be busy."""
+        run("zfs", "set", "-u", "mountpoint=" + old, OLD_NFS)
+        run("zfs", "set", "-u", "mountpoint=" + new, NFS)
+        if (get("mountpoint", OLD_NFS), get("mountpoint", NFS)) != (old, new):
+            raise SystemExit("the mount points are not as wanted")
+
+    def finish():
         need_unlocked()
-        if not exists(NFS + "@crypt1") or get("mountpoint", NFS) != "none":
-            raise SystemExit("run nfs-copy first (or the switch is already done)")
-        if not exists(OLD_NFS + "@crypt2"):
+        if not exists(NFS) or get("mountpoint", NFS) != "none":
+            raise SystemExit("run nfs-copy first (or this is already done)")
+        if run("findmnt", "-n", "-o", "SOURCE", MOUNT) != OLD_NFS:
+            raise SystemExit("%s does not come from %s" % (MOUNT, OLD_NFS))
+        base, name = latest_common(), time.strftime("final-%Y%m%d-%H%M%S")
+        try:
+            print("shutting down the VMs", flush=True)
+            guests("stopall")
+            if running():
+                raise SystemExit("still running: %s" % ", ".join(running()))
             services("stop")
-            try:
-                run("zfs", "snapshot", "-r", OLD_NFS + "@crypt2")
-                send("crypt2", "crypt1")
-            except SystemExit:
-                services("start")
-                print("nothing was switched, NFS runs on the old data", file=sys.stderr)
-                raise
-            try:
-                swap(OLD_NFS, NFS)
-            except SystemExit:
-                swap(NFS, OLD_NFS)
-                services("start")
-                print("switched back, NFS runs on the old data", file=sys.stderr)
-                raise
-            services("start")
-            print("NFS and FTP run on the encrypted data")
-        else:
-            raise SystemExit("snapshot @crypt2 exists: an earlier attempt stopped half way, look first")
-
-    def nfs_back():
-        services("stop")
-        swap(NFS, OLD_NFS)
-        services("start")
-        print("NFS and FTP run on the old, unencrypted data")
+            print("copying what changed since @%s" % base, flush=True)
+            run("zfs", "snapshot", "-r", "%s@%s" % (OLD_NFS, name))
+            send(name, base)
+            mountpoints("none", MOUNT)
+        except BaseException as exc:
+            print("stopped: %s" % exc, file=sys.stderr, flush=True)
+            for step in (lambda: mountpoints(MOUNT, "none"), lambda: services("start"), lambda: guests("startall")):
+                try:
+                    step()
+                except BaseException as again:  # the next step matters more than this one
+                    print("while going back: %s" % again, file=sys.stderr, flush=True)
+            print("back on the old data, the VMs are starting", file=sys.stderr)
+            return 1
+        print("done, rebooting onto the encrypted data", flush=True)
+        os.sync()
+        run("systemctl", "reboot")
+        return 0
 
     def verify():
         bad = ["VM %s %s is still on %s" % (v, k, OLD_STORAGE) for v in vm_ids() for k, _ in disks(v)]
@@ -6777,7 +6794,7 @@ data:
         print("\n".join(bad) or "all VM disks and the NFS data are encrypted")
         return 1 if bad else 0
 
-    COMMANDS = {"plan": plan, "create": create, "nfs-copy": nfs_copy, "nfs-switch": nfs_switch, "nfs-back": nfs_back, "verify": verify}
+    COMMANDS = {"plan": plan, "create": create, "nfs-copy": nfs_copy, "finish": finish, "verify": verify}
 
     if __name__ == "__main__":
         args = sys.argv[1:]
