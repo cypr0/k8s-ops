@@ -25,6 +25,57 @@ spec:
     remediation:
       retries: 3
       strategy: rollback
+  # The chart gives the operator the verb "*" on its own CRDs, StatefulSets, ConfigMaps
+  # and Secrets (CIS 5.1.3). The same rights written out.
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              kind: ClusterRole
+              name: kube-prometheus-stack-operator
+            patch: |
+              - op: test
+                path: /rules/0/verbs
+                value: ["*"]
+              - op: replace
+                path: /rules/0/verbs
+                value:
+                  - create
+                  - delete
+                  - deletecollection
+                  - get
+                  - list
+                  - patch
+                  - update
+                  - watch
+              - op: test
+                path: /rules/1/verbs
+                value: ["*"]
+              - op: replace
+                path: /rules/1/verbs
+                value:
+                  - create
+                  - delete
+                  - deletecollection
+                  - get
+                  - list
+                  - patch
+                  - update
+                  - watch
+              - op: test
+                path: /rules/2/verbs
+                value: ["*"]
+              - op: replace
+                path: /rules/2/verbs
+                value:
+                  - create
+                  - delete
+                  - deletecollection
+                  - get
+                  - list
+                  - patch
+                  - update
+                  - watch
   values:
     crds:
       enabled: true
@@ -153,6 +204,9 @@ spec:
     nodeExporter:
       enabled: true
     prometheus-node-exporter:
+      # It reads the host's /proc through a hostPath mount and does not need the
+      # host's PID namespace for that (CIS 5.2.3).
+      hostPID: false
       resources:
         requests:
           cpu: 10m
@@ -170,8 +224,8 @@ spec:
       # key is set here.
       #
       # This was the only hardening property node-exporter lacked.
-      # It uses hostPID and hostNetwork to read the host's /proc, and neither
-      # conflicts with RuntimeDefault: the profile restricts syscalls, not
+      # It uses hostNetwork for the host's network counters, which does not
+      # conflict with RuntimeDefault: the profile restricts syscalls, not
       # namespaces.
       securityContext:
         seccompProfile:
