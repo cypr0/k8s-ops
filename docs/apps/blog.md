@@ -26,6 +26,7 @@ Serves the information security blog on the bare main domain. The pages are stat
 ## Routing & access
 - The package `ghcr.io/cypr0/blog` must be public, because the cluster pulls it without credentials.
 - nginx answers only for `${SECRET_DOMAIN}`. Any other host name gets no response, except `/healthz` for the kubelet.
+- Gatus fetches the front page once a minute through Cloudflare, because pods resolve the bare domain publicly. It therefore covers DNS, tunnel, Envoy and nginx together.
 
 ## Hardening
 Follows common web server and OWASP guidance:
@@ -37,6 +38,7 @@ Follows common web server and OWASP guidance:
 - **TLS** ends at Cloudflare and Envoy, not in this pod.
 
 ## Known quirks
+- The public DNS record of the bare domain is not in Git. external-dns cannot create it (see [cloudflare-dns.md](cloudflare-dns.md), Known quirks), so it was created by hand in Cloudflare: CNAME to `external.${SECRET_DOMAIN}`, proxied. `www` is managed by external-dns as usual.
 - nginx reads the visitor address from `X-Forwarded-For` for its connection limit and trusts the whole pod network. That is safe only because the CiliumNetworkPolicy lets nobody but Envoy in.
 - An `add_header` inside a `location` drops all headers of the `server` block. Keep every header at server level.
 

@@ -45,6 +45,7 @@ No PVCs — fully stateless. Source of truth is the Kubernetes API and the Cloud
 
 ## Known quirks
 - **Five zones, one shared token.** `domainFilters` covers `${SECRET_DOMAIN}` plus four secondary domains: `${SECRET_SECOND_DOMAIN}` (added in commit `90f7366` for the now-removed portfolio site), `${SECRET_THIRD_DOMAIN}`/`${SECRET_FOURTH_DOMAIN}` (commit `430128c`) and `${SECRET_FIFTH_DOMAIN}` (commit `689f0b9`), the latter three added purely as further Mailu-hosted personal mail domains. The single `CF_API_TOKEN` needs `Zone:DNS:Edit` scope on all five zones in the Cloudflare dashboard — confirmed live for all of them while onboarding each domain (see `docs/apps/mailu.md`), though that scope grant itself isn't tracked by git, so a future new zone added to `domainFilters` without widening the token's scope will still fail silently.
+- **The bare domain is skipped silently.** external-dns creates a record at a name only if it owns every managed record that already exists there (`plan/plan.go`, checked for v0.24.0). Bare domains hold MX and TXT records made by hand, so an HTTPRoute for one gets no public record, and only the debug log says so. The CNAME of `${SECRET_DOMAIN}` (the blog) was therefore created by hand in Cloudflare: proxied, pointing to `external.${SECRET_DOMAIN}`. `policy: sync` leaves it alone for the same reason.
 - **Scoped by `--gateway-name=envoy-external`, not by namespace.** Any HTTPRoute anywhere in the cluster parented to the `envoy-external` Gateway gets a public DNS record automatically; anything on `envoy-internal` is invisible to this controller by design. Easy to mis-diagnose as "DNS not syncing" when the real issue is the HTTPRoute is parented to the wrong Gateway.
 - **Not the repo's usual secret pattern.** Unlike most other apps' `ExternalSecret` + 1Password, this app's Cloudflare token is a directly SOPS-encrypted `Secret` — rotation is a `sops`/git operation, not a 1Password-item change.
 - **`resources.limits` has no `cpu` key**, only `memory: 128Mi` — per commit `f4172f8`'s message, this is intentional repo-wide policy ("No CPU limits set intentionally — avoid throttling on nodes with free capacity"), not an oversight specific to this app.
@@ -54,7 +55,7 @@ No PVCs — fully stateless. Source of truth is the Kubernetes API and the Cloud
 - Add a new zone/domain: append it to `domainFilters` in `helmrelease.yaml`, **and** manually widen `CF_API_TOKEN`'s zone scope for that zone in the Cloudflare dashboard first.
 - Rotate the API token: re-encrypt `secret.sops.yaml` with `sops` after generating a new Cloudflare token, commit, push. The `secret.reloader.stakater.com/reload` annotation restarts the pod automatically once Flux applies the new value.
 - Pause reconciliation: `flux suspend kustomization cloudflare-dns -n flux-system` / `flux suspend helmrelease cloudflare-dns -n network`.
-- Check what a new public HTTPRoute needs to get a DNS record: parent it to the `envoy-external` Gateway — no per-app cloudflare-dns config required.
+- Check what a new public HTTPRoute needs to get a DNS record: parent it to the `envoy-external` Gateway — no per-app cloudflare-dns config required. A bare domain is the exception, see Known quirks.
 
 ## TODOs / unknowns
 - No entry in `docs/incidents/` references `cloudflare-dns` by name — no known past outage tied to this app as of this writing.
