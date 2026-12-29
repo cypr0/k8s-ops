@@ -53,7 +53,7 @@ spec:
                 # Default-deny firewall of the host: off, observe (log only),
                 # enforce, remove. See docs/apps/proxmox-ansible.md.
                 - name: PVE_HOSTFW
-                  value: "observe"
+                  value: "enforce"
                 # Public key of the Raspberry Pi that unlocks the encrypted
                 # storage after a reboot (docs/apps/proxmox-ansible.md). A new
                 # SD card makes a new key; the run of dnssrv-ansible prints it.
