@@ -47,7 +47,7 @@ spec:
               # correspondent/type) -- does NOT cover custom fields and does
               # NOT auto-apply without review, unlike paperless-ai's old
               # unattended pipeline (accepted trade-off). Same OpenRouter
-              # model/key paperless-ai used to use; PAPERLESS_AI_LLM_API_KEY
+              # key paperless-ai used to use; PAPERLESS_AI_LLM_API_KEY
               # comes from externalsecret.yaml (envFrom: paperless-secret
               # below).
               # NOTE: the "KI-Einstellungen" admin GUI page will keep showing
@@ -64,7 +64,12 @@ spec:
               PAPERLESS_AI_ENABLED: "true"
               PAPERLESS_AI_LLM_BACKEND: openai-like
               PAPERLESS_AI_LLM_ENDPOINT: https://openrouter.ai/api/v1
-              PAPERLESS_AI_LLM_MODEL: google/gemini-2.5-flash-lite
+              # Same model as the n8n classification workflow.
+              PAPERLESS_AI_LLM_MODEL: anthropic/claude-haiku-5.5
+              # Sent verbatim with every request: only providers that neither
+              # store nor train on the documents, and short reasoning.
+              PAPERLESS_AI_LLM_EXTRA_PARAMS: >-
+                {"extra_body": {"provider": {"zdr": true, "data_collection": "deny"}, "reasoning": {"effort": "low"}}}
               PAPERLESS_AI_LLM_OUTPUT_LANGUAGE: de
               # Document chat (RAG) is a SEPARATE feature from suggestions
               # and needs its own embedding backend -- without this, chat
