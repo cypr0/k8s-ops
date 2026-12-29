@@ -141,7 +141,6 @@ pve_zfs:
   rpool/k8s: {mountpoint: none, compression: lz4, atime: "off", xattr: sa}
   rpool/k8s/paperless-consume: {}
   rpool/var-lib-vz: {mountpoint: /var/lib/vz}
-  rpool/vms: {recordsize: "131072", compression: lz4, atime: "off", refquota: "858993459200"}
 
 # Who may do what in Proxmox VE. The groups come from authentik at login, so
 # only the members of groups that hold a permission are compared.

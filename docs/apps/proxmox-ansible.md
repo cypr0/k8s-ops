@@ -407,7 +407,8 @@ through the host's connection tracking, and its iptables version has no default 
 - **To the host:** SSH and 8006 from `ALLOWED_IP`, the internal networks, the VPN and OPNsense; NFS, FTP
   and SPICE from the internal networks; ICMP; nothing else, and over IPv6 nothing but ICMP.
 - **Through the host:** what the uplink DNATs to OPNsense, what OPNsense sends out, traffic within one
-  bridge. New IPv6 connections from outside to the routed prefix are dropped.
+  bridge, and OPNsense's DNS queries to k8s-gateway (its resolver sends them out on the WAN side; without
+  the rule the internal names would not resolve). New IPv6 connections from outside to the routed prefix are dropped.
 - **Switch:** `PVE_HOSTFW` in `cronjob.yaml`: `off`, `observe` (same rules, but only log), `enforce`,
   `remove`. Go through `observe` first and read `pve-hostfw report` (logged packets of 24 hours).
 - **Rollback:** a changed rule set is loaded with a 3-minute timer that takes it out again unless the
@@ -452,7 +453,8 @@ machine: the SSH host key lies on the unencrypted part, so they could pose as th
    address from home.
 6. `pve-crypt-move verify`, and update `pve-audit` (the disks' storage, `pve_zfs`). With the sandbox stopped, recreate
    its cloud-init drive on `zfs-crypt`.
-7. Only after that delete the old NFS data (`rpool/k8s`), its snapshots, and the storage entries `zfs-k8s` and `zfs-vms`.
+7. Only after that delete the old NFS data (`rpool/k8s`) and its snapshots. The empty storages `zfs-k8s` and `zfs-vms`
+   went on 2026-12-29.
 
 **Back to the old NFS data** after the reboot (loses what was written since): `zfs set -u mountpoint=none
 rpool/crypt/k8s`, `zfs set -u mountpoint=/rpool/k8s-rwx rpool/k8s`, reboot.
