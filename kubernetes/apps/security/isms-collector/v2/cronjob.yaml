@@ -4,8 +4,11 @@
 # No image of its own. The pod runs in stages, each holding only what it needs:
 #   0 fetch    isms/tooling at the commit pinned below (read-only deploy token)
 #   1 talos    talosctl with the os:reader talosconfig; no tooling code
+#   1b robot   one GET to the Hetzner Robot API; the only stage with that
+#              credential, runs a fixed script and no tooling code
 #   2 collect  the pinned collector code with the read-only source accounts and
-#              the ServiceAccount token; no Talos credential, no write key
+#              the ServiceAccount token; no Talos or Robot credential,
+#              no write key
 #   3 push     git + ssh with the evidence deploy key; runs no tooling code
 # Stages 0-2 are init containers, so they run in order and a failure stops the
 # pod before anything is pushed. Every image is pinned by digest.
@@ -65,7 +68,7 @@ spec:
                 - name: HOME
                   value: /tmp
                 - name: ISMS_TOOLING_COMMIT
-                  value: &tooling 8135a49c55ca1b1820134226925a7eaeabeb6431
+                  value: &tooling d933f693e7cf404794e7cd80016e3d489d5cc868
                 - name: TOOLING_USER
                   valueFrom:
                     secretKeyRef:
@@ -115,6 +118,43 @@ spec:
                 - {name: talosctl, mountPath: /opt/talosctl, readOnly: true}
                 # Where talosctl looks for the in-cluster talosconfig.
                 - {name: talos-secrets, mountPath: /var/run/secrets/talos.dev, readOnly: true}
+            - name: robot
+              image: docker.io/alpine/k8s:1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9
+              command:
+                - "/bin/bash"
+                - "/cfg/robot.sh"
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: ROBOT_USER
+                  valueFrom:
+                    secretKeyRef:
+                      name: isms-collector-robot
+                      key: username
+                - name: ROBOT_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: isms-collector-robot
+                      key: password
+                - name: ROBOT_SERVER
+                  valueFrom:
+                    secretKeyRef:
+                      name: isms-collector-robot
+                      key: server_number
+                - name: APPROVED_IP
+                  value: "${SECRET_ALLOWED_IP}"
+              securityContext: *sc
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 32Mi
+                limits:
+                  memory: 64Mi
+              volumeMounts:
+                - {name: cfg, mountPath: /cfg, readOnly: true}
+                - {name: raw, mountPath: /raw}
+                # Its own /tmp: the full answer, with addresses, stays in this stage.
+                - {name: tmp-robot, mountPath: /tmp}
             - name: collect
               image: docker.io/alpine/k8s:1.38.0@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9
               command:
@@ -242,6 +282,10 @@ spec:
               emptyDir: {}
             - name: tmp
               emptyDir: {}
+            - name: tmp-robot
+              emptyDir:
+                medium: Memory
+                sizeLimit: 1Mi
             # Desired-state rendering (throwaway secrets) and the probe token
             # never touch the node's disk.
             - name: run-isms
