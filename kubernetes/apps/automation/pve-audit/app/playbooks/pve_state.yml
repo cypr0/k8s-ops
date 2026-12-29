@@ -127,6 +127,9 @@ pve_zfs:
   rpool: {compression: lz4, atime: "on", sync: standard, relatime: "on"}
   rpool/ROOT: {}
   rpool/ROOT/pve-1: {mountpoint: /, acltype: posix}
+  # aes-256-gcm; dnssrv brings the passphrase after a reboot.
+  rpool/crypt: {mountpoint: none, canmount: "off", compression: lz4, atime: "off", keylocation: prompt}
+  rpool/crypt/vms: {}
   rpool/data: {}
   rpool/isos: {quota: "53687091200", compression: lz4, atime: "off"}
   rpool/k8s: {mountpoint: /rpool/k8s-rwx, compression: lz4, atime: "off", xattr: sa}

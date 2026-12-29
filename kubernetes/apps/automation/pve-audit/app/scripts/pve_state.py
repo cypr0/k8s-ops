@@ -19,6 +19,9 @@ def _lines(text, ignore=None):
         line = " ".join(line.split())
         if not line or line.startswith("#") or (ignore and re.search(ignore, line)):
             continue
+        # storage.cfg: PVE writes this list in another order every time.
+        if line.startswith("content "):
+            line = "content " + ",".join(sorted(line[8:].split(",")))
         out.append(line)
     return out
 

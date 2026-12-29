@@ -19,3 +19,9 @@ zfspool: zfs-k8s
 	content images,rootdir
 	mountpoint /rpool/k8s-rwx
 	sparse 0
+
+{# Encrypted (docs/apps/proxmox-ansible.md, Encrypted storage). New disks go here. #}
+zfspool: zfs-crypt
+	pool rpool/crypt/vms
+	content images,rootdir
+	sparse 0
