@@ -18,7 +18,8 @@ Collects compliance evidence once a day (04:30) and commits it to `isms/evidence
 | --- | --- | --- | --- |
 | 0 | `fetch` (init) | read-only deploy token for `isms/tooling` | checks out the pinned commit and verifies the SHA |
 | 1 | `talos` (init) | talosconfig of the `talos.dev` ServiceAccount `isms-collector-talos` (`os:reader`) | `talosctl get`/`list` into an emptyDir; no tooling code |
-| 2 | `collect` (init) | ServiceAccount token, read-only Wazuh and OPNsense accounts | runs `desired_render.py` and `collect.py`; no Talos credential, no write key |
+| 1b | `robot` (init) | Hetzner Robot webservice account | one `GET` of the firewall in front of the Proxmox host, reduced to rules without addresses; fixed script, no tooling code |
+| 2 | `collect` (init) | ServiceAccount token, read-only Wazuh and OPNsense accounts | runs `desired_render.py` and `collect.py`; no Talos or Robot credential, no write key |
 | 3 | `push` | SSH deploy key with write access to `isms/evidence` only | commits `latest/` and pushes; runs no tooling code |
 
 - Binaries come from their upstream images as read-only ImageVolumes (`talosctl`, `topf`, `openssl`); every image is pinned by digest.
@@ -27,7 +28,7 @@ Collects compliance evidence once a day (04:30) and commits it to `isms/evidence
 - Trust is pinned in the ConfigMap `isms-collector-v2`: the public Wazuh CA, Let's Encrypt's roots for the OPNsense GUI (reached as `secsrv.${SECRET_DOMAIN}` through `hostAliases`) and GitLab's SSH host key.
 - Namespace `isms-psa-probe` measures the PodSecurity level the API server applies by default (`xns/psa-probe.yaml`): the collector sends dry-run pods and reads the answer. It must not get a PodSecurity label. Its quota allows 0 pods, so the create right there cannot start anything.
 - Roles in `kube-system`, `network` and `default` live in `xns/` with their own Flux Kustomization `isms-collector-xns`, because `targetNamespace` would move them into `security`.
-- Its egress on top of `app/ciliumnetworkpolicy.yaml` (`v2/ciliumnetworkpolicy.yaml`): Talos API and kubelet ports on the nodes, Loki, Wazuh API and indexer, GitLab SSH, the OPNsense API and `github.com`.
+- Its egress on top of `app/ciliumnetworkpolicy.yaml` (`v2/ciliumnetworkpolicy.yaml`): Talos API and kubelet ports on the nodes, Loki, Wazuh API and indexer, GitLab SSH, the OPNsense API, the Hetzner Robot API and `github.com`.
 - The alert `EvidenceCollectorStale` fires when v2 has not succeeded for 36h (`kubernetes/apps/monitoring/kube-prometheus-stack/app/prometheusrule.yaml`).
 - To bump the collector code, change `ISMS_TOOLING_COMMIT` (one anchor in `v2/cronjob.yaml`) to a commit on tooling `main`.
 
@@ -44,6 +45,7 @@ Collects compliance evidence once a day (04:30) and commits it to `isms/evidence
 | --- | --- | --- |
 | `isms-collector-tooling` | `isms-collector`: `tooling_user`, `tooling_token` | stage `fetch` |
 | `isms-collector-sources` | `isms-collector`: `wazuh_api_password`, `wazuh_indexer_password`, `opnsense_key`, `opnsense_secret` | stage `collect` |
+| `isms-collector-robot` | `hetzner-robot`: `username`, `password`, `server_number` | stage `robot` |
 | `isms-collector-evidence` | `isms-collector`: `evidence_ssh_key` | stage `push` |
 | `isms-collector-talos` | created by Talos for the `talos.dev` ServiceAccount | stage `talos` |
 
@@ -59,6 +61,7 @@ None. Everything lives in emptyDirs of the job.
 1. **A CronJob, not a CI step:** the runner's job pods are cut off from the Kubernetes API (`kubernetes/apps/gitlab-runner/gitlab-runner/app/ciliumnetworkpolicy.yaml`). A cluster-wide read token would otherwise sit where arbitrary pipeline code runs.
 2. **Partial snapshots are committed:** a failing source is recorded as unavailable and the checks behind it become `error`. Nothing turns green because evidence is missing.
 3. **RBAC is enumerated:** `restrict-rbac-least-privilege` rejects wildcards. `secrets` is absent on purpose. When a source is added, test it with `kubectl auth can-i --as=system:serviceaccount:security:isms-collector`, not with the admin kubeconfig.
+4. **The Robot account is not read-only:** Hetzner documents no narrower one, and it can also reset, reinstall and cancel the server. That is why it has its own 1Password item, Secret and stage. In Robot, ordering is switched off for it and logins are only accepted from the public address the cluster uses for outgoing traffic and from the home network; if the cluster's address changes, the stage reports an HTTP error until Robot is updated. Do not mount the Secret anywhere else, and do not let the stage run code from another repository. After a leak, change the webservice password in Robot. A failed login is not retried, because Robot blocks the address after three.
 
 ## Common operations
 - **Run it now:** `kubectl -n security create job --from=cronjob/isms-collector-v2 isms-collector-manual`
