@@ -98,6 +98,12 @@ spec:
                   http2Origin: true
                   originServerName: external.${SECRET_DOMAIN}
                 service: https://envoy-external.{{ .Release.Namespace }}.svc.cluster.local:443
+              # The blog. The wildcard above does not match the bare domain.
+              - hostname: "${SECRET_DOMAIN}"
+                originRequest:
+                  http2Origin: true
+                  originServerName: external.${SECRET_DOMAIN}
+                service: https://envoy-external.{{ .Release.Namespace }}.svc.cluster.local:443
               # ${SECRET_SECOND_DOMAIN}: separate apex domain (portfolio
               # site), same tunnel/backend as above. The domain string itself
               # lives in kubernetes/components/sops/cluster-secrets.sops.yaml
