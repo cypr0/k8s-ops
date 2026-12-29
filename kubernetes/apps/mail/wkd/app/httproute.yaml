@@ -1,0 +1,31 @@
+---
+# yaml-language-server: $schema=https://datreeio.github.io/CRDs-catalog/gateway.networking.k8s.io/httproute_v1.json
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: wkd
+  labels:
+    app.kubernetes.io/name: wkd
+spec:
+  hostnames:
+    # "Advanced method" of the Web Key Directory draft: clients ask the
+    # openpgpkey host first, so this works without a website on the domain.
+    - "openpgpkey.${SECRET_DOMAIN}"
+    - "openpgpkey.${SECRET_SECOND_DOMAIN}"
+  parentRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: envoy-external
+      namespace: network
+      sectionName: https
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: wkd
+          port: 8080
+          weight: 1

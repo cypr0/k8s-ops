@@ -117,6 +117,13 @@ spec:
                   http2Origin: true
                   originServerName: external.${SECRET_DOMAIN}
                 service: https://envoy-external.{{ .Release.Namespace }}.svc.cluster.local:443
+              # PGP keys (kubernetes/apps/mail/wkd). The main domain's
+              # openpgpkey host is covered by the wildcard above.
+              - hostname: "openpgpkey.${SECRET_SECOND_DOMAIN}"
+                originRequest:
+                  http2Origin: true
+                  originServerName: external.${SECRET_DOMAIN}
+                service: https://envoy-external.{{ .Release.Namespace }}.svc.cluster.local:443
               - service: http_status:404
     persistence:
       config-file:
