@@ -720,11 +720,32 @@ data:
             state: present
           when: ftp_pam_service == 'vsftpd'
 
-        - name: Set scanner FTP password
-          ansible.builtin.shell: "echo 'scanner:{{ ftp_password }}' | chpasswd"
+        # Only when it differs: pam_pwhistory applies to root as well (CIS
+        # 5.3.3.3.2) and refuses the same password a second time. crypt() with
+        # the stored hash as salt gives the hash back if the password is right.
+        - name: Compare the scanner FTP password
+          ansible.builtin.command:
+            argv:
+              - perl
+              - -e
+              - 'my $$p = <STDIN>; my $$h = (getpwnam("scanner"))[1] // ""; exit(length($$h) > 3 && (crypt($$p, $$h) // "") eq $$h ? 0 : 3)'
+            stdin: "{{ ftp_password }}"
+            stdin_add_newline: false
           no_log: true
+          register: ftp_password_cmp
+          changed_when: false
+          failed_when: ftp_password_cmp.rc not in [0, 3]
+          check_mode: false
           when: ftp_password | length > 0
-          changed_when: true
+
+        - name: Set scanner FTP password
+          ansible.builtin.command:
+            cmd: chpasswd
+            stdin: "scanner:{{ ftp_password }}"
+          no_log: true
+          when:
+            - ftp_password | length > 0
+            - ftp_password_cmp.rc == 3
 
         - name: Ensure Paperless consume directory ownership matches Kubernetes side
           ansible.builtin.file:
@@ -1007,6 +1028,8 @@ data:
     #   5  nologin out of /etc/shells (5.4.3.1); vsftpd moves to an own PAM
     #      service without pam_shells. Staged: only with CIS_WAVE5=on, see
     #      cis_wave5_mode
+    #   6  module allow-list, APT keys, password length, journald, the audit
+    #      rules still missing. Staged: only with CIS_WAVE6=on
     #
     # Control numbers in comments are those of the Wazuh policy. The CIS numbers
     # in the ansible-debian-cis role differ in places (e.g. PermitRootLogin).
@@ -1016,7 +1039,7 @@ data:
       gather_facts: yes
 
       vars:
-        cis_waves: [1, 2, 3, 4, 5]
+        cis_waves: [1, 2, 3, 4, 5, 6]
 
         # Wave 4 is staged through the Job's environment, not through Git
         # alone (decided 2026-12-12): off = left out (the nightly CronJob until
@@ -1029,6 +1052,11 @@ data:
         # hardening.yml reads the same variable for vsftpd's PAM service and for
         # nologin in /etc/shells.
         cis_wave5_mode: "{{ lookup('env', 'CIS_WAVE5') | default('off', true) }}"
+        # Wave 6 (CIS_WAVE6: off, on, remove).
+        cis_wave6_mode: "{{ lookup('env', 'CIS_WAVE6') | default('off', true) }}"
+        # Loaded on this host without a use: no btrfs filesystem, all bridges
+        # are Linux bridges (openvswitch brings nsh and psample).
+        cis_wave6_unused_loaded: [btrfs, openvswitch, nsh, psample]
         cis_wave4_modules: [cramfs, freevxfs, hfs, hfsplus, jffs2, udf, firewire_core, usb_storage,
                             atm, can, rds, sctp, tipc]
         cis_wave4_sysctls:
@@ -1350,6 +1378,10 @@ data:
         - name: Wave 5 — nologin out of /etc/shells, own PAM service for vsftpd
           ansible.builtin.include_tasks: cis_wave5.yml
           when: 5 in cis_waves and cis_wave5_mode in ['on', 'remove']
+
+        - name: Wave 6 — modules, APT keys, password length, journald, audit
+          ansible.builtin.include_tasks: cis_wave6.yml
+          when: 6 in cis_waves and cis_wave6_mode in ['on', 'remove']
 
         # Last of all: the baseline is taken after the other waves have written
         # their files.
@@ -3346,8 +3378,18 @@ data:
         state: directory
         owner: root
         group: root
-        mode: "0755"
+        mode: "0700"
       when: cis_ssh_access_state == 'present'
+
+    # The drop-in is only written when its content changes, so its mode is set
+    # on its own (CIS 5.1.1).
+    - name: ssh access | mode of the drop-in
+      ansible.builtin.file:
+        path: "{{ cis_ssh_dropin }}"
+        mode: "0600"
+      when:
+        - cis_ssh_access_state == 'present'
+        - cis_ssh_exists
 
     # ── present ──────────────────────────────────────────────────────────────
     - name: ssh access | (dry run) what would be written
@@ -3356,7 +3398,7 @@ data:
         content: "{{ cis_ssh_want }}"
         owner: root
         group: root
-        mode: "0644"
+        mode: "0600"
       when:
         - cis_ssh_access_state == 'present'
         - ansible_check_mode
@@ -3383,7 +3425,7 @@ data:
             content: "{{ cis_ssh_want }}"
             owner: root
             group: root
-            mode: "0644"
+            mode: "0600"
           register: cis_ssh_written
 
         - name: ssh access | sshd must accept the configuration
@@ -3465,7 +3507,7 @@ data:
             content: "{{ cis_ssh_have }}"
             owner: root
             group: root
-            mode: "0644"
+            mode: "0600"
           when:
             - cis_ssh_written is defined
             - cis_ssh_written is changed
@@ -3831,9 +3873,9 @@ data:
     #   pass. The remember value in pwhistory.conf is effective (measured: after
     #   13 changes the first password is refused again with 24, allowed with the
     #   default).
-    # - enforce_for_root is NOT set for pwhistory. The nightly chpasswd for the FTP
-    #   account sets the same password every night; with enforce_for_root it fails
-    #   with exit 1 (measured), without it it ends in exit 0.
+    # - enforce_for_root is set for pwhistory (since 2026-12-29). hardening.yml
+    #   therefore sets the FTP password only when it differs: chpasswd refuses a
+    #   password it has already seen (exit 1, measured).
     # - root never locks (even_deny_root is off), and a locked account can still log
     #   in with an SSH key: sshd here is publickey only, so only the account and
     #   session stages run (measured). A successful key login resets the count.
@@ -4180,8 +4222,7 @@ data:
     true in it). The numbers (deny, unlock_time, remember) go to faillock.conf and
     pwhistory.conf, not into the PAM lines: the word "remember" must not appear in
     the common-* files at all (5.3.3.4.2 searches them for it). enforce_for_root
-    is deliberately not set: the nightly chpasswd for the FTP account sets the
-    same password every night, and with it chpasswd fails (measured, exit 1).
+    goes there too; hardening.yml sets the FTP password only when it differs.
 
     No dollar signs in this file: Flux substitutes them in the ConfigMap.
     """
@@ -4275,7 +4316,7 @@ data:
                 "Priority: 512\n"
                 "Password-Type: Primary\n"
                 "Password:\n"
-                "\trequisite\tpam_pwhistory.so try_first_pass\n")
+                "\trequisite\tpam_pwhistory.so use_authtok\n")
 
     def profile_unix():
         """The packaged unix profile without nullok, replacing it. Derived, not copied,
@@ -4300,7 +4341,7 @@ data:
 
     def conf_lines(args):
         return {"faillock.conf": ["deny = %d" % args.deny, "unlock_time = %d" % args.unlock_time],
-                "pwhistory.conf": ["remember = %d" % args.remember]}
+                "pwhistory.conf": ["remember = %d" % args.remember, "enforce_for_root"]}
 
     def strip_block(text):
         kept, skip = [], False
@@ -4386,6 +4427,8 @@ data:
                 probs.append("common-password has no pam_pwhistory.so")
             elif hist > punix:
                 probs.append("common-password: pam_pwhistory.so must come before pam_unix.so")
+            if hist >= 0 and "use_authtok" not in p[hist]:
+                probs.append("common-password: pam_pwhistory.so has no use_authtok")
             if punix >= 0 and "use_authtok" not in p[punix]:
                 probs.append("common-password: pam_unix.so has no use_authtok")
         else:
@@ -5616,6 +5659,302 @@ data:
           when:
             - not ansible_check_mode
             - cis_w5_shells is changed
+  cis_wave6.yml: |-
+    ---
+    # Wave 6: what the ISMS assessment of 2026-12-29 still had open on this host.
+    # Staged like waves 4 and 5: applied while CIS_WAVE6=on, CIS_WAVE6=remove takes
+    # the files out again (see cis.yml).
+    #
+    #   1.1.1.11 / 3.2.7  every filesystem and network protocol module that is not on
+    #                     the allow-list in isms_baseline.json is disabled
+    #   1.2.1.1           no keys in /etc/apt/trusted.gpg.d: every source names its
+    #                     own key (Signed-By), so nothing reads them
+    #   5.3.3.2.x         password length and repetition limits. No character classes
+    #                     (5.3.3.2.3) and no expiry (5.4.1.x): NIST SP 800-63B and the
+    #                     BSI advise against both, decided by the owner on 2026-12-29
+    #   6.1.1.1.3/.6/.7   journald: rsyslog, persistent, compressed (all explicit)
+    #   6.2.3.x           audit rules for hosts, hostname, network, AppArmor, usermod,
+    #                     chcon, setfacl, chacl and commands run as another user
+    #
+    # Dry run: reports, changes nothing.
+    - name: Wave 6 | the mode must be one we know
+      ansible.builtin.assert:
+        that: cis_wave6_mode in ['on', 'remove']
+        quiet: true
+
+    # ── Remove (CIS_WAVE6=remove) ─────────────────────────────────────────────
+    # The APT keys stay away: the packages that ship them bring them back on
+    # reinstall, and a copy is in /var/backups/cis-wave6.
+    - name: Wave 6 | Remove the files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/modprobe.d/61-cis-wave6.conf
+        - /etc/security/pwquality.conf.d/60-cis.conf
+        - /etc/systemd/journald.conf.d/61-cis-wave6.conf
+        - /etc/audit/rules.d/73-cis-wave6.rules
+      notify:
+        - Load audit rules
+        - Restart journald
+      when: cis_wave6_mode == 'remove'
+
+    # ── Apply (CIS_WAVE6=on) ──────────────────────────────────────────────────
+    - name: Wave 6 | Apply
+      when: cis_wave6_mode == 'on'
+      block:
+        # ── kernel modules ──────────────────────────────────────────────────────
+        # The list is made on the host from the modules its kernels ship. Never on
+        # it: what the allow-list names, what those need, and what is loaded now
+        # with what that needs, unless it is named in cis_wave6_unused_loaded.
+        - name: CIS 1.1.1.11 / 3.2.7 | Work out the modules to disable
+          ansible.builtin.command:
+            argv: [python3, -I, -c, "{{ lookup('file', '/scripts/cis_modules.py') }}"]
+            stdin: "{{ {'allow': (lookup('file', '/scripts/isms_baseline.json') | from_json).kernel_modules.allow, 'unused_loaded': cis_wave6_unused_loaded} | to_json }}"
+          register: cis_w6_mods
+          changed_when: false
+          check_mode: false
+
+        - name: CIS 1.1.1.11 / 3.2.7 | Result
+          ansible.builtin.debug:
+            msg:
+              - "to disable: {{ (cis_w6_mods.stdout | from_json).disable | length }} modules"
+              - "kept because loaded, though not on the allow-list: {{ (cis_w6_mods.stdout | from_json).kept_loaded }}"
+
+        - name: CIS 1.1.1.11 / 3.2.7 | Disable them
+          ansible.builtin.copy:
+            dest: /etc/modprobe.d/61-cis-wave6.conf
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              # Managed by proxmox-ansible (CIS wave 6, cis_wave6.yml). Do not edit.
+              # Everything below fs/ and net/ that isms_baseline.json does not allow.
+              {% for m in (cis_w6_mods.stdout | from_json).disable %}
+              install {{ m }} /bin/false
+              blacklist {{ m }}
+              {% endfor %}
+          diff: false
+
+        # modprobe -r refuses a module that is in use; it is gone after a reboot.
+        - name: CIS 1.1.1.11 / 3.2.7 | Unload the unused ones
+          ansible.builtin.command:
+            argv: [modprobe, -r, "{{ item }}"]
+          loop: "{{ (cis_w6_mods.stdout | from_json).unload }}"
+          register: cis_w6_unload
+          failed_when: false
+          changed_when: cis_w6_unload.rc == 0
+
+        # ── APT keys ────────────────────────────────────────────────────────────
+        - name: CIS 1.2.1.1 | Keys every source would trust
+          ansible.builtin.find:
+            paths: /etc/apt/trusted.gpg.d
+            file_type: any
+          register: cis_w6_keys
+
+        - name: CIS 1.2.1.1 | Take them away, put them back if apt objects
+          when: cis_w6_keys.files | length > 0
+          block:
+            # A source without Signed-By, or one that points into trusted.gpg.d,
+            # would stop working: then nothing is touched.
+            - name: CIS 1.2.1.1 | Every active source must name a key elsewhere
+              ansible.builtin.command:
+                argv: [python3, -I, -c, "{{ lookup('file', '/scripts/cis_apt_keys.py') }}"]
+              changed_when: false
+              check_mode: false
+
+            - name: CIS 1.2.1.1 | Keep a copy
+              ansible.builtin.shell:
+                cmd: >-
+                  install -d -m 0700 /var/backups/cis-wave6/trusted.gpg.d &&
+                  cp -a /etc/apt/trusted.gpg.d/. /var/backups/cis-wave6/trusted.gpg.d/
+                executable: /bin/bash
+
+            - name: CIS 1.2.1.1 | Remove them
+              ansible.builtin.file:
+                path: "{{ item.path }}"
+                state: absent
+              loop: "{{ cis_w6_keys.files }}"
+              loop_control:
+                label: "{{ item.path | basename }}"
+
+            - name: CIS 1.2.1.1 | apt must still verify every source
+              ansible.builtin.command:
+                argv: [apt-get, update, -o, "APT::Update::Error-Mode=any"]
+              changed_when: false
+              when: not ansible_check_mode
+          rescue:
+            - name: CIS 1.2.1.1 | Put the keys back
+              ansible.builtin.shell:
+                cmd: "[ ! -d /var/backups/cis-wave6/trusted.gpg.d ] || cp -an /var/backups/cis-wave6/trusted.gpg.d/. /etc/apt/trusted.gpg.d/"
+                executable: /bin/bash
+
+            - name: CIS 1.2.1.1 | Stop
+              ansible.builtin.fail:
+                msg: >-
+                  apt cannot do without the keys in /etc/apt/trusted.gpg.d (see the
+                  failed task above). They are in place.
+
+        # ── password quality ────────────────────────────────────────────────────
+        # Applies when an ordinary user sets a password; root is only warned.
+        - name: CIS 5.3.3.2 | pwquality drop-in directory
+          ansible.builtin.file:
+            path: /etc/security/pwquality.conf.d
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: CIS 5.3.3.2 | Length and repetition
+          ansible.builtin.copy:
+            dest: /etc/security/pwquality.conf.d/60-cis.conf
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              # Managed by proxmox-ansible (CIS wave 6, cis_wave6.yml). Do not edit.
+              minlen = 15
+              difok = 2
+              maxrepeat = 3
+              maxsequence = 3
+              dictcheck = 1
+
+        # ── journald ────────────────────────────────────────────────────────────
+        # ForwardToSyslog feeds rsyslog, which writes the files the Wazuh agent reads.
+        - name: CIS 6.1.1.1.x | journald drop-in directory
+          ansible.builtin.file:
+            path: /etc/systemd/journald.conf.d
+            state: directory
+            owner: root
+            group: root
+            mode: "0755"
+
+        - name: CIS 6.1.1.1.x | journald forwards, keeps and compresses
+          ansible.builtin.copy:
+            dest: /etc/systemd/journald.conf.d/61-cis-wave6.conf
+            owner: root
+            group: root
+            mode: "0644"
+            content: |
+              # Managed by proxmox-ansible (CIS wave 6, cis_wave6.yml). Do not edit.
+              [Journal]
+              ForwardToSyslog=yes
+              Storage=persistent
+              Compress=yes
+          notify: Restart journald
+
+        # ── audit rules ─────────────────────────────────────────────────────────
+        # Sorted after 60-wazuh.rules, whose execve rule therefore keeps its events
+        # (the kernel logs the first rule that matches).
+        - name: CIS 6.2.3 | Audit rules
+          ansible.builtin.copy:
+            dest: /etc/audit/rules.d/73-cis-wave6.rules
+            owner: root
+            group: root
+            mode: "0640"
+            content: |
+              ## Managed by proxmox-ansible (CIS wave 6, cis_wave6.yml). Do not edit.
+              ## 6.2.3.2 commands run as another user
+              -a always,exit -F arch=b64 -C euid!=uid -F auid!=unset -S execve -k user_emulation
+              -a always,exit -F arch=b32 -C euid!=uid -F auid!=unset -S execve -k user_emulation
+              ## 6.2.3.7 and 6.2.3.8 names and network configuration
+              -w /etc/hosts -p wa -k system-locale
+              -w /etc/hostname -p wa -k system-locale
+              -w /etc/network -p wa -k system-locale
+              ## 6.2.3.26 AppArmor
+              -w /etc/apparmor -p wa -k MAC-policy
+              -w /etc/apparmor.d -p wa -k MAC-policy
+              ## 6.2.3.27 to 6.2.3.30
+              -a always,exit -F path=/usr/bin/chcon -F perm=x -F auid>=1000 -F auid!=unset -k perm_chng
+              -a always,exit -F path=/usr/bin/setfacl -F perm=x -F auid>=1000 -F auid!=unset -k perm_chng
+              -a always,exit -F path=/usr/bin/chacl -F perm=x -F auid>=1000 -F auid!=unset -k perm_chng
+              -a always,exit -F path=/usr/sbin/usermod -F perm=x -F auid>=1000 -F auid!=unset -k usermod
+          notify: Load audit rules
+  cis_modules.py: |-
+    """Which fs/ and net/ kernel modules can be disabled (cis_wave6.yml).
+
+    stdin:  {"allow": [glob over paths below kernel/], "unused_loaded": [name]}
+    stdout: {"disable": [name], "unload": [name], "kept_loaded": [name]}
+
+    Read only. Every installed kernel is looked at. What an allowed or a loaded
+    module depends on is never disabled."""
+    import fnmatch, glob, json, os, sys
+
+    def name(path):
+        return os.path.basename(path).split(".ko")[0].replace("-", "_")
+
+    want = json.load(sys.stdin)
+    unused = {n.replace("-", "_") for n in want["unused_loaded"]}
+    with open("/proc/modules") as f:
+        loaded = {line.split()[0] for line in f if line.strip()}
+    paths, deps = {}, {}
+    for dep_file in glob.glob("/lib/modules/*/modules.dep"):
+        with open(dep_file) as f:
+            for line in f:
+                mod, _, needs = line.partition(":")
+                deps.setdefault(name(mod), set()).update(name(n) for n in needs.split())
+                rel = mod.split("kernel/", 1)[-1] if mod.startswith("kernel/") else ""
+                if rel.startswith(("fs/", "net/")) and not rel.startswith("fs/nls"):
+                    paths.setdefault(name(mod), set()).add(rel)
+    if not paths:
+        sys.exit("no modules found below /lib/modules")
+
+    def closure(names):
+        out = set()
+        todo = list(names)
+        while todo:
+            n = todo.pop()
+            if n not in out:
+                out.add(n)
+                todo.extend(deps.get(n, ()))
+        return out
+
+    allowed = closure(n for n, ps in paths.items()
+                      if any(fnmatch.fnmatchcase(p, a) for p in ps for a in want["allow"]))
+    keep = allowed | closure(loaded - unused)
+    disable = sorted(set(paths) - keep)
+    print(json.dumps({"disable": disable,
+                      "unload": sorted(set(disable) & loaded),
+                      "kept_loaded": sorted((set(paths) & loaded) - allowed - set(disable))}))
+  cis_apt_keys.py: |-
+    """Exit 1 unless every active APT source names its key outside trusted.gpg.d
+    (cis_wave6.yml). Read only."""
+    import glob, os, re, sys
+
+    bad = []
+
+    def check(where, signed_by):
+        if not signed_by:
+            bad.append(where + ": no Signed-By")
+        elif "BEGIN PGP" not in signed_by:
+            for p in re.split(r"[\s,]+", signed_by.strip()):
+                real = os.path.realpath(p)
+                if not os.path.isfile(real) or real.startswith("/etc/apt/trusted.gpg"):
+                    bad.append("%s: key %s is missing or in trusted.gpg.d" % (where, p))
+
+    total = 0
+    for path in ["/etc/apt/sources.list"] + sorted(glob.glob("/etc/apt/sources.list.d/*.list")):
+        if os.path.exists(path):
+            for line in open(path):
+                m = re.match(r"\s*deb(?:-src)?\s+(\[[^\]]*\])?", line)
+                if m:
+                    total += 1
+                    s = re.search(r"signed-by=([^\s\]]+)", m.group(1) or "", re.I)
+                    check(path, s and s.group(1))
+    for path in sorted(glob.glob("/etc/apt/sources.list.d/*.sources")):
+        for stanza in re.split(r"\n\s*\n", open(path).read()):
+            text = "\n".join(x for x in stanza.splitlines() if not x.startswith("#"))
+            if not re.search(r"^types\s*:", text, re.I | re.M):
+                continue
+            if re.search(r"^enabled\s*:\s*(no|false|0)[ \t]*(?=\n|\Z)", text, re.I | re.M):
+                continue
+            total += 1
+            s = re.search(r"^signed-by\s*:((?:.*)(?:\n[ \t].*)*)", text, re.I | re.M)
+            check(path, s and s.group(1).strip())
+    if not total:
+        bad.append("no active source found")
+    print("\n".join(bad) or "%d sources, all with their own key" % total)
+    sys.exit(bool(bad))
   cis_rpc_lockdown.yml: |-
     ---
     # RPC/NFS and SPICE proxy ports reachable from the internal networks only,
@@ -7989,8 +8328,137 @@ data:
       else fail "$${r%; }"; fi
     }
 
+    # ---------------------------------------------------------------- items whose
+    # upstream rule cannot pass, or tests something else than the benchmark asks
+    # (docs/apps/proxmox-ansible.md, "Quirks of the Wazuh policy")
+
+    # Effective value of a "key = value" file set: last one wins, drop-ins last.
+    g4_conf() {
+      local key="$$1"; shift
+      cat "$$@" 2>/dev/null | sed 's/#.*//' | awk -F= -v k="$$key" '
+        { n = $$1; gsub(/[[:space:]]/, "", n) }
+        n == k { v = $$2; gsub(/[[:space:]]/, "", v); if (NF == 1) v = "set"; r = v }
+        END { print r }'
+    }
+    g4_pwq() { g4_conf "$$1" /etc/security/pwquality.conf /etc/security/pwquality.conf.d/*.conf; }
+    # pam_pwquality must be in the stack, or its settings mean nothing; an argument
+    # in the PAM line would override the file.
+    g4_pwq_num() {
+      local v line
+      line=$$(grep -E '^[^#]*pam_pwquality\.so' /etc/pam.d/common-password 2>/dev/null)
+      [ -n "$$line" ] || { fail "pam_pwquality not in common-password"; return; }
+      grep -qE "[[:space:]]$$1=" <<<"$$line" && { fail "$$1 overridden in common-password"; return; }
+      v=$$(g4_pwq "$$1")
+      [[ $$v =~ ^[0-9]+$$ ]] || { fail "$$1 not set"; return; }
+      if [ "$$v" -ge "$$2" ] && [ "$$v" -le "$$3" ]; then pass "$$1 = $$v"; else fail "$$1 = $$v"; fi
+    }
+    chk_5_3_3_2_1() { g4_pwq_num difok 2 99; }
+    chk_5_3_3_2_2() { g4_pwq_num minlen 14 999; }
+    chk_5_3_3_2_4() { g4_pwq_num maxrepeat 1 3; }
+    chk_5_3_3_2_5() { g4_pwq_num maxsequence 1 3; }
+
+    # 5.3.3.3.x: the settings may be in the PAM line or in pwhistory.conf.
+    g4_hist_line() { grep -E '^password[[:space:]].*pam_pwhistory\.so' /etc/pam.d/common-password 2>/dev/null | head -n1; }
+    chk_5_3_3_3_1() {
+      local line v; line=$$(g4_hist_line)
+      [ -n "$$line" ] || { fail "pam_pwhistory not in common-password"; return; }
+      v=$$(sed -nE 's/.*[[:space:]]remember=([0-9]+).*/\1/p' <<<"$$line")
+      [ -n "$$v" ] || v=$$(g4_conf remember /etc/security/pwhistory.conf)
+      if [[ $$v =~ ^[0-9]+$$ ]] && [ "$$v" -ge 24 ]; then pass "remember = $$v"; else fail "remember = $${v:-not set}"; fi
+    }
+    chk_5_3_3_3_2() {
+      local line; line=$$(g4_hist_line)
+      [ -n "$$line" ] || { fail "pam_pwhistory not in common-password"; return; }
+      if grep -qw enforce_for_root <<<"$$line" || [ -n "$$(g4_conf enforce_for_root /etc/security/pwhistory.conf)" ]; then
+        pass "enforced for root"; else fail "enforce_for_root not set"; fi
+    }
+    chk_5_3_3_3_3() {
+      local line; line=$$(g4_hist_line)
+      if grep -qw use_authtok <<<"$$line"; then pass "use_authtok set"; else fail "pam_pwhistory without use_authtok"; fi
+    }
+
+    chk_5_4_1_4() {
+      local v; v=$$(awk 'toupper($$1) == "ENCRYPT_METHOD" { r = toupper($$2) } END { print r }' /etc/login.defs 2>/dev/null)
+      case "$$v" in YESCRYPT|SHA512) pass "ENCRYPT_METHOD $$v" ;; *) fail "ENCRYPT_METHOD $${v:-not set}" ;; esac
+    }
+    # Root has a password or is locked; an empty one (NP) is not controlled access.
+    chk_5_4_2_4() {
+      local v; v=$$(passwd -S root 2>/dev/null | awk '{ print $$2 }')
+      case "$$v" in P|PS) pass "root has a password" ;; L|LK) pass "root is locked" ;; *) fail "state of root: $${v:-unknown}" ;; esac
+    }
+
+    # 6.1.1.1.x: as journald reads it (main file, then drop-ins); must be explicit.
+    g4_journald() {
+      local v; v=$$(systemd-analyze cat-config systemd/journald.conf 2>/dev/null | sed -nE "s/^[[:space:]]*$$1[[:space:]]*=[[:space:]]*([^[:space:]]+).*/\1/p" | tail -n1)
+      if [ "$${v,,}" = "$$2" ]; then pass "$$1=$$v"; else fail "$$1=$${v:-not set}"; fi
+    }
+    chk_6_1_1_1_3() {
+      systemctl is-active --quiet rsyslog 2>/dev/null || { fail "rsyslog not active"; return; }
+      g4_journald ForwardToSyslog yes
+    }
+    chk_6_1_1_1_6() { g4_journald Storage persistent; }
+    chk_6_1_1_1_7() { g4_journald Compress yes; }
+
+    # Audit rules, compared token by token: auditctl prints a rule differently
+    # from how it was written (unset as -1, -k as -F key=, uid!=euid turned round).
+    # usage: g4_audit_has <rules> <b64|b32|-> <need> [<need>...]; a need is one of
+    # S:<syscall>, F:<field expression>, C:<field pair>, W:<watched path, wa>
+    g4_audit_has() {
+      local rules="$$1"; shift
+      awk -v want="$$*" '
+        function norm(s) { sub(/=unset$$/, "=-1", s); sub(/=4294967295$$/, "=-1", s); return s }
+        BEGIN { n = split(want, need, " ") }
+        /^[[:space:]]*(#|$$)/ { next }
+        { delete have; path = ""; perm = ""; act = 0
+          for (i = 1; i < NF; i++) {
+            v = $$(i + 1)
+            if ($$i == "-a" && (v == "always,exit" || v == "exit,always")) act = 1
+            else if ($$i == "-S") { m = split(v, s, ","); for (j = 1; j <= m; j++) have["S:" s[j]] = 1 }
+            else if ($$i == "-F") { have["F:" norm(v)] = 1
+              if (v ~ /^(path|dir)=/) { path = v; sub(/^[a-z]+=/, "", path) }
+              if (v ~ /^perm=/) perm = substr(v, 6) }
+            else if ($$i == "-C") { split(v, c, "!="); have["C:" c[1] "!=" c[2]] = 1; have["C:" c[2] "!=" c[1]] = 1 }
+            else if ($$i == "-w") { path = v; act = 1 }
+            else if ($$i == "-p") perm = v
+          }
+          if (path != "/") sub(/\/$$/, "", path)
+          if (path != "" && perm ~ /w/ && perm ~ /a/) have["W:" path] = 1
+          ok = act
+          for (i = 2; i <= n && ok; i++) if (!(need[i] in have)) ok = 0
+          if (ok && need[1] != "-" && !(("F:arch=" need[1]) in have)) ok = 0
+          if (ok) found = 1 }
+        END { exit !found }' <<<"$$rules"
+    }
+    # usage: g4_audit <label> <needs...> [-- <label> <needs...>]...
+    g4_audit() {
+      local disk run bad=() label needs=()
+      command -v auditctl >/dev/null 2>&1 || { fail "auditctl not available"; return; }
+      disk=$$(g3_audit_disk); run=$$(g3_audit_loaded)
+      while [ $$# -gt 0 ]; do
+        label="$$1"; shift; needs=()
+        while [ $$# -gt 0 ] && [ "$$1" != -- ]; do needs+=("$$1"); shift; done
+        [ "$${1:-}" = -- ] && shift
+        g4_audit_has "$$disk" "$${needs[@]}" || bad+=("$$label not in rules.d")
+        g4_audit_has "$$run" "$${needs[@]}" || bad+=("$$label not loaded")
+      done
+      if [ $${#bad[@]} -eq 0 ]; then pass "rules on disk and loaded"; else fail "$$(g3_list "$${bad[@]}")"; fi
+    }
+    g4_exec() { g4_audit "$$1" - "F:path=$$1" F:perm=x 'F:auid>=1000' 'F:auid!=-1'; }
+    chk_6_2_3_2() { g4_audit b64 b64 S:execve 'C:euid!=uid' 'F:auid!=-1' -- b32 b32 S:execve 'C:euid!=uid' 'F:auid!=-1'; }
+    chk_6_2_3_5() { g4_audit b64 b64 S:sethostname S:setdomainname -- b32 b32 S:sethostname S:setdomainname; }
+    chk_6_2_3_7() { g4_audit hosts - W:/etc/hosts -- hostname - W:/etc/hostname; }
+    chk_6_2_3_8() { g4_audit network - W:/etc/network -- networks - W:/etc/networks -- netplan - W:/etc/netplan; }
+    chk_6_2_3_26() { g4_audit apparmor - W:/etc/apparmor -- apparmor.d - W:/etc/apparmor.d; }
+    chk_6_2_3_27() { g4_exec /usr/bin/chcon; }
+    chk_6_2_3_28() { g4_exec /usr/bin/setfacl; }
+    chk_6_2_3_29() { g4_exec /usr/bin/chacl; }
+    chk_6_2_3_30() { g4_exec /usr/sbin/usermod; }
+    chk_6_2_3_31() { g4_exec /usr/bin/kmod; }
+    chk_6_2_3_32() { g4_audit b64 b64 S:init_module S:finit_module -- b32 b32 S:init_module S:finit_module; }
+    chk_6_2_3_33() { g4_audit b64 b64 S:delete_module -- b32 b32 S:delete_module; }
+
     # ---------------------------------------------------------------- dispatcher
-    KEYS=(1.1.1.1 1.1.1.2 1.1.1.3 1.1.1.4 1.1.1.5 1.1.1.8 1.1.1.9 1.1.1.10 1.2.1.10 1.2.1.11 1.2.1.12 1.2.1.13 1.2.1.14 1.2.1.15 1.3.1.4 1.5.1 1.5.3 1.5.4 1.5.5 1.5.6 1.5.7 1.5.8 1.5.9 1.5.10 1.5.11 1.5.12 1.6.4 1.6.9 1.6.11 1.6.12 2.1.16 2.1.22 2.4.1.7 2.4.1.9 2.4.2.1 3.1.2 3.2.1 3.2.2 3.2.3 3.2.4 3.2.5 3.2.6 3.3.1.4 3.3.1.5 3.3.1.6 3.3.1.7 3.3.1.8 3.3.1.9 3.3.1.10 3.3.1.11 3.3.1.12 3.3.1.13 3.3.1.14 3.3.1.15 3.3.1.16 3.3.1.17 3.3.1.18 3.3.1.19 3.3.2.3 3.3.2.4 3.3.2.5 3.3.2.6 3.3.2.7 3.3.2.8 4.1.5 5.1.3 5.1.4 5.4.1.6 5.4.2.5 5.4.2.6 5.4.2.7 5.4.2.8 5.4.3.2 5.4.3.3 6.1.2.6 6.1.3.1 6.2.3.6 6.2.3.10 6.2.3.34 6.3.3 7.1.11 7.1.12 7.2.3 7.2.4 7.2.5 7.2.6 7.2.7 7.2.8 7.2.9 7.2.10 7.2.11 1.5.2 5.1.14 6.1.1.1.4 6.1.1.1.5 6.1.2.4 6.1.2.5 6.1.2.7 hostfs-permissions)
+    KEYS=(1.1.1.1 1.1.1.2 1.1.1.3 1.1.1.4 1.1.1.5 1.1.1.8 1.1.1.9 1.1.1.10 1.2.1.10 1.2.1.11 1.2.1.12 1.2.1.13 1.2.1.14 1.2.1.15 1.3.1.4 1.5.1 1.5.3 1.5.4 1.5.5 1.5.6 1.5.7 1.5.8 1.5.9 1.5.10 1.5.11 1.5.12 1.6.4 1.6.9 1.6.11 1.6.12 2.1.16 2.1.22 2.4.1.7 2.4.1.9 2.4.2.1 3.1.2 3.2.1 3.2.2 3.2.3 3.2.4 3.2.5 3.2.6 3.3.1.4 3.3.1.5 3.3.1.6 3.3.1.7 3.3.1.8 3.3.1.9 3.3.1.10 3.3.1.11 3.3.1.12 3.3.1.13 3.3.1.14 3.3.1.15 3.3.1.16 3.3.1.17 3.3.1.18 3.3.1.19 3.3.2.3 3.3.2.4 3.3.2.5 3.3.2.6 3.3.2.7 3.3.2.8 4.1.5 5.1.3 5.1.4 5.4.1.6 5.4.2.5 5.4.2.6 5.4.2.7 5.4.2.8 5.4.3.2 5.4.3.3 6.1.2.6 6.1.3.1 6.2.3.6 6.2.3.10 6.2.3.34 6.3.3 7.1.11 7.1.12 7.2.3 7.2.4 7.2.5 7.2.6 7.2.7 7.2.8 7.2.9 7.2.10 7.2.11 1.5.2 5.1.14 6.1.1.1.4 6.1.1.1.5 6.1.2.4 6.1.2.5 6.1.2.7 5.3.3.2.1 5.3.3.2.2 5.3.3.2.4 5.3.3.2.5 5.3.3.3.1 5.3.3.3.2 5.3.3.3.3 5.4.1.4 5.4.2.4 6.1.1.1.3 6.1.1.1.6 6.1.1.1.7 6.2.3.2 6.2.3.5 6.2.3.7 6.2.3.8 6.2.3.26 6.2.3.27 6.2.3.28 6.2.3.29 6.2.3.30 6.2.3.31 6.2.3.32 6.2.3.33 hostfs-permissions)
 
     run_one() {
       local fn="chk_$${1//[.-]/_}" out
@@ -8713,6 +9181,174 @@ data:
         condition: all
         rules:
           - 'c:/usr/local/lib/isms/pve-sca hostfs-permissions -> r:^PASS'
+      - id: 900099
+        title: "A new password differs in at least two characters"
+        compliance:
+          - isms_check: ["5.3.3.2.1"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.3.3.2.1 -> r:^PASS'
+      - id: 900100
+        title: "Passwords have at least 14 characters"
+        compliance:
+          - isms_check: ["5.3.3.2.2"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.3.3.2.2 -> r:^PASS'
+      - id: 900101
+        title: "No more than three identical characters in a row"
+        compliance:
+          - isms_check: ["5.3.3.2.4"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.3.3.2.4 -> r:^PASS'
+      - id: 900102
+        title: "No more than three sequential characters in a row"
+        compliance:
+          - isms_check: ["5.3.3.2.5"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.3.3.2.5 -> r:^PASS'
+      - id: 900103
+        title: "The last 24 passwords cannot be used again"
+        compliance:
+          - isms_check: ["5.3.3.3.1"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.3.3.3.1 -> r:^PASS'
+      - id: 900104
+        title: "The password history applies to root as well"
+        compliance:
+          - isms_check: ["5.3.3.3.2"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.3.3.3.2 -> r:^PASS'
+      - id: 900105
+        title: "pam_pwhistory takes the password of the module before it"
+        compliance:
+          - isms_check: ["5.3.3.3.3"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.3.3.3.3 -> r:^PASS'
+      - id: 900106
+        title: "Passwords are hashed with yescrypt or SHA-512"
+        compliance:
+          - isms_check: ["5.4.1.4"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.4.1.4 -> r:^PASS'
+      - id: 900107
+        title: "root has a password or is locked"
+        compliance:
+          - isms_check: ["5.4.2.4"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 5.4.2.4 -> r:^PASS'
+      - id: 900108
+        title: "journald forwards to a running rsyslog"
+        compliance:
+          - isms_check: ["6.1.1.1.3"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.1.1.1.3 -> r:^PASS'
+      - id: 900109
+        title: "journald keeps its logs on disk"
+        compliance:
+          - isms_check: ["6.1.1.1.6"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.1.1.1.6 -> r:^PASS'
+      - id: 900110
+        title: "journald compresses large entries"
+        compliance:
+          - isms_check: ["6.1.1.1.7"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.1.1.1.7 -> r:^PASS'
+      - id: 900111
+        title: "Commands run as another user are audited"
+        compliance:
+          - isms_check: ["6.2.3.2"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.2 -> r:^PASS'
+      - id: 900112
+        title: "Changes of the host and domain name are audited"
+        compliance:
+          - isms_check: ["6.2.3.5"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.5 -> r:^PASS'
+      - id: 900113
+        title: "Changes to /etc/hosts and /etc/hostname are audited"
+        compliance:
+          - isms_check: ["6.2.3.7"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.7 -> r:^PASS'
+      - id: 900114
+        title: "Changes to the network configuration are audited"
+        compliance:
+          - isms_check: ["6.2.3.8"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.8 -> r:^PASS'
+      - id: 900115
+        title: "Changes to the AppArmor configuration are audited"
+        compliance:
+          - isms_check: ["6.2.3.26"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.26 -> r:^PASS'
+      - id: 900116
+        title: "Use of chcon is audited"
+        compliance:
+          - isms_check: ["6.2.3.27"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.27 -> r:^PASS'
+      - id: 900117
+        title: "Use of setfacl is audited"
+        compliance:
+          - isms_check: ["6.2.3.28"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.28 -> r:^PASS'
+      - id: 900118
+        title: "Use of chacl is audited"
+        compliance:
+          - isms_check: ["6.2.3.29"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.29 -> r:^PASS'
+      - id: 900119
+        title: "Use of usermod is audited"
+        compliance:
+          - isms_check: ["6.2.3.30"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.30 -> r:^PASS'
+      - id: 900120
+        title: "Use of kmod is audited"
+        compliance:
+          - isms_check: ["6.2.3.31"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.31 -> r:^PASS'
+      - id: 900121
+        title: "Loading a kernel module is audited"
+        compliance:
+          - isms_check: ["6.2.3.32"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.32 -> r:^PASS'
+      - id: 900122
+        title: "Unloading a kernel module is audited"
+        compliance:
+          - isms_check: ["6.2.3.33"]
+        condition: all
+        rules:
+          - 'c:/usr/local/lib/isms/pve-sca 6.2.3.33 -> r:^PASS'
   isms_summary.yml: |-
     # ISMS nightly summary: one line per real (non-check) run, which the Wazuh
     # agent ships to the manager (decoder isms-ansible-summary, rule 100950).
@@ -9599,7 +10235,14 @@ data:
                         mods.setdefault(fn.split(".ko")[0].replace("-", "_"), f"{rel_root}/{fn}")
         if not mods:
             return None
+        deps = {}
+        for line in (_read(f"/lib/modules/{os.uname().release}/modules.dep") or "").splitlines():
+            mod, _, needs = line.partition(":")
+            deps[os.path.basename(mod).split(".ko")[0].replace("-", "_")] = [
+                os.path.basename(n).split(".ko")[0].replace("-", "_") for n in needs.split()]
         listed = {n for n, p in mods.items() if any(fnmatch.fnmatchcase(p, a) for a in allow)}
+        # modules.dep lists every module a module needs, not only the next one
+        listed |= {d for n in list(listed) for d in deps.get(n, ()) if d in mods}
         loaded = {l.split()[0] for l in (_read("/proc/modules") or "").splitlines() if l.strip()}
         cfg = _run(["modprobe", "--showconfig"], 60)
         inst = {m.replace("-", "_") for m in re.findall(r"^install\s+(\S+)\s+(?:/usr)?/bin/(?:false|true)\s*$$", cfg, re.M)}
@@ -10304,13 +10947,23 @@ data:
           "net/ipv6/netfilter/*",
           "net/sched/*",
           "net/sunrpc/*",
-          "net/sunrpc/auth_gss/*"
+          "net/sunrpc/auth_gss/*",
+          "fs/mbcache*",
+          "fs/jbd2/*",
+          "fs/autofs/*",
+          "fs/binfmt_misc*",
+          "fs/pstore/*",
+          "net/tls/*",
+          "net/ipv4/udp_tunnel*",
+          "net/ipv6/ip6_udp_tunnel*",
+          "net/*/*_diag*"
         ]
       },
       "listening_services": {
         "_comment": "proc as ss reports it, proto tcp|udp, ports (or [\"*\"]), bind classes allowed: loopback, local (a non-uplink address), wildcard, uplink.",
         "allow": [
           {"proc": "sshd", "proto": "tcp", "ports": [22], "bind": ["wildcard", "uplink", "local"]},
+          {"proc": "vsftpd", "proto": "tcp", "ports": [21], "bind": ["local"]},
           {"proc": "pveproxy", "proto": "tcp", "ports": [8006], "bind": ["wildcard"]},
           {"proc": "pveproxy worker", "proto": "tcp", "ports": [8006], "bind": ["wildcard"]},
           {"proc": "spiceproxy", "proto": "tcp", "ports": [3128], "bind": ["wildcard"]},
@@ -10334,12 +10987,43 @@ data:
         "_comment": "Per interface the expected disable_ipv6 / global (has a global address) / forwarding. An interface without an entry is a deviation; ignore_ifaces are globs for guest-side devices.",
         "ignore_ifaces": ["tap*", "veth*", "fwbr*", "fwpr*", "fwln*"],
         "ifaces": {
-          "enp5s0": {"disable_ipv6": false, "global": true, "forwarding": true}
+          "enp5s0": {"disable_ipv6": false, "global": true, "forwarding": true},
+          "vmbr0": {"disable_ipv6": false, "global": true, "forwarding": true},
+          "vmbr1": {"disable_ipv6": false, "global": false, "forwarding": true},
+          "vmbr2": {"disable_ipv6": true, "global": false, "forwarding": true}
         }
       },
       "suid_sgid": {
         "_comment": "path -> \"<octal mode> <owner> <group>\" of every SUID/SGID file expected on the host.",
-        "baseline": {}
+        "baseline": {
+          "/usr/bin/chage": "2755 root shadow",
+          "/usr/bin/chfn": "4755 root root",
+          "/usr/bin/chsh": "4755 root root",
+          "/usr/bin/crontab": "2755 root crontab",
+          "/usr/bin/dotlockfile": "2755 root mail",
+          "/usr/bin/expiry": "2755 root shadow",
+          "/usr/bin/fusermount3": "4755 root root",
+          "/usr/bin/gpasswd": "4755 root root",
+          "/usr/bin/lockfile": "2755 root mail",
+          "/usr/bin/mount": "4755 root root",
+          "/usr/bin/newgidmap": "4755 root root",
+          "/usr/bin/newgrp": "4755 root root",
+          "/usr/bin/newuidmap": "4755 root root",
+          "/usr/bin/passwd": "4755 root root",
+          "/usr/bin/procmail": "6755 root mail",
+          "/usr/bin/ssh-agent": "2755 root _ssh",
+          "/usr/bin/su": "4755 root root",
+          "/usr/bin/sudo": "4755 root root",
+          "/usr/bin/umount": "4755 root root",
+          "/usr/lib/dbus-1.0/dbus-daemon-launch-helper": "4754 root messagebus",
+          "/usr/lib/openssh/ssh-keysign": "4755 root root",
+          "/usr/libexec/proxmox-mail-forward": "4755 root root",
+          "/usr/sbin/mount.cifs": "4755 root root",
+          "/usr/sbin/mount.nfs": "4755 root root",
+          "/usr/sbin/postdrop": "2555 root postdrop",
+          "/usr/sbin/postqueue": "2555 root postdrop",
+          "/usr/sbin/unix_chkpwd": "2755 root shadow"
+        }
       },
       "encryption_at_rest": {
         "_comment": "Disks of VMs whose name matches vm_name_regex, and every NFS export, must sit on aes-256-gcm ZFS with the key loaded, or on LUKS.",

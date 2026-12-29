@@ -17,7 +17,7 @@ A daily `CronJob` that SSHes into the physical Proxmox VE host underlying this c
 | `kubernetes/apps/automation/proxmox-ansible/ks.yaml` | Flux Kustomization; `postBuild.substituteFrom: cluster-secrets`, `dependsOn: external-secrets-stores` |
 | `kubernetes/apps/automation/proxmox-ansible/app/cronjob.yaml` | Schedule (`15 3 * * *` UTC), image (plain `alpine`, not `python:*-alpine`), env wiring from the ExternalSecret, node affinity (workers only) |
 | `kubernetes/apps/automation/proxmox-ansible/app/externalsecret.yaml` | Credentials pulled from 1Password |
-| `kubernetes/apps/automation/proxmox-ansible/app/configmap-playbook.yaml` | `run.sh` (entrypoint), `fix_key.py` (SSH key repair), `hardening.yml` (the actual Ansible playbook), `cis.yml` (CIS play, imported at the end of `hardening.yml`), `cis_wave1.yml` to `cis_wave5.yml` with `cis_wave2_audit.yml`, `cis_wave2_time.yml`, `cis_wave2_aide.yml`, `cis_wave3_ssh.yml` and `cis_wave3_pam.yml` (wave tasks, included by `cis.yml`, with their Python helpers), `isms_sca.yml`, `isms_pve_sca.sh`, `isms_cis_debian13_pve.yml`, `isms_summary.yml`, `isms_summary.py` and `isms_baseline.json` (ISMS checks and nightly summary, see below), `cis_rpc_lockdown.yml` (picks `present` or `absent`) + `cis_rpc_lockdown_present.yml` + `cis_rpc_lockdown_absent.yml` + `cis_rpc_lockdown.py` (RPC/NFS and SPICE port restriction, see below) |
+| `kubernetes/apps/automation/proxmox-ansible/app/configmap-playbook.yaml` | `run.sh` (entrypoint), `fix_key.py` (SSH key repair), `hardening.yml` (the actual Ansible playbook), `cis.yml` (CIS play, imported at the end of `hardening.yml`), `cis_wave1.yml` to `cis_wave6.yml` (with `cis_modules.py` and `cis_apt_keys.py`) with `cis_wave2_audit.yml`, `cis_wave2_time.yml`, `cis_wave2_aide.yml`, `cis_wave3_ssh.yml` and `cis_wave3_pam.yml` (wave tasks, included by `cis.yml`, with their Python helpers), `isms_sca.yml`, `isms_pve_sca.sh`, `isms_cis_debian13_pve.yml`, `isms_summary.yml`, `isms_summary.py` and `isms_baseline.json` (ISMS checks and nightly summary, see below), `cis_rpc_lockdown.yml` (picks `present` or `absent`) + `cis_rpc_lockdown_present.yml` + `cis_rpc_lockdown_absent.yml` + `cis_rpc_lockdown.py` (RPC/NFS and SPICE port restriction, see below) |
 | `kubernetes/apps/automation/proxmox-ansible/app/ciliumnetworkpolicy.yaml` | Egress-only network policy for the Job's pods |
 
 ## Secrets
@@ -85,6 +85,7 @@ The Wazuh figures in this section are those of October 2026, not the current sta
 | 3 | SSH `AllowUsers` (5.1.4), PAM (`faillock`, `pwquality`, `pwhistory`) | **`AllowUsers` applied 2026-10-17** (PR #187): dry run, one real run and a verification run, all `failed=0`, see [Wave 3: SSH access list](#wave-3-ssh-access-list); **5.1.4 confirmed `passed` on 2026-10-17 (17:16 CEST).** **PAM applied 2026-10-17** (PR #196): dry run, one real run and a verification run, all `failed=0`, see [Wave 3: PAM](#wave-3-pam); **its six checks confirmed `passed` on 2026-10-18 (05:16 CEST).** Password aging: decided against. |
 | 4 | The checks of the ISMS policy `isms_cis_debian13_pve` that Wazuh's policy does not score: unused kernel modules, sysctl, core dumps, APT over https and `Check-Date`, cron, accounts without a shell, `TMOUT`/umask, journald limits, audit rules for privileged binaries, `/var/log` modes, dot files, post-quantum SSH key exchange | **applied 2026-12-12**: three dry runs (the first two stopped on bugs fixed in PRs #310 and #311), then one real run `failed=0`, `changed=31`; `CIS_WAVE4=on` in the CronJob since; see [Wave 4](#wave-4-isms-policy-gaps) |
 | 5 | `nologin` out of `/etc/shells` (5.4.3.1); vsftpd moves to an own PAM service without `pam_shells`. Also lifts 6.1.3.1 of the ISMS policy | **written 2026-12-13**, tested in a Debian 13 container; dry run and real run pending; see [Wave 5](#wave-5-nologin-out-of-etcshells) |
+| 6 | Module allow-list (1.1.1.11, 3.2.7), no global APT keys (1.2.1.1), password length and repetition (5.3.3.2.x), journald (6.1.1.1.x), the missing audit rules (6.2.3.x) | **written 2026-12-29**, tested in a Debian 13 container; not yet run on the host; see [Wave 6](#wave-6-what-the-isms-assessment-left-open) |
 
 **Rule for every wave:** read the SCA result of the previous one first; run the dry run (see Common operations), then one manual real run, then let the nightly schedule have it.
 
@@ -302,12 +303,12 @@ The owner reported on 2026-10-17 that the password of `phiros-cmd` is set (not o
 
 **Not pursued, and why.**
 - **5.3.2.3** has a literal `(d+)` in its regex (`retry=(d+)`), which no real configuration matches.
-- **5.3.3.2.1 to 5.3.3.2.7** read `pwquality.conf` and `d:/etc/security/pwquality.conf.d/*`. With the file as the package ships it they stay not applicable in the real agent's verdicts (all seven, in the state above). Other file contents were not tried, and no limits are set here: the numbers CIS asks for (minimum length 14, complexity) would also apply to every password an ordinary user sets.
-- **5.3.3.3.1 to 5.3.3.3.3** want the word `remember` in the `pam_pwhistory` line of `common-password`, while 5.3.3.4.2 searches every `common-*` file for the word `remember` and passes today. They cannot both pass; the numbers go to `/etc/security/pwhistory.conf` instead (`remember = 24`, measured effective: after 13 password changes the first one is refused again, with the library default it is allowed). 5.3.3.3.2 and .3 also want `enforce_for_root`, see below.
+- **5.3.3.2.1 to 5.3.3.2.7** read `pwquality.conf` and `d:/etc/security/pwquality.conf.d/*`. Since wave 6 a drop-in sets four of them. With the file as the package ships it they stay not applicable in the real agent's verdicts (all seven, in the state above). Other file contents were not tried, and no limits are set here: the numbers CIS asks for (minimum length 14, complexity) would also apply to every password an ordinary user sets.
+- **5.3.3.3.1 to 5.3.3.3.3** (scored by our own policy since wave 6) want the word `remember` in the `pam_pwhistory` line of `common-password`, while 5.3.3.4.2 searches every `common-*` file for the word `remember` and passes today. They cannot both pass; the numbers go to `/etc/security/pwhistory.conf` instead (`remember = 24`, measured effective: after 13 password changes the first one is refused again, with the library default it is allowed). 5.3.3.3.2 wants `enforce_for_root`, 5.3.3.3.3 `use_authtok`; both are set since 2026-12-29, see below.
 
 **Decided and measured.**
 - `deny = 5`, `unlock_time = 900` in `faillock.conf`, in a managed block that keeps the shipped commented defaults, so 5.3.3.1.1 to .3 keep passing.
-- **No `enforce_for_root`.** The nightly `chpasswd` for the FTP account sets the same password every night; with `enforce_for_root` it fails with exit 1, without it it ends in exit 0 (it only prints "Password has been already used").
+- **`enforce_for_root` since 2026-12-29.** `chpasswd` refuses a password it has already seen (exit 1, measured), so `hardening.yml` compares the FTP password with the stored hash first and sets it only when it differs. Until then the password was set every night and the option stayed off.
 - **Root never locks** (`even_deny_root` stays off). A locked account can still log in with an SSH key, since sshd here is key-only and only the account and session stages of PAM run; a successful key login resets the failure count. Both measured.
 - **`libpam-pwquality` is installed with its recommends.** Without them there is no dictionary, and `passwd` refuses every new password of an ordinary user, strong ones included (`error loading dictionary`). With them: a strong password is accepted, `abc` is refused; `chpasswd` as root ends in exit 0 either way. In a clean Debian 13 container apt adds nine packages: `libpam-pwquality`, `libpwquality1`, `libpwquality-common`, `libcrack2`, `cracklib-runtime`, `wamerican`, `file`, `libmagic1t64`, `libmagic-mgc`. On the host apt planned only the first five; the other four were installed already. The play simulates the install first and stops if anything else is new, if an installed package would change or if anything would go. The package turns its own `pam-auth-update` profile on at install time, so the install happens inside the guarded window.
 - **nullok removed:** an account with an empty password field is no longer accepted (measured: accepted before, refused after). The host's report lists no such account.
@@ -424,6 +425,25 @@ Not a CIS control. The owner asked on 2026-10-18 that fail2ban works for SSH and
 - A source whose failures are always more than 300 seconds apart never has 3 of them within `findtime = 600` and is not caught by `maxretry = 3`; the present stream, about 190 seconds apart, is.
 - AIDE will report the changed `/etc/fail2ban/jail.local` on its next nightly run; read it with `cis-aide last`, accept with `cis-aide accept --yes` (see Wave 2: AIDE).
 
+### Wave 6: what the ISMS assessment left open
+`cis_wave6.yml`, staged like waves 4 and 5 (`CIS_WAVE6=on` in the CronJob; `remove` takes its files out again).
+
+| Item | What it does |
+| --- | --- |
+| 1.1.1.11, 3.2.7 | `cis_modules.py` lists the modules below `fs/` and `net/` of every installed kernel. Everything that `kernel_modules.allow` in `isms_baseline.json` does not name is disabled in `/etc/modprobe.d/61-cis-wave6.conf`. Never disabled: what an allowed module needs, and what is loaded, with what it needs. The exception is `cis_wave6_unused_loaded` (btrfs and Open vSwitch: there is no btrfs filesystem, all bridges are Linux bridges). If one of those is in use it goes with the next reboot. |
+| 1.2.1.1 | Removes `/etc/apt/trusted.gpg.d/*`, after checking that every source names its own key elsewhere. `apt-get update` must then succeed without a warning, otherwise the keys come back. Copy in `/var/backups/cis-wave6`. |
+| 5.3.3.2.1, .2, .4, .5 | At least 15 characters, limits on repetition and sequences, dictionary check. Applies when an ordinary user sets a password; root is only warned. |
+| 6.1.1.1.3, .6, .7 | `ForwardToSyslog=yes`, `Storage=persistent`, `Compress=yes`, written out instead of relying on the defaults. |
+| 6.2.3.2, .7, .8, .26 to .30 | Audit rules for commands run as another user, `/etc/hosts`, `/etc/hostname`, `/etc/network`, AppArmor, `chcon`, `setfacl`, `chacl`, `usermod`. |
+
+In the same change, outside the wave: the sshd drop-in is 0600 and its directory 0700 (5.1.1, 5.1.2), the password history applies to root (5.3.3.3.2) and `pam_pwhistory` has `use_authtok` (5.3.3.3.3). The baseline now holds the 27 SUID/SGID files, the IPv6 state of the bridges and vsftpd, all as found on the host on 2026-12-29.
+
+**Own checks.** 24 items moved from Wazuh's policy to `isms_cis_debian13_pve`, because the upstream rule cannot pass or tests something else. The audit checks compare rules token by token, on disk and loaded, since `auditctl -l` prints a rule differently from how it was written.
+
+**No expiry and no character classes** (5.4.1.1, 5.4.1.3, 5.4.1.5, 5.3.3.2.3). NIST SP 800-63B and the BSI advise against both; a password is changed when it may be compromised. All of them are kept in 1Password, whose Watchtower reports known leaks. Decided by the owner on 2026-12-29.
+
+**Tested** in a Debian 13 container with ansible-core 2.19.11: dry run (nothing changed), real run, second run `changed=0`, `remove`. The audit rules went into the kernel of the Docker VM and all their checks passed. A reused password is refused for root, a short or repetitive one for an ordinary user. The modules were a made-up tree. **Not tested:** the host itself, its real module list, and Proxmox's own APT sources.
+
 ### Accepted exceptions (decided 2026-10-11)
 A failed (or not applicable) SCA check is listed here only when someone looked at it, decided to leave it, and wrote down why.
 
@@ -448,7 +468,7 @@ A failed (or not applicable) SCA check is listed here only when someone looked a
 ### Still open (no decision, nothing done)
 - **AIDE, after the roll-out:** who reads the nightly line, and when differences are accepted (`cis-aide accept --yes`), is not decided; after package upgrades the same differences are reported every night until then. No Wazuh rule watches the line (the manager's rule and decoder files have nothing on `aide`), so a difference alerts nobody. The path list is `aide-cis.conf`; adding a path is one edit there (see Wave 2: AIDE for what that does to the baseline).
 - Level 2 controls: evaluated, not yet decided one by one.
-- PAM checks that are not pursued: 5.3.2.3, 5.3.3.2.1 to 5.3.3.2.7 and 5.3.3.3.1 to 5.3.3.3.3 (reasons under Wave 3: PAM).
+- PAM checks that are not pursued: 5.3.2.3 and 5.3.3.2.7 (reasons under Wave 3: PAM).
 
 ### Quirks of the Wazuh policy
 The checks follow the policy's literal rules, which differ from the CIS text in places, so a "correct" configuration can still score failed. Wave 1 mirrors these on purpose, except the ones that no sensible configuration satisfies (5.4.2.4, 5.4.1.4 and the audit checks at the end of the list). Each audit entry below was confirmed with the real agent 4.14.8, not only by reading the policy:
