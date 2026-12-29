@@ -55,7 +55,7 @@ None. Stateless; findings live as `PolicyReport`/`ClusterPolicyReport` custom re
 
 **Common namespace exemption set:** `pod-security-baseline`, `pod-security-restricted`, `add-default-seccomp`, `restrict-default-serviceaccount`, and `restrict-token-automount` all exclude the same four namespaces — `kube-system`, `falco`, `monitoring`, `logging` (the `kubescape` namespace was removed from this list when Kubescape was decommissioned). Per the comment in `clusterpolicy-pod-security.yaml`, this was "verified via live pod scan to be exactly the namespaces that legitimately run privileged/hostNetwork/hostPID/hostPath workloads."
 
-**`falco` and `velero` (CIS 5.2.1):** four extra rules in `pod-security-baseline` (`*-enforced`) apply the baseline to both namespaces, although their namespace label is `privileged`. Only the DaemonSets `falco` (host paths, capabilities) and `node-agent` (host paths) are excused, and only from those controls. The rules start in Audit; set their `failureAction` to `Enforce` once `kubectl get polr -n falco` and `-n velero` show no failure for them.
+**`falco` and `velero` (CIS 5.2.1):** four extra rules in `pod-security-baseline` (`*-enforced`) apply the baseline to both namespaces, although their namespace label is `privileged`. Only the DaemonSets `falco` (host paths, capabilities) and `node-agent` (host paths) are excused, and only from those controls. These four rules block (`failureAction: Enforce`); everything else in the policy only reports.
 
 ## Known quirks
 - **Fails open cluster-wide by design.** `features.forceFailurePolicyIgnore.enabled: true` means an unreachable webhook never blocks resource creation.
