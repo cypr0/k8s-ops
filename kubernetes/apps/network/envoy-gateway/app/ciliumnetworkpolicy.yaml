@@ -273,6 +273,15 @@ spec:
         - ports:
             - port: "8080"
               protocol: TCP
+    # Backend: blog namespace (static nginx on :8080)
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": blog
+            app.kubernetes.io/name: blog
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
     # Backend: mail namespace (PGP key directory on :8080)
     - toEndpoints:
         - matchLabels:

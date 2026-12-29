@@ -23,6 +23,15 @@
   customManagers: [
     {
       customType: "regex",
+      description: "Image volumes, which the kubernetes manager does not read",
+      managerFilePatterns: ["/^kubernetes/apps/blog/.+\\.yaml$/"],
+      matchStrings: [
+        "reference: (?<depName>ghcr\\.io/[^:@\\s]+):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})",
+      ],
+      datasourceTemplate: "docker",
+    },
+    {
+      customType: "regex",
       description: "Versioned GitHub release downloads listed as kustomize resources, e.g. the barman-cloud plugin manifest. The preset's annotation manager needs `key: value` or `KEY=value` after the comment and never matches a bare URL.",
       managerFilePatterns: ["/(^|/)kustomization\\.ya?ml$/"],
       matchStrings: [
@@ -59,6 +68,13 @@
       automerge: true,
       automergeType: "branch",
       ignoreTests: true,
+    },
+    {
+      description: "Blog: a new digest is a published article, so it must not wait for the weekend",
+      matchDatasources: ["docker"],
+      matchPackageNames: ["ghcr.io/cypr0/blog"],
+      schedule: ["at any time"],
+      minimumReleaseAge: null,
     },
     {
       description: "Flux Operator Group",
