@@ -1,0 +1,20 @@
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: password-check
+  namespace: flux-system
+spec:
+  interval: 1h
+  path: ./kubernetes/apps/security/password-check/app
+  dependsOn:
+    - name: onepassword-connect
+      namespace: security
+  prune: true
+  retryInterval: 2m
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  targetNamespace: security
+  wait: false

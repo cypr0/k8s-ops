@@ -67,6 +67,7 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | Proxmox Ansible | automation | [proxmox-ansible.md](proxmox-ansible.md) |
 | pve-audit (Proxmox host, declared state) | automation | [pve-audit.md](pve-audit.md) |
 | fritzbox-audit (FRITZ!Box at home, declared state) | automation | [fritzbox-audit.md](fritzbox-audit.md) |
+| password-check (weekly lookup of leaked passwords) | security | [password-check.md](password-check.md) |
 | Reloader | kube-system | [reloader.md](reloader.md) |
 | retry | velero | [retry.md](retry.md) |
 | Spegel | kube-system | [spegel.md](spegel.md) |
