@@ -53,6 +53,50 @@ data:
     # diagnosed from the log (the emptyDir is gone once the pod has finished).
     find "$${RAW}" -name '*.err' -size +0 -exec cat {} + 2>/dev/null \
       | sed -E 's/[0-9]{1,3}(\.[0-9]{1,3}){3}/<ip>/g' | cut -c1-200 | sort | uniq -c | sort -rn | head -8
+  robot.sh: |-
+    #!/bin/bash
+    # Stage 1b: read the Hetzner Robot firewall in front of the Proxmox host.
+    # The webservice credential can also reset, reinstall and cancel the server,
+    # and Hetzner offers no narrower one. So: this fixed script, one GET, no
+    # tooling code, no redirects, and no address in what later stages see.
+    # Output format: isms/tooling collector/sources/hetzner_robot.py.
+    # Always exits 0: a failure becomes an error of this one source. No retry,
+    # because Robot blocks an address after three failed logins.
+    # /tmp is this stage's own memory-backed volume; the full answer stays there.
+    set -uo pipefail
+    OUT=/raw/robot-firewall.json
+    fail() {
+      echo "robot: $$1"
+      jq -n --arg e "$$1" '{error: $$e}' >"$${OUT}"
+      exit 0
+    }
+    [ -n "$${ROBOT_USER:-}" ] && [ -n "$${ROBOT_PASSWORD:-}" ] || fail "no credential"
+    [[ "$${ROBOT_SERVER:-}" =~ ^[0-9]+$$ ]] || fail "no server number"
+    [ -n "$${APPROVED_IP:-}" ] || fail "no approved address"
+    # The credential goes in as a header from stdin, not through the arguments.
+    code=$$(jq -nr '"header = \"Authorization: Basic " + ("\(env.ROBOT_USER):\(env.ROBOT_PASSWORD)" | @base64) + "\""' \
+      | curl -sS -K - --request GET --proto '=https' --tlsv1.2 --max-time 30 -o /tmp/robot.json -w '%{http_code}' \
+          "https://robot-ws.your-server.de/firewall/$${ROBOT_SERVER}" 2>/dev/null) || fail "request failed"
+    [ "$${code}" = 200 ] || fail "HTTP $${code}"
+    reduced=$$(jq --arg home "$${APPROVED_IP%/32}" '
+      def blank: . == null or . == "";
+      def anynet: blank or . == "0.0.0.0/0" or . == "::/0";
+      def anyport: blank or . == "0-65535";
+      .firewall
+      | {status, filter_ipv6: (.filter_ipv6 == true), hetzner_services: (.whitelist_hos == true),
+         input: [.rules.input[]
+           | {ip_version: (if .ip_version | blank then null else .ip_version end),
+              src: (if .src_ip | anynet then "any"
+                    elif (.src_ip | rtrimstr("/32")) == $$home then "approved"
+                    else "other" end),
+              dst_any: (.dst_ip | anynet),
+              src_port_any: (.src_port | anyport),
+              tcp_flags_any: (.tcp_flags | blank),
+              dst_port: (if .dst_port | anyport then null else (.dst_port | tostring) end),
+              protocol: (if .protocol | blank then null else .protocol end),
+              action}]}' /tmp/robot.json 2>/dev/null) || fail "unexpected answer"
+    printf '%s\n' "$${reduced}" >"$${OUT}"
+    echo "robot: $$(jq '.input | length' "$${OUT}") inbound rules"
   collect.sh: |-
     #!/bin/bash
     # Stage 2: run the pinned collector. Holds the read-only source credentials and

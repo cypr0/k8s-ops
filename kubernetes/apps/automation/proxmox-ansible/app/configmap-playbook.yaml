@@ -1249,6 +1249,10 @@ data:
           bridges: [vmbr0, vmbr1, vmbr2]
           firewall_vm: 192.168.100.1
           transfer_net: 192.168.100.0/31
+          # OPNsense asks the cluster's DNS server (k8s-gateway) for the internal
+          # domain, and its resolver sends every query out on the WAN side.
+          dns_server: 192.168.10.102
+          dns_bridge: vmbr1
           mgmt_ports: [22, 8006]
           mgmt4: "{{ ([allowed_ip ~ ('' if '/' in allowed_ip else '/32')] + pve_hostfw_internal4 + ['10.10.0.0/24', '192.168.100.1/32']) | unique | list }}"
           internal_ports: [21, 111, 2049, 3128, 20048, 20049, 20050, "21100:21110"]
@@ -6126,7 +6130,8 @@ data:
         PVE-HOSTFW-IN   to the host: loopback, answers, ICMP, SSH and the web UI from
                         the management networks, NFS/FTP/SPICE from the internal ones
         PVE-HOSTFW-FWD  through the host: traffic inside one bridge, answers, what the
-                        uplink DNATs to the firewall VM, and what that VM sends out
+                        uplink DNATs to the firewall VM, what that VM sends out, and
+                        its DNS queries to the cluster
     Everything else is logged (rate limited) and, in mode "enforce", dropped. Mode
     "observe" loads the same rules without the final drop. The built-in policies stay
     ACCEPT, so taking the chains out always opens the host again. IPv6 gets no
@@ -6189,9 +6194,12 @@ data:
                     raise Refused("%s is empty or not a list of ports" % key)
             cfg["firewall_vm"] = ipaddress.ip_address(cfg["firewall_vm"])
             cfg["transfer_net"] = ipaddress.ip_network(cfg["transfer_net"])
+            cfg["dns_server"] = ipaddress.IPv4Address(cfg["dns_server"])
+            if not cfg["dns_server"].is_private:
+                raise Refused("dns_server is a public address")
             if cfg["mode"] not in MODES:
                 raise Refused("mode must be observe or enforce")
-            for name in [cfg["uplink"], cfg["wan_bridge"]] + cfg["bridges"]:
+            for name in [cfg["uplink"], cfg["wan_bridge"], cfg["dns_bridge"]] + cfg["bridges"]:
                 if not re.fullmatch(r"[a-z0-9.]+", name):
                     raise Refused("bad interface name %r" % name)
         except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -6214,6 +6222,10 @@ data:
         if version == 4:
             fwd.append("-d %s/32 -i %s -o %s -m conntrack --ctstate DNAT -j ACCEPT"
                        % (cfg["firewall_vm"], cfg["uplink"], cfg["wan_bridge"]))
+            for proto in ("udp", "tcp"):
+                fwd.append("-s %s/32 -d %s/32 -i %s -o %s -p %s -m %s --dport 53 -j ACCEPT"
+                           % (cfg["firewall_vm"], cfg["dns_server"], cfg["wan_bridge"], cfg["dns_bridge"],
+                              proto, proto))
             out = "-s %s %s" % (cfg["transfer_net"], out)
         fwd.append(out)
         result = {"INPUT": rules, "FORWARD": fwd}
@@ -11951,6 +11963,7 @@ data:
           "^-i (vmbr[012]) -o \\1 -j ACCEPT$$",
           "^-m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT$$",
           "^-d 192\\.168\\.100\\.1/32 -i enp5s0 -o vmbr0 -m conntrack --ctstate DNAT -j ACCEPT$$",
+          "^-s 192\\.168\\.100\\.1/32 -d 192\\.168\\.10\\.102/32 -i vmbr0 -o vmbr1 -p (udp|tcp) -m \\1 --dport 53 -j ACCEPT$$",
           "^(-s 192\\.168\\.100\\.0/31 )?-i vmbr0 -o enp5s0 -j ACCEPT$$"
         ],
         "approved_dnat_targets": ["192.168.100.1"],

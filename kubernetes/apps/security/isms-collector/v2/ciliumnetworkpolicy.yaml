@@ -72,6 +72,13 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
+    # Hetzner Robot API (stage robot, one GET).
+    - toFQDNs:
+        - matchName: "robot-ws.your-server.de"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
     # desired-state: clone of the public k8s-ops repository.
     - toFQDNs:
         - matchName: "github.com"

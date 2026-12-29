@@ -61,7 +61,10 @@ pve_vm_roles:
     boot: order=scsi0;ide2;net0
     cores: "6"
     memory: "15360"
-    startup: order=3,up=10
+    # down: when all workers stop at once, Talos waits for pods that a
+    # disruption budget protects (Postgres, Kyverno) and only then stops them.
+    # After PVE's default of 180 s three of four were cut off (2026-12-29).
+    startup: order=3,up=10,down=420
     ide2: zfs-isos:iso/talos-nocloud-amd64-v1.13.2.iso,media=cdrom,size=331084K
     scsi0: zfs-crypt:vm-{id}-disk-0,iothread=1,size=100G
     tags: mgmt-talhelper;net-lan;os-talos;role-k8s-worker
@@ -107,7 +110,7 @@ pve_vms:
       net0: virtio=BC:24:11:8E:0E:D4,bridge=vmbr2,firewall=1
       scsi0: zfs-crypt:vm-{id}-disk-1,discard=on,iothread=1,size=16G,ssd=1
       scsi1: zfs-crypt:vm-{id}-disk-2,discard=on,iothread=1,size=64G,ssd=1
-      scsi2: zfs-vms:vm-{id}-cloudinit,media=cdrom
+      scsi2: zfs-crypt:vm-{id}-cloudinit,media=cdrom
       searchdomain: "{{ domain }}"
       serial0: socket
       tags: mgmt-ansible;net-sandbox;os-debian;role-sandbox
@@ -129,13 +132,15 @@ pve_zfs:
   rpool/ROOT/pve-1: {mountpoint: /, acltype: posix}
   # aes-256-gcm; dnssrv brings the passphrase after a reboot.
   rpool/crypt: {mountpoint: none, canmount: "off", compression: lz4, atime: "off", keylocation: prompt}
+  rpool/crypt/k8s: {mountpoint: /rpool/k8s-rwx}
+  rpool/crypt/k8s/paperless-consume: {}
   rpool/crypt/vms: {}
   rpool/data: {}
   rpool/isos: {quota: "53687091200", compression: lz4, atime: "off"}
-  rpool/k8s: {mountpoint: /rpool/k8s-rwx, compression: lz4, atime: "off", xattr: sa}
+  # The unencrypted NFS data from before 2026-12-29, until it is deleted.
+  rpool/k8s: {mountpoint: none, compression: lz4, atime: "off", xattr: sa}
   rpool/k8s/paperless-consume: {}
   rpool/var-lib-vz: {mountpoint: /var/lib/vz}
-  rpool/vms: {recordsize: "131072", compression: lz4, atime: "off", refquota: "858993459200"}
 
 # Who may do what in Proxmox VE. The groups come from authentik at login, so
 # only the members of groups that hold a permission are compared.
