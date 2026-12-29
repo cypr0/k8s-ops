@@ -381,6 +381,26 @@ Targets the failures of the ISMS SCA policy (60 on the first scan, see `ISMS SCA
 
 **Reboot 2026-12-12** (13:35 UTC, scheduled by a one-off Job with `shutdown -r +1`, after checking that every VM has `onboot=1`): the cluster was back after about 9 minutes; kernel 7.0.14-33, no reboot pending, all 8 VMs running, no failed unit, the Wazuh agent connected again. Read on the host afterwards: none of the listed modules loaded, the sysctl values in effect, the 27 `privileged` rules and the issue watches loaded; 6.2.3.6, 6.2.3.10, 5.1.14 and 6.1.1.1.5 pass.
 
+### Host firewall: default deny on the hypervisor
+
+`pve_hostfw.yml` installs `/usr/local/sbin/pve-hostfw`, which keeps one iptables/ip6tables chain
+behind INPUT and one behind FORWARD. The rules are described in the script's header. It does not use
+PVE's own firewall: that one sends all bridged traffic between the VMs, so the whole cluster network,
+through the host's connection tracking, and its iptables version has no default deny for routed traffic.
+
+- **To the host:** SSH and 8006 from `ALLOWED_IP`, the internal networks, the VPN and OPNsense; NFS, FTP
+  and SPICE from the internal networks; ICMP; nothing else, and over IPv6 nothing but ICMP.
+- **Through the host:** what the uplink DNATs to OPNsense, what OPNsense sends out, traffic within one
+  bridge. New IPv6 connections from outside to the routed prefix are dropped.
+- **Switch:** `PVE_HOSTFW` in `cronjob.yaml`: `off`, `observe` (same rules, but only log), `enforce`,
+  `remove`. Go through `observe` first and read `pve-hostfw report` (logged packets of 24 hours).
+- **Rollback:** a changed rule set is loaded with a 3-minute timer that takes it out again unless the
+  playbook gets in over a new connection. By hand, as root on the host: `pve-hostfw rollback`.
+- **Boot:** `pve-hostfw.service` loads the rules. If `ALLOWED_IP` is stale, the VPN and the LAN still work.
+
+Tested 2026-12-29 in a Debian 13 container with real packets between network namespaces: allowed and
+blocked paths over IPv4 and IPv6, timer, refusals, second run without changes, removal. Not yet run on the host.
+
 ### Wave 5: nologin out of /etc/shells
 Decided 2026-12-12 as a wave of its own. Lifts the exception 5.4.3.1 and, through it, 6.1.3.1 of the ISMS policy (see above).
 
