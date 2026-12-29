@@ -14,9 +14,9 @@
 # falco and velero carry the namespace label "privileged" because one DaemonSet
 # in each needs the host. The four *-enforced rules put the baseline back for
 # everything else there, and for those two DaemonSets for every control but the
-# ones they need (CIS 5.2.1). They start in Audit and move to Enforce once the
-# reports of the running pods are clean. Kyverno's webhook fails open, so an
-# outage of Kyverno would not stop pods then.
+# ones they need (CIS 5.2.1). They block since 2026-12-30, after
+# clean reports for all running pods. Kyverno's webhook fails open, so an outage
+# of Kyverno does not stop pods.
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
@@ -57,7 +57,7 @@ spec:
                 matchLabels:
                   app.kubernetes.io/name: falco
       validate:
-        failureAction: Audit
+        failureAction: Enforce
         podSecurity:
           level: baseline
           version: latest
@@ -73,7 +73,7 @@ spec:
                 matchLabels:
                   app.kubernetes.io/name: falco
       validate:
-        failureAction: Audit
+        failureAction: Enforce
         podSecurity:
           level: baseline
           version: latest
@@ -98,7 +98,7 @@ spec:
                 matchLabels:
                   name: node-agent
       validate:
-        failureAction: Audit
+        failureAction: Enforce
         podSecurity:
           level: baseline
           version: latest
@@ -114,7 +114,7 @@ spec:
                 matchLabels:
                   name: node-agent
       validate:
-        failureAction: Audit
+        failureAction: Enforce
         podSecurity:
           level: baseline
           version: latest
