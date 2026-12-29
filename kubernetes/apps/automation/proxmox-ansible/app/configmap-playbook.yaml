@@ -32,12 +32,26 @@ data:
     # Flux's substitution scans the whole rendered text, comments included --
     # a bare $${VAR} in prose is itself a live substitution attempt.)
     # Two inventory entries for the same physical host, each with its OWN
-    # keypair: root (bootstrap only - creates/repairs the ansible user) and
-    # ansible (everything else, via passwordless sudo). Confirmed live
-    # 2026-08-16 these are genuinely separate keys, not one key shared
-    # across two accounts - see PROXMOX_ANSIBLE_SSH_KEY in externalsecret.yaml.
+    # keypair: ansible (everything, via passwordless sudo) and root, which
+    # exists only for a freshly installed host: it creates the ansible user,
+    # and the same run then closes root's SSH access. So root is put into the
+    # inventory only when ansible cannot log in; with an empty group the
+    # bootstrap play has no hosts.
+    ROOT_NEEDED=1
+    for attempt in 1 2 3; do
+      if ssh -F /dev/null -i /tmp/ssh-rw/ansible_id_rsa -o IdentitiesOnly=yes -o BatchMode=yes \
+          -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=20 \
+          -l ansible "$${PROXMOX_SSH_HOST}" sudo -n true 2>/dev/null; then
+        ROOT_NEEDED=0
+        break
+      fi
+      sleep 5
+    done
     echo "[proxmox_root]" > /tmp/inventory.ini
-    echo "proxmox-host-root ansible_host=$${PROXMOX_SSH_HOST} ansible_user=root ansible_ssh_private_key_file=/tmp/ssh-rw/id_rsa ansible_ssh_common_args=\"-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=30\"" >> /tmp/inventory.ini
+    if [ "$${ROOT_NEEDED}" = 1 ]; then
+      echo "The ansible user cannot log in: bootstrap as root (works on a fresh installation only)"
+      echo "proxmox-host-root ansible_host=$${PROXMOX_SSH_HOST} ansible_user=root ansible_ssh_private_key_file=/tmp/ssh-rw/id_rsa ansible_ssh_common_args=\"-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=30\"" >> /tmp/inventory.ini
+    fi
     echo "[proxmox_ansible]" >> /tmp/inventory.ini
     echo "proxmox-host-ansible ansible_host=$${PROXMOX_SSH_HOST} ansible_user=ansible ansible_ssh_private_key_file=/tmp/ssh-rw/ansible_id_rsa ansible_ssh_common_args=\"-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=30\"" >> /tmp/inventory.ini
     echo "Inventory written for host: $${PROXMOX_SSH_HOST}"
@@ -128,18 +142,11 @@ data:
     ---
     # Two plays, deliberately separate hosts/users:
     #
-    #   1. "Ansible User Bootstrap" connects as root and does exactly one
-    #      thing: ensure the `ansible` OS user exists, has the right pubkey,
-    #      and has passwordless sudo. Nothing else runs as root.
-    #   2. "Hardening and Maintenance" connects as `ansible` (via sudo) and
-    #      does everything else. If the ansible account is broken or its key
-    #      isn't trusted, this play fails loudly (SSH/auth error) instead of
-    #      silently falling back to root - that failure IS the connection
-    #      check the root play doesn't otherwise perform. Because this is a
-    #      daily idempotent job with no persistent state between runs, this
-    #      re-verifies the handoff on every single run rather than a one-time
-    #      check - stronger than "verify once," since a later regression
-    #      (e.g. a manually edited sudoers file) surfaces the next morning.
+    #   1. "Ansible User Bootstrap" connects as root and creates the `ansible`
+    #      OS user with its key and passwordless sudo. It has a host only when
+    #      `ansible` cannot log in yet (run.sh), so on a fresh installation.
+    #   2. "Hardening and Maintenance" connects as `ansible` (via sudo) and does
+    #      everything else, including closing root's SSH access.
     - name: Proxmox Host — Ansible User Bootstrap
       hosts: proxmox_root
       become: no
@@ -149,46 +156,8 @@ data:
         ansible_pubkey: "{{ lookup('env', 'PROXMOX_ANSIBLE_SSH_PUBKEY') }}"
 
       tasks:
-        # ── Ansible OS User ──────────────────────────────────────────────────
-        - name: Ensure ansible user exists
-          ansible.builtin.user:
-            name: ansible
-            shell: /bin/bash
-            create_home: yes
-            state: present
-
-        - name: Ensure .ssh directory for ansible user
-          ansible.builtin.file:
-            path: /home/ansible/.ssh
-            state: directory
-            owner: ansible
-            group: ansible
-            mode: "0700"
-
-        - name: Install SSH public key for ansible user
-          ansible.builtin.copy:
-            content: "{{ ansible_pubkey }}\n"
-            dest: /home/ansible/.ssh/authorized_keys
-            owner: ansible
-            group: ansible
-            mode: "0600"
-          when: ansible_pubkey | length > 0
-
-        # This host was always administered as root directly, so sudo was
-        # never installed - confirmed live 2026-08-16 ("sudo: not found")
-        # once the ansible-user play first tried to use become: yes.
-        - name: Ensure sudo is installed
-          ansible.builtin.apt:
-            name: sudo
-            state: present
-
-        - name: Grant ansible user passwordless sudo
-          ansible.builtin.copy:
-            content: "ansible ALL=(ALL) NOPASSWD: ALL\n"
-            dest: /etc/sudoers.d/ansible
-            owner: root
-            group: root
-            mode: "0440"
+        - name: Create the account of the automation
+          ansible.builtin.include_tasks: ansible_user.yml
 
     - name: Proxmox Host — Hardening and Maintenance
       hosts: proxmox_ansible
@@ -197,6 +166,7 @@ data:
 
       vars:
         allowed_ip: "{{ allowed_ip }}"
+        ansible_pubkey: "{{ lookup('env', 'PROXMOX_ANSIBLE_SSH_PUBKEY') }}"
         ftp_password: "{{ lookup('env', 'FTP_SCANNER_PASSWORD') }}"
         # The PAM service vsftpd logs the scanner in through: the packaged one, or
         # with CIS_WAVE5=on in the Job's environment the own service without
@@ -215,6 +185,10 @@ data:
              | reject('equalto', '192.168.10.0/24') | unique | list }}
 
       tasks:
+        # The bootstrap play is skipped once the account works, so the account
+        # keeps itself in shape from here.
+        - name: The account of the automation
+          ansible.builtin.include_tasks: ansible_user.yml
 
         # ── System Package Updates ───────────────────────────────────────────
         - name: Refresh apt package cache
@@ -522,11 +496,11 @@ data:
               HostKey /etc/ssh/ssh_host_ed25519_key
 
               # ── Authentication ──────────────────────────────────────────────
-              # CIS 5.2.10: prohibit-password keeps key-based root access for
-              # the Ansible CronJob's bootstrap play only (creating/repairing
-              # the ansible user) - all other automation connects as ansible
-              # via sudo. Prevents password-based root logins either way.
-              PermitRootLogin prohibit-password
+              # CIS 5.1.22. root is needed over SSH once, on a freshly installed
+              # host, to create the ansible user; this file then closes it. Ways
+              # in if the ansible account breaks: phiros-cmd with sudo, or the
+              # console of the hoster.
+              PermitRootLogin no
               AuthenticationMethods publickey
               PubkeyAuthentication yes
               PasswordAuthentication no
@@ -1167,14 +1141,14 @@ data:
         cis_time_probe_delay: 5
 
         # SSH access list (Wazuh SCA 5.1.4 wants an AllowUsers line in sshd -T).
-        # root and ansible must be on it: the nightly run connects as both,
-        # and the play refuses any list without them. The admin account joins
+        # ansible must be on it, the nightly run connects with it; root must
+        # not be (PermitRootLogin no); the play refuses both. The admin joins
         # when it is created at all. The scanner account is FTP only and stays
         # off. `present` writes the drop-in, `absent` removes it (access is
         # then restricted by nothing but the keys). The order of steps, the
         # probe and the rollback are in cis_wave3_ssh.yml.
         cis_ssh_access_state: present
-        cis_ssh_allow_users: "{{ ['root', 'ansible'] + ([cis_admin_user] if cis_admin_ssh_pubkeys | length > 0 else []) }}"
+        cis_ssh_allow_users: "{{ ['ansible'] + ([cis_admin_user] if cis_admin_ssh_pubkeys | length > 0 else []) }}"
         cis_ssh_dropin: /etc/ssh/sshd_config.d/10-cis-allowusers.conf
 
         # PAM: pam_faillock, pam_pwhistory, pam_unix without nullok, libpam-pwquality.
@@ -3258,9 +3232,9 @@ data:
     ---
     # Wave 3, SSH access list. Wazuh SCA 5.1.4 reads `sshd -T` and wants an
     # AllowUsers (or AllowGroups, DenyUsers, DenyGroups) line. Decided
-    # 2026-10-17: AllowUsers root ansible and the admin account. The nightly run
-    # connects as root (bootstrap play) and as ansible (everything else), the
-    # admin account is the human; the scanner account is FTP only.
+    # 2026-12-29: AllowUsers ansible and the admin account. The nightly run
+    # connects as ansible, the admin account is the human; the scanner account is
+    # FTP only. root is needed over SSH only to set up a fresh installation.
     #
     # The list lives in a drop-in, /etc/ssh/sshd_config.d/10-cis-allowusers.conf,
     # which the sshd_config of hardening.yml includes by that one fixed path (no
@@ -3277,7 +3251,7 @@ data:
     #      The probe is run from /scripts, it is not left on the host.
     #   2. Write the drop-in, `sshd -t`, restart sshd (the commands of the
     #      Restart sshd handler in hardening.yml).
-    #   3. FRESH logins from the Job pod as root and as ansible, each one a new
+    #   3. a FRESH login from the Job pod as ansible, a new
     #      ssh process with ControlPath=none. The check cannot use Ansible's own
     #      connection: it is persistent, survives the restart, and would say "all
     #      is well" even if no new login worked.
@@ -3314,7 +3288,7 @@ data:
       ansible.builtin.assert:
         that:
           - cis_ssh_access_state in ['present', 'absent']
-          - "'root' in cis_ssh_allow_users"
+          - "'root' not in cis_ssh_allow_users"
           - "'ansible' in cis_ssh_allow_users"
           - ansible_user | default('ansible') in cis_ssh_allow_users or cis_ssh_access_state == 'absent'
           - cis_ssh_allow_users | unique | length == cis_ssh_allow_users | length
@@ -3323,7 +3297,7 @@ data:
         fail_msg: >-
           cis_ssh_access_state is '{{ cis_ssh_access_state }}' (present or absent
           expected), or cis_ssh_allow_users ({{ cis_ssh_allow_users | join(' ') }})
-          lacks root or ansible (the nightly run connects as both), has
+          lacks ansible (the nightly run connects with it), names root, has
           duplicates, or holds something that is not a plain account name.
           Nothing was changed on the host.
 
@@ -3333,6 +3307,30 @@ data:
         key: "{{ item }}"
       loop: "{{ cis_ssh_allow_users }}"
       when: cis_ssh_access_state == 'present'
+
+    # With root gone, this account is the way in for a person. sudo needs its
+    # password, which only the owner sets (passwd), so a missing one is reported,
+    # not fatal: on a fresh installation it is missing until then.
+    - name: ssh access | state of the admin account
+      ansible.builtin.shell:
+        cmd: |
+          keys=$(grep -cE '^(ssh|sk|ecdsa)-' /home/{{ cis_admin_user }}/.ssh/authorized_keys 2>/dev/null)
+          id -nG {{ cis_admin_user }} 2>/dev/null | grep -qw sudo && group=yes || group=no
+          pw=$(passwd -S {{ cis_admin_user }} 2>/dev/null | cut -d' ' -f2)
+          echo "keys=$keys sudo_group=$group password=$pw"
+        executable: /bin/bash
+      register: cis_ssh_admin
+      changed_when: false
+      check_mode: false
+
+    - name: ssh access | the admin account must have a key and the sudo group
+      ansible.builtin.assert:
+        that:
+          - cis_ssh_admin.stdout is search('keys=[1-9]')
+          - cis_ssh_admin.stdout is search('sudo_group=yes')
+        success_msg: "{{ cis_ssh_admin.stdout }}{{ '' if 'password=P' in cis_ssh_admin.stdout else ' - WARNING: no usable password, sudo will not work; set it with passwd' }}"
+        fail_msg: "{{ cis_admin_user }}: {{ cis_ssh_admin.stdout }}. The access list was not changed."
+      when: cis_ssh_access_state == 'present' and not ansible_check_mode
 
     - name: ssh access | sshd_config must include the drop-in
       ansible.builtin.command: grep -c -x -F 'Include {{ cis_ssh_dropin }}' /etc/ssh/sshd_config
@@ -3385,8 +3383,8 @@ data:
         cis_ssh_exists: "{{ cis_ssh_cur.content is defined }}"
         cis_ssh_want: |
           # Managed by proxmox-ansible (CIS wave 3, SSH access list). Do not edit.
-          # Wazuh SCA 5.1.4 reads sshd -T. root and ansible must stay on the list:
-          # the nightly run connects as both.
+          # Wazuh SCA 5.1.4 reads sshd -T. ansible must stay on the list: the
+          # nightly run connects with it. root has no SSH access.
           AllowUsers {{ cis_ssh_allow_users | join(' ') }}
 
     - name: ssh access | is the drop-in to change?
@@ -3471,7 +3469,7 @@ data:
 
         # A fresh ssh process each time: ControlPath=none, no multiplexing. One
         # attempt per account, so a refusal counts once for fail2ban.
-        - name: ssh access | a fresh login still works, as root and as ansible
+        - name: ssh access | a fresh login as ansible still works
           ansible.builtin.command:
             argv:
               - ssh
@@ -3500,8 +3498,6 @@ data:
               - "{{ hostvars[inventory_hostname]['ansible_host'] }}"
               - echo cis-login-ok
           loop:
-            - user: root
-              key: "{{ hostvars[groups['proxmox_root'][0]]['ansible_ssh_private_key_file'] }}"
             - user: ansible
               key: "{{ hostvars[inventory_hostname]['ansible_ssh_private_key_file'] }}"
           loop_control:
@@ -3566,7 +3562,7 @@ data:
           ansible.builtin.fail:
             msg: >-
               Changing the SSH access list failed (the output above shows at which
-              step: probe, write, sshd -t, restart, a fresh login as root or
+              step: probe, write, sshd -t, restart, a fresh login as
               ansible, or the effective list). If the drop-in had been written, it
               was put back as it was before (or removed, if there was none) and
               sshd was restarted through the connection of this run. Nothing else
@@ -4108,9 +4104,6 @@ data:
               - "{{ hostvars[inventory_hostname]['ansible_host'] }}"
               - "{{ item.cmd }}"
           loop:
-            - user: root
-              key: "{{ hostvars[groups['proxmox_root'][0]]['ansible_ssh_private_key_file'] }}"
-              cmd: echo cis-login-ok
             - user: ansible
               key: "{{ hostvars[inventory_hostname]['ansible_ssh_private_key_file'] }}"
               cmd: sudo -n true && echo cis-login-ok
@@ -6077,6 +6070,18 @@ data:
           changed_when: false
           when: not ansible_check_mode
 
+        # What "enforce" would have dropped. Read this before switching over.
+        - name: Host firewall | logged packets of the last 24 hours
+          ansible.builtin.command: /usr/local/sbin/pve-hostfw report
+          register: pve_hostfw_report
+          changed_when: false
+          when: pve_hostfw_mode == 'observe' and not ansible_check_mode
+
+        - name: Host firewall | what enforce would drop
+          ansible.builtin.debug:
+            msg: "{{ pve_hostfw_report.stdout_lines }}"
+          when: pve_hostfw_mode == 'observe' and not ansible_check_mode
+
         # Last, so that a configuration that was rolled back is never loaded at boot
         # in enforce mode (rollback also sets the mode back to observe).
         - name: Host firewall | systemd unit
@@ -6370,6 +6375,58 @@ data:
 
     if __name__ == "__main__":
         sys.exit(main())
+  ansible_user.yml: |-
+    ---
+    # The account the automation logs in with. Included by both plays of
+    # hardening.yml: as root on a freshly installed host, as ansible itself
+    # (through sudo) every night. A wrong public key would lock the automation
+    # out for good, so the key must belong to the private key of this Job.
+    - name: ansible user | the public key must belong to the private key of this Job
+      ansible.builtin.assert:
+        that: >-
+          ansible_pubkey | length == 0 or
+          ansible_pubkey.split()[:2] == lookup('ansible.builtin.pipe', 'ssh-keygen -y -f /tmp/ssh-rw/ansible_id_rsa').split()[:2]
+        fail_msg: PROXMOX_ANSIBLE_SSH_PUBKEY and PROXMOX_ANSIBLE_SSH_KEY are not a pair. Nothing was changed.
+
+    - name: Ensure ansible user exists
+      ansible.builtin.user:
+        name: ansible
+        shell: /bin/bash
+        create_home: yes
+        state: present
+
+    - name: Ensure .ssh directory for ansible user
+      ansible.builtin.file:
+        path: /home/ansible/.ssh
+        state: directory
+        owner: ansible
+        group: ansible
+        mode: "0700"
+
+    - name: Install SSH public key for ansible user
+      ansible.builtin.copy:
+        content: "{{ ansible_pubkey }}\n"
+        dest: /home/ansible/.ssh/authorized_keys
+        owner: ansible
+        group: ansible
+        mode: "0600"
+      when: ansible_pubkey | length > 0
+
+    # This host was always administered as root directly, so sudo was
+    # never installed - confirmed live 2026-08-16 ("sudo: not found")
+    # once the ansible-user play first tried to use become: yes.
+    - name: Ensure sudo is installed
+      ansible.builtin.apt:
+        name: sudo
+        state: present
+
+    - name: Grant ansible user passwordless sudo
+      ansible.builtin.copy:
+        content: "ansible ALL=(ALL) NOPASSWD: ALL\n"
+        dest: /etc/sudoers.d/ansible
+        owner: root
+        group: root
+        mode: "0440"
   cis_rpc_lockdown.yml: |-
     ---
     # RPC/NFS and SPICE proxy ports reachable from the internal networks only,

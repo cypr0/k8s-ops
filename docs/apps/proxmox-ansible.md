@@ -58,7 +58,7 @@ None. No PVC in this app's directory, and the `automation` namespace is not in a
 ## Common operations
 - Manually trigger a run outside the schedule: `kubectl create job --from=cronjob/proxmox-ansible proxmox-ansible-manual-$(date +%s) -n automation`.
 - Dry run (reports what would change, touches nothing): same, but with `ANSIBLE_CHECK=1` added to the Job's environment, which makes `run.sh` pass `--check --diff`: `kubectl create job --from=cronjob/proxmox-ansible proxmox-ansible-dryrun-$(date +%s) -n automation --dry-run=client -o json | jq '.spec.template.spec.containers[0].env += [{"name":"ANSIBLE_CHECK","value":"1"}]' | kubectl apply -f -`. Check mode skips `command`/`shell` tasks, so it covers the file, copy, lineinfile and apt changes but not what the shell tasks do (the PVE firewall files, `agent-auth`, `chpasswd`); the read-only commands whose output later tasks read carry `check_mode: false` so the dry run does not trip over its own skips.
-- Give `phiros-cmd` its password (once, after the first run that created the account): `ssh root@<host> passwd phiros-cmd`. The playbook creates the account locked and never manages the password; it is only used by `sudo`, SSH accepts keys only.
+- Give `phiros-cmd` its password (once, after the first run that created the account): `passwd phiros-cmd` as root on the PVE console. The playbook creates the account locked and never manages the password; it is only used by `sudo`, SSH accepts keys only.
 - Suspend the schedule: `flux suspend kustomization proxmox-ansible -n automation` (the Kustomization lives in the `automation` namespace, not `flux-system`). A plain `kubectl patch cronjob ... suspend=true` did **not** hold on 2026-10-11: it was `false` again after the reconcile that followed a merge (observed once; the mechanism was not investigated, so don't rely on it either way). `flux resume kustomization proxmox-ansible -n automation` undoes it.
 - Deploy order when a change needs a new `cluster-secrets` key: Flux must have applied the Secret before it renders this app, otherwise `${SECRET_...}` becomes an empty string. `flux reconcile kustomization cluster-apps -n flux-system --with-source`, then `flux reconcile kustomization proxmox-ansible -n automation --with-source`. The RPC lockdown fails loudly on an empty value and changes nothing.
 - Update the playbook itself: edit `hardening.yml`/`run.sh`/`fix_key.py` in `configmap-playbook.yaml`, commit, push — the ConfigMap is mounted fresh into the next Job pod, no restart mechanism needed.
@@ -256,6 +256,22 @@ The run stops before changing anything if the state value is unknown, the server
 
 Expected effect: 6.3.1 and 6.3.2 flip to passed (confirmed in the scan of 2026-10-18 05:16 CEST).
 
+### SSH access: ansible and phiros-cmd only
+
+Since 2026-12-29 root has no SSH access (`PermitRootLogin no`, `AllowUsers ansible phiros-cmd`, keys only).
+
+- **Fresh installation:** `run.sh` first tries to log in as `ansible`. Only when that fails does it use root's key
+  (from the 1Password item `proxmox`) to create `ansible`; the same run then closes root's access. Put that key into
+  root's `authorized_keys` when installing PVE, and afterwards set the password of `phiros-cmd` (`passwd phiros-cmd`
+  on the PVE console), or its `sudo` will not work. The run warns while it is missing.
+- **If `ansible` breaks:** log in as `phiros-cmd` and use `sudo`, or use the hoster's console.
+- **Changing the key of `ansible`:** `PROXMOX_ANSIBLE_SSH_PUBKEY` and `PROXMOX_ANSIBLE_SSH_KEY` must be a pair, which
+  the playbook checks. Add the new public key on the host by hand first, because the Job logs in with the new key.
+- **Tested 2026-12-29** in a Debian 13 container: first run as root on a fresh host, second run without changes, root
+  refused afterwards, a wrong key pair and a list with root refused.
+
+The sections below describe the first version from October, when root was still on the list.
+
 ### Wave 3: SSH access list
 `cis_wave3_ssh.yml` (after the time servers in `cis.yml`). Wazuh SCA 5.1.4 reads `sshd -T` and wants an `AllowUsers`, `AllowGroups`, `DenyUsers` or `DenyGroups` line. Decided 2026-10-17: `AllowUsers root ansible phiros-cmd`. The nightly run connects as `root` (bootstrap play) and as `ansible` (everything else), `phiros-cmd` is the human admin; the scanner account is FTP only and stays off the list. `PermitRootLogin` stays `prohibit-password` (5.1.20 stays `failed`, as decided).
 
@@ -399,7 +415,7 @@ through the host's connection tracking, and its iptables version has no default 
 - **Boot:** `pve-hostfw.service` loads the rules. If `ALLOWED_IP` is stale, the VPN and the LAN still work.
 
 Tested 2026-12-29 in a Debian 13 container with real packets between network namespaces: allowed and
-blocked paths over IPv4 and IPv6, timer, refusals, second run without changes, removal. Not yet run on the host.
+blocked paths over IPv4 and IPv6, timer, refusals, second run without changes, removal. In `observe` on the host since 2026-12-29; the nightly run prints the report.
 
 ### Wave 5: nologin out of /etc/shells
 Decided 2026-12-12 as a wave of its own. Lifts the exception 5.4.3.1 and, through it, 6.1.3.1 of the ISMS policy (see above).
@@ -470,7 +486,6 @@ A failed (or not applicable) SCA check is listed here only when someone looked a
 | Control (Wazuh) | Why it stays failed |
 | --- | --- |
 | Firewall 4.2-4.4 (ufw / nftables / iptables policy and base chains) | The PVE firewall is off on purpose (a stale `ALLOWED_IP` once caused a full lockout) and the packet filter is the iptables rules in `/etc/network/interfaces` plus fail2ban and OPNsense. A second filter such as UFW, whose forward policy is deny, would cut the NAT path to OPNsense. |
-| 5.1.20 `PermitRootLogin no` | `prohibit-password` is kept: the bootstrap play connects as root by key to repair the `ansible` user, which is the only way back if that account breaks. Revisit once the root handoff has been stable for a few weeks. |
 | 5.2.4 sudo `NOPASSWD` | The `ansible` automation user needs it. Compensating controls: key-only SSH, no password set, every command audited. `phiros-cmd` has no `NOPASSWD`. |
 | 1.1.2.3.x to 1.1.2.7.x (18 checks: a separate filesystem for `/home`, `/var`, `/var/tmp`, `/var/log` and `/var/log/audit`, and `nodev`/`nosuid`/`noexec` on each) | Either data has to move to new filesystems (`/var` holds the PVE state) or the role's bind-mount remediation writes `/etc/fstab`. Neither is worth doing to a hypervisor that carries the whole cluster. The role's own `defaults/main.yml` records what a bind-mount entry did to its HPC workers: it silently replaced their `/home` NFS entry, and the first reboot afterwards brought `/home` up as the local, nearly empty root volume. That the root filesystem is ZFS is inferred from the pool name `rpool`, not read from the host. |
 | 1.1.2.1.1, 1.1.2.1.4, 1.1.2.2.4 (`/tmp` as its own mount, `noexec` on `/tmp`, `noexec` on `/dev/shm`) | Decided as an exception too, so all 21 checks of 1.1.2.x stay failed. `noexec` can break software that runs files it unpacked there. What on this host does so was not checked, and a mount change on a live hypervisor is not worth testing for three checks. What the host mounts at `/tmp` and `/dev/shm` now was not read either. |
@@ -561,7 +576,7 @@ The line is appended to `/var/log/isms/proxmox-ansible-summary.log` (root:wazuh,
 `cis.yml` creates `phiros-cmd` (key-only SSH, `sudo` group) once at least one public key is listed in `cis_admin_ssh_pubkeys`. Public keys are not secret, so they are in Git, not 1Password. Listed today: the ED25519 key of `cypr0` (fingerprint `SHA256:iw1v8EdDCpznuAFmlTfjBIuzUiLi7U7PyImao7ni60E`). The account is created with a locked password; set it once by hand (see Common operations). SSH never uses that password, `sudo` does, which keeps 5.2.4 true for a human. Since `AllowUsers` of wave 3 was applied (2026-10-17) only `root`, `ansible` and this account may log in over SSH. The account is an additional way in, not a replacement for `root` and `ansible`, which the nightly run needs.
 
 ## TODOs / unknowns
-- Whether `sshd_config`'s `PermitRootLogin prohibit-password` could be tightened further now that root's role is reduced to four bootstrap tasks per run — not addressed by #70/#71/#77, left as a possible follow-up now that the handoff is confirmed stable in practice.
+- (Done 2026-12-29, see *SSH access*.) Whether `sshd_config`'s `PermitRootLogin prohibit-password` could be tightened further now that root's role is reduced to four bootstrap tasks per run — not addressed by #70/#71/#77, left as a possible follow-up now that the handoff is confirmed stable in practice.
 - The old, now-orphaned `/tmp/.ansible/tmp` directory (root-owned, `0700`) left behind by years of pre-#71 runs was never cleaned up on the host — harmless (nothing references it anymore), but noted in case it's ever confusing during manual troubleshooting.
 - No `refreshInterval` is set on `externalsecret.yaml`, unlike most other apps' ExternalSecrets in this repo (which explicitly set `1h`) — not confirmed whether this is intentional or an oversight.
 - `sshd_config` is now cross-checked against the Wazuh SCA policy (baseline 2026-10-11): every 5.1.x check passes except 5.1.20 (accepted exception above); 5.1.8 (`DisableForwarding`, added with wave 1) and 5.1.4 (`AllowUsers`, wave 3) were confirmed `passed` in the scans of 2026-10-17.
