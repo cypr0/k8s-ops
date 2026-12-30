@@ -1,0 +1,74 @@
+---
+# Pull images through the cache in the cluster (kubernetes/apps/registry/zot)
+# before the public registry. Same list as in its config.json and in Spegel's
+# mirroredRegistries (kubernetes/apps/kube-system/spegel/app/helmrelease.yaml).
+#
+# 127.0.0.1 on purpose: Cilium answers the NodePort there on every node. While
+# Cilium or the cache is down, the connection is refused at once and the node
+# pulls from the public registry, so nothing here can block a boot. Never set
+# skipFallback.
+#
+# Applying this wipes Spegel's part of the containerd configuration until its
+# pods restart, see docs/apps/zot.md.
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: docker.io
+endpoints:
+  - url: http://127.0.0.1:30500/v2/docker.io
+    overridePath: true
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: ghcr.io
+endpoints:
+  - url: http://127.0.0.1:30500/v2/ghcr.io
+    overridePath: true
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: quay.io
+endpoints:
+  - url: http://127.0.0.1:30500/v2/quay.io
+    overridePath: true
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: registry.k8s.io
+endpoints:
+  - url: http://127.0.0.1:30500/v2/registry.k8s.io
+    overridePath: true
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: mirror.gcr.io
+endpoints:
+  - url: http://127.0.0.1:30500/v2/mirror.gcr.io
+    overridePath: true
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: reg.kyverno.io
+endpoints:
+  - url: http://127.0.0.1:30500/v2/reg.kyverno.io
+    overridePath: true
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: docker.elastic.co
+endpoints:
+  - url: http://127.0.0.1:30500/v2/docker.elastic.co
+    overridePath: true
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: docker.dragonflydb.io
+endpoints:
+  - url: http://127.0.0.1:30500/v2/docker.dragonflydb.io
+    overridePath: true
+---
+apiVersion: v1alpha1
+kind: RegistryMirrorConfig
+name: cr.fluentbit.io
+endpoints:
+  - url: http://127.0.0.1:30500/v2/cr.fluentbit.io
+    overridePath: true
