@@ -36,6 +36,11 @@ spec:
         memory: 768Mi
     autoDirectNodeRoutes: true
     bpf:
+      # Talos mounts /sys/fs/bpf itself (checked on all nodes, 2026-12-30).
+      # The chart's mount step did nothing and was the only privileged
+      # container of the agent (CIS 5.2.2).
+      autoMount:
+        enabled: false
       masquerade: true
       # Ref: https://github.com/siderolabs/talos/issues/10002
       hostLegacyRouting: true
