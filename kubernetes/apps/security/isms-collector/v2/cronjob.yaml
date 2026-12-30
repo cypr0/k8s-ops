@@ -68,7 +68,7 @@ spec:
                 - name: HOME
                   value: /tmp
                 - name: ISMS_TOOLING_COMMIT
-                  value: &tooling 8126c2eb7369bf593f96a51ceb1625de2bc0c503
+                  value: &tooling b2e479f8eecd8f6b4d9737babd9c807543e57771
               securityContext: &sc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -166,6 +166,10 @@ spec:
                 # talos: approved networks and resolvers, as labels
                 - name: ISMS_TALOS_NET_LABELS
                   value: "vpn-admin=10.10.0.0/24;dns-cloudflare=1.1.1.1/32,1.0.0.1/32"
+                # wazuh-k8s-audit: the shared API address, from which the
+                # controller manager reaches the API server.
+                - name: ISMS_K8S_API_VIP
+                  value: "192.168.10.100"
                 - name: ISMS_TALOS_RELEASES_URL
                   value: https://api.github.com/repos/siderolabs/talos/releases
                 - name: PROMETHEUS_URL

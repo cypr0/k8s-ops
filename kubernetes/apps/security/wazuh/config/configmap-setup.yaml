@@ -70,6 +70,9 @@ data:
     # Exactly the fields the collector reads (its hosts contract, section 2).
     FLS = ["@timestamp", "message", "event.original", "wazuh.agent.name", "wazuh.rule.*", "wazuh.integration.*",
            "event.action", "process.name"]
+    # Kubernetes audit events: who, when, from where. The collector only counts
+    # them (cis-k8s-3.1.1, 3.1.2, 5.1.7).
+    FLS_AUDIT = ["event.dataset", "user.name", "source.ip", "orchestrator.resource.type"]
     FLS_VULNS = ["wazuh.agent.name", "vulnerability.id", "vulnerability.severity", "vulnerability.detected_at"]
     FLS_SCA = ["wazuh.agent.name", "check.*", "policy.*", "state.modified_at"]
     # Inventory of the workstation: names and versions, no home directories or personal names.
@@ -225,19 +228,25 @@ data:
         if not agents:
             sys.exit("ISMS_AGENT_NAMES is empty")
         # Only the hosts the collector reports on.
-        dls = json.dumps({"terms": {"wazuh.agent.name": agents}}, separators=(",", ":"))
+        hosts = {"terms": {"wazuh.agent.name": agents}}
+        # In the event indices also the Kubernetes audit log, which arrives
+        # under the agent name of the syslog relay, not of a host.
+        hosts_or_audit = {"bool": {"should": [hosts, {"term": {"event.dataset": "kubernetes.audit"}}],
+                                   "minimum_should_match": 1}}
 
-        def readable(patterns, fields):
-            return {"index_patterns": patterns, "allowed_actions": ["search"], "dls": dls, "fls": fields,
+        def readable(patterns, fields, query=hosts):
+            return {"index_patterns": patterns, "allowed_actions": ["search"],
+                    "dls": json.dumps(query, separators=(",", ":")), "fls": fields,
                     "masked_fields": []}
 
         sec = "/_plugins/_security/api"
         call(IDX, IDX_TLS, "PUT", f"{sec}/roles/{ROLE}", auth, {
             "description": "ISMS collector: ISMS summary lines, vulnerabilities, SCA results and inventory "
-                           "of its hosts, read only",
+                           "of its hosts, Kubernetes audit events, read only",
             "cluster_permissions": [],
             "index_permissions": [
-                readable(["wazuh-events-v5-*", "wazuh-findings-v5-*"], FLS),
+                readable(["wazuh-events-v5-*"], FLS + FLS_AUDIT, hosts_or_audit),
+                readable(["wazuh-findings-v5-*"], FLS),
                 readable(["wazuh-states-vulnerabilities*"], FLS_VULNS),
                 readable(["wazuh-states-sca*"], FLS_SCA)] + [
                 readable([f"wazuh-states-inventory-{k}*"], ["wazuh.agent.name", *v]) for k, v in INVENTORY.items()],
