@@ -83,7 +83,7 @@ spec:
         # publishes an article.
         - name: site
           image:
-            reference: ghcr.io/cypr0/blog:main@sha256:1cf5ad5c31024346beea369624bdd100c3e8ae260d4660748bfb6e95440401e0
+            reference: ghcr.io/cypr0/blog:main@sha256:65bc1d3edb7fa176371513d54f5be72ad1959ae934195ff7123dc6c927249e76
         - name: tmp
           emptyDir:
             medium: Memory
