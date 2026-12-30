@@ -23,13 +23,15 @@ spec:
               kinds:
                 - Pod
       validate:
-        message: "CIS 5.5.1: container image is pulled from a registry outside the allow-list (implicit Docker Hub, ghcr.io, quay.io, registry.k8s.io, gcr.io, lscr.io)."
+        message: "CIS 5.5.1: container image is pulled from a registry outside the allow-list (Docker Hub, ghcr.io, quay.io, registry.k8s.io, gcr.io, mirror.gcr.io, lscr.io and the vendor registries of Kyverno, Elastic, Dragonfly and Fluent Bit)."
         # Heuristic: an image with no "/" (e.g. "nginx:1.25") or a single
         # "/" whose first segment has no "." or ":" (e.g. "bitnami/postgresql")
         # is an implicit Docker Hub reference — allowed by default. Anything
-        # else must start with one of the explicit allow-listed registries.
+        # else must start with one of the explicit allow-listed registries:
+        # public ones, Google's mirror of Docker Hub, and four vendors who
+        # publish the image their chart uses there.
         foreach:
-          - list: "request.object.spec.containers[]"
+          - list: "request.object.spec.[containers, initContainers, ephemeralContainers][]"
             deny:
               conditions:
                 all:
@@ -39,6 +41,6 @@ spec:
                   - key: "{{ contains(split(element.image, '/')[0], '.') || contains(split(element.image, '/')[0], ':') }}"
                     operator: Equals
                     value: true
-                  - key: "{{ starts_with(element.image, 'ghcr.io/') || starts_with(element.image, 'quay.io/') || starts_with(element.image, 'registry.k8s.io/') || starts_with(element.image, 'gcr.io/') || starts_with(element.image, 'lscr.io/') || starts_with(element.image, 'docker.io/') }}"
+                  - key: "{{ starts_with(element.image, 'ghcr.io/') || starts_with(element.image, 'quay.io/') || starts_with(element.image, 'registry.k8s.io/') || starts_with(element.image, 'gcr.io/') || starts_with(element.image, 'lscr.io/') || starts_with(element.image, 'docker.io/') || starts_with(element.image, 'mirror.gcr.io/') || starts_with(element.image, 'reg.kyverno.io/') || starts_with(element.image, 'docker.elastic.co/') || starts_with(element.image, 'docker.dragonflydb.io/') || starts_with(element.image, 'cr.fluentbit.io/') }}"
                     operator: Equals
                     value: false

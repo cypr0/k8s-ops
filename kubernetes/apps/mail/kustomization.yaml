@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: mail
 
 components:
+  - ../../components/default-serviceaccount
   - ../../components/sops
 
 resources:

@@ -61,13 +61,12 @@ spec:
       compactor:
         retention_enabled: true
         delete_request_store: filesystem
-      # The only hardening property the three Loki containers
+      # The only hardening property the Loki containers
       # lacked. The chart already drops all capabilities and mounts the root
       # filesystem read-only, but sets no seccomp profile anywhere.
       #
-      # One place covers all three: the helper loki.podSecurityContext is
-      # included by both the single-binary StatefulSet (loki and the
-      # loki-sc-rules sidecar) and the loki-canary DaemonSet.
+      # One place covers both: the helper loki.podSecurityContext is included
+      # by the single-binary StatefulSet and the loki-canary DaemonSet.
       #
       # Merges with the chart defaults, so fsGroup 10001 and
       # fsGroupChangePolicy: OnRootMismatch survive -- and those must survive.
@@ -166,15 +165,15 @@ spec:
         limits:
           memory: 128Mi
 
-    # loki-sc-rules: der Sidecar, der Regel-ConfigMaps in den Pod spiegelt.
-    # Istverbrauch 71Mi.
+    # The rules sidecar mirrors alert rules from ConfigMaps and Secrets into the
+    # Pod and may therefore read every Secret of the cluster (CIS 5.1.2). No
+    # object carries its label loki_rule; alerting is done by Prometheus.
     sidecar:
-      resources:
-        requests:
-          cpu: 10m
-          memory: 64Mi
-        limits:
-          memory: 192Mi
+      rules:
+        enabled: false
+    # Without the sidecar neither Loki nor the canary talks to the API.
+    serviceAccount:
+      automountServiceAccountToken: false
 
     test:
       enabled: false

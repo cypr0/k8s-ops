@@ -5,6 +5,7 @@ kind: Kustomization
 namespace: monitoring
 
 components:
+  - ../../components/default-serviceaccount
   - ../../components/sops
 
 resources:

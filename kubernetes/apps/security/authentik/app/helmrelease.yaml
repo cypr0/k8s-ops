@@ -101,6 +101,34 @@ spec:
                 value:
                   name: GEOIPUPDATE_LICENSE_KEY_FILE
                   value: /run/authentik-secrets/MAXMIND_LICENSE_KEY
+          # CIS 5.1.2: the chart lets authentik read every Secret of this
+          # namespace, 1Password's token included. It only manages the one of
+          # its outpost (authentik/outposts/controllers/k8s/secret.py: read,
+          # create, patch, delete by name). A second outpost needs its Secret
+          # added here. Creating cannot be limited to a name.
+          - target:
+              kind: Role
+              name: authentik
+            patch: |
+              - op: test
+                path: /rules/0/resources
+                value: ["secrets", "services", "configmaps"]
+              - op: replace
+                path: /rules/0/resources
+                value: ["services", "configmaps"]
+              - op: add
+                path: /rules/-
+                value:
+                  apiGroups: [""]
+                  resources: ["secrets"]
+                  verbs: ["create"]
+              - op: add
+                path: /rules/-
+                value:
+                  apiGroups: [""]
+                  resources: ["secrets"]
+                  resourceNames: ["ak-outpost-opnsense-ldap"]
+                  verbs: ["get", "patch", "delete"]
   values:
     global:
       deploymentAnnotations:

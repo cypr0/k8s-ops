@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: velero
 
 components:
+  - ../../components/default-serviceaccount
   - ../../components/sops
 
 resources:

@@ -5,6 +5,7 @@ kind: Kustomization
 namespace: n8n
 
 components:
+  - ../../components/default-serviceaccount
   - ../../components/sops
 
 resources:

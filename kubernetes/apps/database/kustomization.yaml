@@ -5,6 +5,7 @@ kind: Kustomization
 namespace: database
 
 components:
+  - ../../components/default-serviceaccount
   - ../../components/sops
 
 resources:

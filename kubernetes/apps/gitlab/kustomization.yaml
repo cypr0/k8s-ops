@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: gitlab
 
 components:
+  - ../../components/default-serviceaccount
   - ../../components/sops
 
 resources:
