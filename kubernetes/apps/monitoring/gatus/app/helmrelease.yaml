@@ -28,14 +28,13 @@ spec:
               tag: v5.38.0
             env:
               TZ: Europe/Berlin
+              # A directory: Gatus merges config.yaml (ConfigMap) with
+              # secrets.yaml (Secret). Maps are merged, lists are appended, and
+              # a plain value defined in both files is an error.
+              GATUS_CONFIG_PATH: /config
               # Extra trust directory for the Wazuh indexer CA. Go keeps
               # loading the image's bundle file and adds every file here.
               SSL_CERT_DIR: /etc/ssl/wazuh
-            envFrom:
-              - secretRef:
-                  name: gatus-pushover
-              - secretRef:
-                  name: gatus-wazuh-liveness
             probes:
               liveness:
                 enabled: true
@@ -98,6 +97,13 @@ spec:
         globalMounts:
           - path: /config/config.yaml
             subPath: config.yaml
+            readOnly: true
+      secret-config:
+        type: secret
+        name: gatus-secret-config
+        globalMounts:
+          - path: /config/secrets.yaml
+            subPath: secrets.yaml
             readOnly: true
       wazuh-ca:
         type: configMap

@@ -45,9 +45,7 @@ spec:
               OPEN_TERMINAL_PORT: "8000"
               OPEN_TERMINAL_HOST: 0.0.0.0
               TZ: Europe/Berlin
-            envFrom:
-              - secretRef:
-                  name: open-terminal-secret
+              OPEN_TERMINAL_API_KEY_FILE: /run/secrets/open-terminal/OPEN_TERMINAL_API_KEY
             probes:
               liveness:
                 enabled: true
@@ -100,6 +98,14 @@ spec:
             port: 8000
 
     persistence:
+      # Readable by root only: the terminal users share this container.
+      api-key:
+        type: secret
+        name: open-terminal-secret
+        defaultMode: 0400
+        globalMounts:
+          - path: /run/secrets/open-terminal
+            readOnly: true
       home:
         existingClaim: open-terminal-home-pvc
         globalMounts:

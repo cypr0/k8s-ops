@@ -108,15 +108,22 @@ spec:
         # Starts as root and drops privileges per daemon, like the manager.
         - name: agent
           image: wazuh/wazuh-agent:5.0.0
+          # The image takes the token from the environment only. It is read from
+          # an optional file here, so that no Secret is referenced as a variable
+          # (CIS 5.4.1). Without the Secret this is the image's own entrypoint.
+          command:
+            - "/usr/local/bin/tini"
+            - "--"
+            - "/bin/bash"
+            - "-c"
+            - |
+              if [ -s /enrollment/token ]; then
+                export WAZUH_ENROLLMENT_TOKEN="$(cat /enrollment/token)"
+              fi
+              exec /entrypoint.sh
           env:
             - name: WAZUH_AGENT_NAME
               value: "k8s-events.${SECRET_DOMAIN}"
-            - name: WAZUH_ENROLLMENT_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-syslog-enrollment
-                  key: token
-                  optional: true
           securityContext:
             allowPrivilegeEscalation: false
           resources:
@@ -136,6 +143,9 @@ spec:
             - name: events
               mountPath: /events
               readOnly: true
+            - name: enrollment
+              mountPath: /enrollment
+              readOnly: true
       volumes:
         - name: scripts
           configMap:
@@ -143,6 +153,11 @@ spec:
         - name: config
           configMap:
             name: wazuh-syslog-agent
+        - name: enrollment
+          secret:
+            secretName: wazuh-syslog-enrollment
+            optional: true
+            defaultMode: 0400
         - name: events
           emptyDir:
             sizeLimit: 128Mi

@@ -29,7 +29,7 @@ Runs upstream `external-dns` against the Cloudflare API to keep public DNS recor
 ## Secrets
 | ExternalSecret / Secret | Source | Consumed by |
 | --- | --- | --- |
-| `cloudflare-dns-secret` — a directly SOPS/age-encrypted `Secret` manifest, **not** an `ExternalSecret` sourced from 1Password like most apps in this repo | Key `api-token`, decrypted in-cluster by the SOPS Flux component | Env var `CF_API_TOKEN` on the `external-dns` container |
+| `cloudflare-dns-secret` — a directly SOPS/age-encrypted `Secret` manifest, **not** an `ExternalSecret` sourced from 1Password like most apps in this repo | Key `api-token`, decrypted in-cluster by the SOPS Flux component | File `/etc/cloudflare/api-token` in the `external-dns` container; `CF_API_TOKEN` holds only its path (`file:…`) |
 
 Rotation goes through `sops` re-encryption of this file directly, not a 1Password-item update + `ExternalSecret` refresh — see Common operations. `podAnnotations: secret.reloader.stakater.com/reload: cloudflare-dns-secret` means Stakater Reloader restarts the pod automatically once a re-encrypted secret is applied.
 
