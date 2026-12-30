@@ -9,6 +9,8 @@
   hosts: n8n_sandbox
   become: true
   gather_facts: false
+  vars_files:
+    - sca_vars.yml
 
   tasks:
     - name: Is the agent installed and enrolled?
@@ -39,3 +41,12 @@
         name: wazuh-agent
         enabled: true
         state: started
+
+    - name: ISMS checks of the CIS benchmark
+      ansible.builtin.include_tasks: /sca/sca.yml
+
+  handlers:
+    - name: Restart wazuh-agent
+      ansible.builtin.service:
+        name: wazuh-agent
+        state: restarted

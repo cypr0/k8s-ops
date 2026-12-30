@@ -44,6 +44,9 @@ spec:
                 - name: scripts
                   mountPath: /scripts
                   readOnly: true
+                - name: sca
+                  mountPath: /sca
+                  readOnly: true
                 - name: ssh-key
                   mountPath: /secrets
                   readOnly: true
@@ -69,6 +72,10 @@ spec:
               configMap:
                 name: n8n-sandbox-ansible
                 defaultMode: 0755
+            # From the Kustomization debian-sca.
+            - name: sca
+              configMap:
+                name: debian-sca
             - name: ssh-key
               projected:
                 defaultMode: 0400

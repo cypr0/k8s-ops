@@ -8,11 +8,15 @@
   gather_facts: true
   vars_files:
     - cis_vars.yml
+    - sca_vars.yml
   roles:
     - role: DEBIAN13-CIS
 
   # Follow-ups from the role's manual-review warnings (2.1.23, 7.1.13).
   post_tasks:
+    - name: What the role leaves open
+      ansible.builtin.include_tasks: /sca/harden.yml
+
     # 1.3.1.3, replacing the role's blanket aa-enforce (see cis_vars.yml).
     # Undo what an earlier role run did: every modified conffile of the
     # apparmor package came from aa-enforce, so restore the shipped versions.

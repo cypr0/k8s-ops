@@ -56,6 +56,7 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | Mailu | mail | [mailu.md](mailu.md) |
 | Metrics Server | kube-system | [metrics-server.md](metrics-server.md) |
 | n8n | n8n | [n8n.md](n8n.md) |
+| ISMS checks of the Debian servers (debian-sca) | automation | [debian-sca.md](debian-sca.md) |
 | n8n sandbox (VM 300) | automation | [n8n-sandbox.md](n8n-sandbox.md) |
 | config-backup (OPNsense, Proxmox host) | automation | [config-backup.md](config-backup.md) |
 | Nextcloud | nextcloud | [nextcloud.md](nextcloud.md) |

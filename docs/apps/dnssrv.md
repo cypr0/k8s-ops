@@ -23,6 +23,7 @@ The pods reach the Pi through the site-to-site tunnel: OPNsense rule 224 (`Mgmt_
 | `kubernetes/apps/automation/dnssrv-ansible/app/playbooks/vars.yml` | Declared state of Pi-hole: upstream, names, forwarding, blocklists |
 | `.../playbooks/base.yml` | Packages, network, automatic updates, kernel command line |
 | `.../playbooks/cis_vars.yml` | CIS settings and every deviation with its reason |
+| `.../playbooks/sca_vars.yml` | Target values of the ISMS checks: listeners, SUID files, modules ([debian-sca.md](debian-sca.md)) |
 | `.../playbooks/pihole.yml` | Installs and configures Pi-hole |
 | `.../playbooks/audit.yml` | The morning check |
 | `.../app/certificate.yaml` | Let's Encrypt certificate, copied to the Pi by the nightly run |

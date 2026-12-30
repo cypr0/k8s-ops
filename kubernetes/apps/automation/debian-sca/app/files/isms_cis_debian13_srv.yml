@@ -1,0 +1,1453 @@
+---
+# ISMS policy for the Debian servers dnssrv and n8n-sandbox: the CIS Debian Linux
+# 13 v1.1.0 recommendations that Wazuh's cis_debian13 policy lacks or misjudges.
+# Every check calls /usr/local/lib/isms/srv-sca (installed by the same playbook).
+# The ISMS evaluator takes the key from that call.
+# Check ids 903000-903999 are reserved for this policy.
+policy:
+  id: "isms_cis_debian13_srv"
+  file: "isms_cis_debian13_srv.yml"
+  name: "ISMS checks for the Debian servers"
+  description: "CIS Debian Linux 13 v1.1.0 recommendations not covered by cis_debian13, for dnssrv and n8n-sandbox."
+
+checks:
+  - id: 903000
+    title: "cramfs kernel module cannot be loaded"
+    compliance:
+      - isms_check:
+          - "1.1.1.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.1.1.1 -> r:^PASS'
+  - id: 903001
+    title: "freevxfs kernel module cannot be loaded"
+    compliance:
+      - isms_check:
+          - "1.1.1.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.1.1.2 -> r:^PASS'
+  - id: 903002
+    title: "hfs kernel module cannot be loaded"
+    compliance:
+      - isms_check:
+          - "1.1.1.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.1.1.3 -> r:^PASS'
+  - id: 903003
+    title: "hfsplus kernel module cannot be loaded"
+    compliance:
+      - isms_check:
+          - "1.1.1.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.1.1.4 -> r:^PASS'
+  - id: 903004
+    title: "jffs2 kernel module cannot be loaded"
+    compliance:
+      - isms_check:
+          - "1.1.1.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.1.1.5 -> r:^PASS'
+  - id: 903005
+    title: "udf kernel module cannot be loaded"
+    compliance:
+      - isms_check:
+          - "1.1.1.8"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.1.1.8 -> r:^PASS'
+  - id: 903006
+    title: "firewire-core kernel module cannot be loaded"
+    compliance:
+      - isms_check:
+          - "1.1.1.9"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.1.1.9 -> r:^PASS'
+  - id: 903007
+    title: "usb-storage kernel module cannot be loaded"
+    compliance:
+      - isms_check:
+          - "1.1.1.10"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.1.1.10 -> r:^PASS'
+  - id: 903008
+    title: "Unused filesystem and network modules are disabled"
+    compliance:
+      - isms_check:
+          - "1.1.1.11"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.1.1.11 -> r:^PASS'
+  - id: 903009
+    title: "Every package source names its own key"
+    compliance:
+      - isms_check:
+          - "1.2.1.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.1.1 -> r:^PASS'
+  - id: 903010
+    title: "APT keyring files are writable by root only"
+    compliance:
+      - isms_check:
+          - "1.2.1.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.1.3 -> r:^PASS'
+  - id: 903011
+    title: "/etc/apt/trusted.gpg.d is writable by root only"
+    compliance:
+      - isms_check:
+          - "1.2.1.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.1.4 -> r:^PASS'
+  - id: 903012
+    title: "/etc/apt/auth.conf.d is writable by root only"
+    compliance:
+      - isms_check:
+          - "1.2.1.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.1.5 -> r:^PASS'
+  - id: 903013
+    title: "APT credentials are readable by root only"
+    compliance:
+      - isms_check:
+          - "1.2.1.6"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.1.6 -> r:^PASS'
+  - id: 903014
+    title: "/usr/share/keyrings is writable by root only"
+    compliance:
+      - isms_check:
+          - "1.2.1.7"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.1.7 -> r:^PASS'
+  - id: 903015
+    title: "/etc/apt/sources.list.d is writable by root only"
+    compliance:
+      - isms_check:
+          - "1.2.1.8"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.1.8 -> r:^PASS'
+  - id: 903016
+    title: "APT source files are writable by root only"
+    compliance:
+      - isms_check:
+          - "1.2.1.9"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.1.9 -> r:^PASS'
+  - id: 903017
+    title: "No plain-HTTP APT sources in /etc/apt/sources.list"
+    compliance:
+      - isms_check:
+          - "1.2.1.10"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.1.10 -> r:^PASS'
+  - id: 903018
+    title: "No plain-HTTP APT sources in /etc/apt/sources.list.d (.list and .sources)"
+    compliance:
+      - isms_check:
+          - "1.2.1.11"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.1.11 -> r:^PASS'
+  - id: 903019
+    title: "APT rejects unsigned repositories (AllowInsecureRepositories=0)"
+    compliance:
+      - isms_check:
+          - "1.2.1.12"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.1.12 -> r:^PASS'
+  - id: 903020
+    title: "APT rejects weakly signed repositories (AllowWeakRepositories=0)"
+    compliance:
+      - isms_check:
+          - "1.2.1.13"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.1.13 -> r:^PASS'
+  - id: 903021
+    title: "APT blocks repo downgrade to unsigned (AllowDowngradeToInsecureRepositories=0)"
+    compliance:
+      - isms_check:
+          - "1.2.1.14"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.1.14 -> r:^PASS'
+  - id: 903022
+    title: "APT explicitly validates Release file dates (Acquire::Check-Date=true)"
+    compliance:
+      - isms_check:
+          - "1.2.1.15"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.1.15 -> r:^PASS'
+  - id: 903023
+    title: "Updates are installed in time"
+    compliance:
+      - isms_check:
+          - "1.2.2.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.2.2.1 -> r:^PASS'
+  - id: 903024
+    title: "AppArmor restricts unprivileged unconfined processes (sysctl set to 1)"
+    compliance:
+      - isms_check:
+          - "1.3.1.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.3.1.4 -> r:^PASS'
+  - id: 903025
+    title: "Hardlink protection on (fs.protected_hardlinks=1, running and persisted)"
+    compliance:
+      - isms_check:
+          - "1.5.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.5.1 -> r:^PASS'
+  - id: 903026
+    title: "Symlink protection on (fs.protected_symlinks=1, running and persisted)"
+    compliance:
+      - isms_check:
+          - "1.5.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.5.2 -> r:^PASS'
+  - id: 903027
+    title: "ptrace restricted by Yama (kernel.yama.ptrace_scope 1, 2 or 3)"
+    compliance:
+      - isms_check:
+          - "1.5.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.5.3 -> r:^PASS'
+  - id: 903028
+    title: "No core dumps from setuid programs (fs.suid_dumpable=0)"
+    compliance:
+      - isms_check:
+          - "1.5.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.5.4 -> r:^PASS'
+  - id: 903029
+    title: "Kernel ring buffer restricted to privileged users (kernel.dmesg_restrict=1)"
+    compliance:
+      - isms_check:
+          - "1.5.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.5.5 -> r:^PASS'
+  - id: 903030
+    title: "prelink package absent"
+    compliance:
+      - isms_check:
+          - "1.5.6"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.5.6 -> r:^PASS'
+  - id: 903031
+    title: "Apport crash reporting not enabled and not running"
+    compliance:
+      - isms_check:
+          - "1.5.7"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.5.7 -> r:^PASS'
+  - id: 903032
+    title: "Kernel pointers hidden from unprivileged users (kernel.kptr_restrict 1 or 2)"
+    compliance:
+      - isms_check:
+          - "1.5.8"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.5.8 -> r:^PASS'
+  - id: 903033
+    title: "Full address space layout randomisation (kernel.randomize_va_space=2)"
+    compliance:
+      - isms_check:
+          - "1.5.9"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.5.9 -> r:^PASS'
+  - id: 903034
+    title: "Hard core-dump size limit of 0 for all users in PAM limits files"
+    compliance:
+      - isms_check:
+          - "1.5.10"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.5.10 -> r:^PASS'
+  - id: 903035
+    title: "systemd-coredump absent or ProcessSizeMax=0"
+    compliance:
+      - isms_check:
+          - "1.5.11"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.5.11 -> r:^PASS'
+  - id: 903036
+    title: "systemd-coredump absent or Storage=none"
+    compliance:
+      - isms_check:
+          - "1.5.12"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.5.12 -> r:^PASS'
+  - id: 903037
+    title: "The message of the day names no system details"
+    compliance:
+      - isms_check:
+          - "1.6.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.6.1 -> r:^PASS'
+  - id: 903038
+    title: "motd files named in login PAM stacks reveal no OS name or version"
+    compliance:
+      - isms_check:
+          - "1.6.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.6.4 -> r:^PASS'
+  - id: 903039
+    title: "motd files referenced in PAM are mode 0644 or stricter and root:root"
+    compliance:
+      - isms_check:
+          - "1.6.9"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.6.9 -> r:^PASS'
+  - id: 903040
+    title: "The SSH banner file is writable by root only"
+    compliance:
+      - isms_check:
+          - "1.6.10"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.6.10 -> r:^PASS'
+  - id: 903041
+    title: "update-notifier-motd.service neither enabled nor active"
+    compliance:
+      - isms_check:
+          - "1.6.11"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.6.11 -> r:^PASS'
+  - id: 903042
+    title: "update-notifier-motd.timer neither enabled nor active"
+    compliance:
+      - isms_check:
+          - "1.6.12"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 1.6.12 -> r:^PASS'
+  - id: 903043
+    title: "No telnet server installed or its inetd service is off"
+    compliance:
+      - isms_check:
+          - "2.1.16"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 2.1.16 -> r:^PASS'
+  - id: 903044
+    title: "Mail transfer agent accepts connections on loopback only"
+    compliance:
+      - isms_check:
+          - "2.1.22"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 2.1.22 -> r:^PASS'
+  - id: 903045
+    title: "Only approved services listen"
+    compliance:
+      - isms_check:
+          - "2.1.23"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 2.1.23 -> r:^PASS'
+  - id: 903046
+    title: "Exactly one time service is in use"
+    compliance:
+      - isms_check:
+          - "2.3.1.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 2.3.1.1 -> r:^PASS'
+  - id: 903047
+    title: "chrony has a time server"
+    compliance:
+      - isms_check:
+          - "2.3.3.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 2.3.3.1 -> r:^PASS'
+  - id: 903048
+    title: "chronyd runs as its own user"
+    compliance:
+      - isms_check:
+          - "2.3.3.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 2.3.3.2 -> r:^PASS'
+  - id: 903049
+    title: "/etc/cron.yearly owned by root with no group or other access"
+    compliance:
+      - isms_check:
+          - "2.4.1.7"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 2.4.1.7 -> r:^PASS'
+  - id: 903050
+    title: "cron.allow present and cron.allow/cron.deny restricted to root"
+    compliance:
+      - isms_check:
+          - "2.4.1.9"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 2.4.1.9 -> r:^PASS'
+  - id: 903051
+    title: "at.allow present and at.allow/at.deny restricted to root"
+    compliance:
+      - isms_check:
+          - "2.4.2.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 2.4.2.1 -> r:^PASS'
+  - id: 903052
+    title: "IPv6 is as decided on every interface"
+    compliance:
+      - isms_check:
+          - "3.1.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.1.1 -> r:^PASS'
+  - id: 903053
+    title: "No usable wireless network interfaces"
+    compliance:
+      - isms_check:
+          - "3.1.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.1.2 -> r:^PASS'
+  - id: 903054
+    title: "atm kernel module cannot be loaded"
+    compliance:
+      - isms_check:
+          - "3.2.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.2.1 -> r:^PASS'
+  - id: 903055
+    title: "can kernel module cannot be loaded"
+    compliance:
+      - isms_check:
+          - "3.2.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.2.2 -> r:^PASS'
+  - id: 903056
+    title: "dccp kernel module cannot be loaded"
+    compliance:
+      - isms_check:
+          - "3.2.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.2.3 -> r:^PASS'
+  - id: 903057
+    title: "rds kernel module cannot be loaded"
+    compliance:
+      - isms_check:
+          - "3.2.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.2.4 -> r:^PASS'
+  - id: 903058
+    title: "sctp kernel module cannot be loaded"
+    compliance:
+      - isms_check:
+          - "3.2.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.2.5 -> r:^PASS'
+  - id: 903059
+    title: "tipc kernel module cannot be loaded"
+    compliance:
+      - isms_check:
+          - "3.2.6"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.2.6 -> r:^PASS'
+  - id: 903060
+    title: "Unused network protocols are disabled"
+    compliance:
+      - isms_check:
+          - "3.2.7"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.2.7 -> r:^PASS'
+  - id: 903061
+    title: "IPv4 forwarding is off"
+    compliance:
+      - isms_check:
+          - "3.3.1.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.1 -> r:^PASS'
+  - id: 903062
+    title: "IPv4 forwarding is off for all interfaces"
+    compliance:
+      - isms_check:
+          - "3.3.1.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.2 -> r:^PASS'
+  - id: 903063
+    title: "IPv4 forwarding is off for new interfaces"
+    compliance:
+      - isms_check:
+          - "3.3.1.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.3 -> r:^PASS'
+  - id: 903064
+    title: "IPv4: sending ICMP redirects disabled (all)"
+    compliance:
+      - isms_check:
+          - "3.3.1.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.4 -> r:^PASS'
+  - id: 903065
+    title: "IPv4: sending ICMP redirects disabled (default)"
+    compliance:
+      - isms_check:
+          - "3.3.1.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.5 -> r:^PASS'
+  - id: 903066
+    title: "IPv4: bogus ICMP error responses ignored"
+    compliance:
+      - isms_check:
+          - "3.3.1.6"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.6 -> r:^PASS'
+  - id: 903067
+    title: "IPv4: broadcast ICMP echo requests ignored"
+    compliance:
+      - isms_check:
+          - "3.3.1.7"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.7 -> r:^PASS'
+  - id: 903068
+    title: "IPv4: ICMP redirects not accepted (all)"
+    compliance:
+      - isms_check:
+          - "3.3.1.8"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.8 -> r:^PASS'
+  - id: 903069
+    title: "IPv4: ICMP redirects not accepted (default)"
+    compliance:
+      - isms_check:
+          - "3.3.1.9"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.9 -> r:^PASS'
+  - id: 903070
+    title: "IPv4: secure ICMP redirects not accepted (all)"
+    compliance:
+      - isms_check:
+          - "3.3.1.10"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.10 -> r:^PASS'
+  - id: 903071
+    title: "IPv4: secure ICMP redirects not accepted (default)"
+    compliance:
+      - isms_check:
+          - "3.3.1.11"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.11 -> r:^PASS'
+  - id: 903072
+    title: "IPv4: strict reverse path filtering (all)"
+    compliance:
+      - isms_check:
+          - "3.3.1.12"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.12 -> r:^PASS'
+  - id: 903073
+    title: "IPv4: strict reverse path filtering (default)"
+    compliance:
+      - isms_check:
+          - "3.3.1.13"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.13 -> r:^PASS'
+  - id: 903074
+    title: "IPv4: source-routed packets not accepted (all)"
+    compliance:
+      - isms_check:
+          - "3.3.1.14"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.14 -> r:^PASS'
+  - id: 903075
+    title: "IPv4: source-routed packets not accepted (default)"
+    compliance:
+      - isms_check:
+          - "3.3.1.15"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.15 -> r:^PASS'
+  - id: 903076
+    title: "IPv4: martian packets logged (all)"
+    compliance:
+      - isms_check:
+          - "3.3.1.16"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.16 -> r:^PASS'
+  - id: 903077
+    title: "IPv4: martian packets logged (default)"
+    compliance:
+      - isms_check:
+          - "3.3.1.17"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.17 -> r:^PASS'
+  - id: 903078
+    title: "IPv4: TCP SYN cookies enabled"
+    compliance:
+      - isms_check:
+          - "3.3.1.18"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.18 -> r:^PASS'
+  - id: 903079
+    title: "IPv4: routing to loopback addresses disabled (all)"
+    compliance:
+      - isms_check:
+          - "3.3.1.19"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.1.19 -> r:^PASS'
+  - id: 903080
+    title: "IPv6 forwarding is off for all interfaces"
+    compliance:
+      - isms_check:
+          - "3.3.2.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.2.1 -> r:^PASS'
+  - id: 903081
+    title: "IPv6 forwarding is off for new interfaces"
+    compliance:
+      - isms_check:
+          - "3.3.2.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.2.2 -> r:^PASS'
+  - id: 903082
+    title: "IPv6: ICMP redirects not accepted (all)"
+    compliance:
+      - isms_check:
+          - "3.3.2.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.2.3 -> r:^PASS'
+  - id: 903083
+    title: "IPv6: ICMP redirects not accepted (default)"
+    compliance:
+      - isms_check:
+          - "3.3.2.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.2.4 -> r:^PASS'
+  - id: 903084
+    title: "IPv6: source-routed packets not accepted (all)"
+    compliance:
+      - isms_check:
+          - "3.3.2.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.2.5 -> r:^PASS'
+  - id: 903085
+    title: "IPv6: source-routed packets not accepted (default)"
+    compliance:
+      - isms_check:
+          - "3.3.2.6"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.2.6 -> r:^PASS'
+  - id: 903086
+    title: "IPv6: router advertisements not accepted (all)"
+    compliance:
+      - isms_check:
+          - "3.3.2.7"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.2.7 -> r:^PASS'
+  - id: 903087
+    title: "IPv6: router advertisements not accepted (default)"
+    compliance:
+      - isms_check:
+          - "3.3.2.8"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 3.3.2.8 -> r:^PASS'
+  - id: 903088
+    title: "ufw default policy for routed traffic is deny"
+    compliance:
+      - isms_check:
+          - "4.1.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 4.1.5 -> r:^PASS'
+  - id: 903089
+    title: "The SSH server configuration is readable by root only"
+    compliance:
+      - isms_check:
+          - "5.1.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.1.1 -> r:^PASS'
+  - id: 903090
+    title: "The SSH server drop-in directory is open to root only"
+    compliance:
+      - isms_check:
+          - "5.1.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.1.2 -> r:^PASS'
+  - id: 903091
+    title: "SSH private host keys owned by root:root with mode 0600 or stricter"
+    compliance:
+      - isms_check:
+          - "5.1.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.1.3 -> r:^PASS'
+  - id: 903092
+    title: "SSH public host keys owned by root:root with mode 0644 or stricter"
+    compliance:
+      - isms_check:
+          - "5.1.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.1.4 -> r:^PASS'
+  - id: 903093
+    title: "sshd offers post-quantum hybrid key exchange (sntrup761, ML-KEM)"
+    compliance:
+      - isms_check:
+          - "5.1.14"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.1.14 -> r:^PASS'
+  - id: 903094
+    title: "cracklib is installed and current"
+    compliance:
+      - isms_check:
+          - "5.3.1.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.3.1.4 -> r:^PASS'
+  - id: 903095
+    title: "A new password differs in at least two characters"
+    compliance:
+      - isms_check:
+          - "5.3.3.2.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.3.3.2.1 -> r:^PASS'
+  - id: 903096
+    title: "Passwords have at least 14 characters"
+    compliance:
+      - isms_check:
+          - "5.3.3.2.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.3.3.2.2 -> r:^PASS'
+  - id: 903097
+    title: "No more than three identical characters in a row"
+    compliance:
+      - isms_check:
+          - "5.3.3.2.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.3.3.2.4 -> r:^PASS'
+  - id: 903098
+    title: "No more than three sequential characters in a row"
+    compliance:
+      - isms_check:
+          - "5.3.3.2.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.3.3.2.5 -> r:^PASS'
+  - id: 903099
+    title: "The last 24 passwords cannot be used again"
+    compliance:
+      - isms_check:
+          - "5.3.3.3.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.3.3.3.1 -> r:^PASS'
+  - id: 903100
+    title: "The password history applies to root as well"
+    compliance:
+      - isms_check:
+          - "5.3.3.3.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.3.3.3.2 -> r:^PASS'
+  - id: 903101
+    title: "pam_pwhistory takes the password of the module before it"
+    compliance:
+      - isms_check:
+          - "5.3.3.3.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.3.3.3.3 -> r:^PASS'
+  - id: 903102
+    title: "pam_unix keeps no password history of its own"
+    compliance:
+      - isms_check:
+          - "5.3.3.4.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.3.3.4.2 -> r:^PASS'
+  - id: 903103
+    title: "Passwords are hashed with yescrypt or SHA-512"
+    compliance:
+      - isms_check:
+          - "5.4.1.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.4.1.4 -> r:^PASS'
+  - id: 903104
+    title: "No account has a password change date in the future"
+    compliance:
+      - isms_check:
+          - "5.4.1.6"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.4.1.6 -> r:^PASS'
+  - id: 903105
+    title: "root has a password or is locked"
+    compliance:
+      - isms_check:
+          - "5.4.2.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.4.2.4 -> r:^PASS'
+  - id: 903106
+    title: "Root login PATH has no empty, relative or writable entries"
+    compliance:
+      - isms_check:
+          - "5.4.2.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.4.2.5 -> r:^PASS'
+  - id: 903107
+    title: "Root shell startup files set no umask weaker than 027"
+    compliance:
+      - isms_check:
+          - "5.4.2.6"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.4.2.6 -> r:^PASS'
+  - id: 903108
+    title: "System accounts have no interactive login shell"
+    compliance:
+      - isms_check:
+          - "5.4.2.7"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.4.2.7 -> r:^PASS'
+  - id: 903109
+    title: "Accounts without an interactive shell are locked"
+    compliance:
+      - isms_check:
+          - "5.4.2.8"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.4.2.8 -> r:^PASS'
+  - id: 903110
+    title: "Shell idle timeout TMOUT is at most 900 s, readonly and exported"
+    compliance:
+      - isms_check:
+          - "5.4.3.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.4.3.2 -> r:^PASS'
+  - id: 903111
+    title: "System-wide default umask is 027 or stricter"
+    compliance:
+      - isms_check:
+          - "5.4.3.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 5.4.3.3 -> r:^PASS'
+  - id: 903112
+    title: "journald forwards to a running rsyslog"
+    compliance:
+      - isms_check:
+          - "6.1.1.1.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.1.1.1.3 -> r:^PASS'
+  - id: 903113
+    title: "systemd journal files are mode 0640 or stricter"
+    compliance:
+      - isms_check:
+          - "6.1.1.1.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.1.1.1.4 -> r:^PASS'
+  - id: 903114
+    title: "journald size and time based rotation limits are set explicitly"
+    compliance:
+      - isms_check:
+          - "6.1.1.1.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.1.1.1.5 -> r:^PASS'
+  - id: 903115
+    title: "journald keeps its logs on disk"
+    compliance:
+      - isms_check:
+          - "6.1.1.1.6"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.1.1.1.6 -> r:^PASS'
+  - id: 903116
+    title: "journald compresses large entries"
+    compliance:
+      - isms_check:
+          - "6.1.1.1.7"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.1.1.1.7 -> r:^PASS'
+  - id: 903117
+    title: "rsyslog writes auth and general messages to current local log files"
+    compliance:
+      - isms_check:
+          - "6.1.2.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.1.2.4 -> r:^PASS'
+  - id: 903118
+    title: "rsyslog forwards all messages to a remote log host"
+    compliance:
+      - isms_check:
+          - "6.1.2.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.1.2.5 -> r:^PASS'
+  - id: 903119
+    title: "rsyslog does not accept log messages from the network"
+    compliance:
+      - isms_check:
+          - "6.1.2.6"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.1.2.6 -> r:^PASS'
+  - id: 903120
+    title: "logrotate is scheduled and rotates every rsyslog output file"
+    compliance:
+      - isms_check:
+          - "6.1.2.7"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.1.2.7 -> r:^PASS'
+  - id: 903121
+    title: "Files under /var/log have restrictive modes and expected owners"
+    compliance:
+      - isms_check:
+          - "6.1.3.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.1.3.1 -> r:^PASS'
+  - id: 903122
+    title: "Auditing is on from the kernel start"
+    compliance:
+      - isms_check:
+          - "6.2.1.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.1.3 -> r:^PASS'
+  - id: 903123
+    title: "The audit backlog is large enough"
+    compliance:
+      - isms_check:
+          - "6.2.1.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.1.4 -> r:^PASS'
+  - id: 903124
+    title: "Changes to the sudo rules are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.1 -> r:^PASS'
+  - id: 903125
+    title: "Commands run as another user are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.2 -> r:^PASS'
+  - id: 903126
+    title: "Changes to the sudo log are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.3 -> r:^PASS'
+  - id: 903127
+    title: "Changes to the clock are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.4 -> r:^PASS'
+  - id: 903128
+    title: "Changes of the host and domain name are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.5 -> r:^PASS'
+  - id: 903129
+    title: "Audit rules watch /etc/issue and /etc/issue.net for changes"
+    compliance:
+      - isms_check:
+          - "6.2.3.6"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.6 -> r:^PASS'
+  - id: 903130
+    title: "Changes to /etc/hosts and /etc/hostname are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.7"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.7 -> r:^PASS'
+  - id: 903131
+    title: "Changes to the network configuration are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.8"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.8 -> r:^PASS'
+  - id: 903132
+    title: "Audit rules cover every setuid/setgid binary on local filesystems"
+    compliance:
+      - isms_check:
+          - "6.2.3.10"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.10 -> r:^PASS'
+  - id: 903133
+    title: "Refused file access is audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.11"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.11 -> r:^PASS'
+  - id: 903134
+    title: "Changes to /etc/group are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.12"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.12 -> r:^PASS'
+  - id: 903135
+    title: "Changes to /etc/passwd are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.13"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.13 -> r:^PASS'
+  - id: 903136
+    title: "Changes to /etc/shadow and /etc/gshadow are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.14"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.14 -> r:^PASS'
+  - id: 903137
+    title: "Changes to the old password file are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.15"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.15 -> r:^PASS'
+  - id: 903138
+    title: "Changes to /etc/nsswitch.conf are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.16"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.16 -> r:^PASS'
+  - id: 903139
+    title: "Changes to the PAM configuration are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.17"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.17 -> r:^PASS'
+  - id: 903140
+    title: "Changes of file modes are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.18"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.18 -> r:^PASS'
+  - id: 903141
+    title: "Changes of file owners are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.19"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.19 -> r:^PASS'
+  - id: 903142
+    title: "Changes of extended attributes are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.20"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.20 -> r:^PASS'
+  - id: 903143
+    title: "Mounts by users are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.21"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.21 -> r:^PASS'
+  - id: 903144
+    title: "Session records are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.22"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.22 -> r:^PASS'
+  - id: 903145
+    title: "Login records are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.23"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.23 -> r:^PASS'
+  - id: 903146
+    title: "Deleting files is audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.24"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.24 -> r:^PASS'
+  - id: 903147
+    title: "Renaming files is audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.25"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.25 -> r:^PASS'
+  - id: 903148
+    title: "Changes to the AppArmor configuration are audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.26"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.26 -> r:^PASS'
+  - id: 903149
+    title: "Use of chcon is audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.27"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.27 -> r:^PASS'
+  - id: 903150
+    title: "Use of setfacl is audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.28"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.28 -> r:^PASS'
+  - id: 903151
+    title: "Use of chacl is audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.29"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.29 -> r:^PASS'
+  - id: 903152
+    title: "Use of usermod is audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.30"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.30 -> r:^PASS'
+  - id: 903153
+    title: "Use of kmod is audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.31"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.31 -> r:^PASS'
+  - id: 903154
+    title: "Loading a kernel module is audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.32"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.32 -> r:^PASS'
+  - id: 903155
+    title: "Unloading a kernel module is audited"
+    compliance:
+      - isms_check:
+          - "6.2.3.33"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.33 -> r:^PASS'
+  - id: 903156
+    title: "auditd rule loading continues past rule errors (-c)"
+    compliance:
+      - isms_check:
+          - "6.2.3.34"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.3.34 -> r:^PASS'
+  - id: 903157
+    title: "Audit logs are not readable by others"
+    compliance:
+      - isms_check:
+          - "6.2.4.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.4.1 -> r:^PASS'
+  - id: 903158
+    title: "Audit logs belong to root"
+    compliance:
+      - isms_check:
+          - "6.2.4.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.4.2 -> r:^PASS'
+  - id: 903159
+    title: "Audit logs belong to an authorised group"
+    compliance:
+      - isms_check:
+          - "6.2.4.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.4.3 -> r:^PASS'
+  - id: 903160
+    title: "The audit log directory is not open to others"
+    compliance:
+      - isms_check:
+          - "6.2.4.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.4.4 -> r:^PASS'
+  - id: 903161
+    title: "The audit configuration is not readable by others"
+    compliance:
+      - isms_check:
+          - "6.2.4.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.4.5 -> r:^PASS'
+  - id: 903162
+    title: "The audit configuration belongs to root"
+    compliance:
+      - isms_check:
+          - "6.2.4.6"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.4.6 -> r:^PASS'
+  - id: 903163
+    title: "The audit configuration belongs to group root"
+    compliance:
+      - isms_check:
+          - "6.2.4.7"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.4.7 -> r:^PASS'
+  - id: 903164
+    title: "The audit tools are writable by root only"
+    compliance:
+      - isms_check:
+          - "6.2.4.8"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.4.8 -> r:^PASS'
+  - id: 903165
+    title: "The audit tools belong to root"
+    compliance:
+      - isms_check:
+          - "6.2.4.9"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.4.9 -> r:^PASS'
+  - id: 903166
+    title: "The audit tools belong to group root"
+    compliance:
+      - isms_check:
+          - "6.2.4.10"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.2.4.10 -> r:^PASS'
+  - id: 903167
+    title: "AIDE checks audit tool binaries with full attributes and SHA-512"
+    compliance:
+      - isms_check:
+          - "6.3.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 6.3.3 -> r:^PASS'
+  - id: 903168
+    title: "No world-writable files or world-writable dirs lacking the sticky bit"
+    compliance:
+      - isms_check:
+          - "7.1.11"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 7.1.11 -> r:^PASS'
+  - id: 903169
+    title: "No files or directories with an unknown owner or group"
+    compliance:
+      - isms_check:
+          - "7.1.12"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 7.1.12 -> r:^PASS'
+  - id: 903170
+    title: "SUID and SGID files match the baseline"
+    compliance:
+      - isms_check:
+          - "7.1.13"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 7.1.13 -> r:^PASS'
+  - id: 903171
+    title: "Every primary GID in /etc/passwd is defined in /etc/group"
+    compliance:
+      - isms_check:
+          - "7.2.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 7.2.3 -> r:^PASS'
+  - id: 903172
+    title: "The shadow group has no members and is no user's primary group"
+    compliance:
+      - isms_check:
+          - "7.2.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 7.2.4 -> r:^PASS'
+  - id: 903173
+    title: "UIDs in /etc/passwd are unique"
+    compliance:
+      - isms_check:
+          - "7.2.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 7.2.5 -> r:^PASS'
+  - id: 903174
+    title: "GIDs in /etc/group are unique"
+    compliance:
+      - isms_check:
+          - "7.2.6"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 7.2.6 -> r:^PASS'
+  - id: 903175
+    title: "User names in /etc/passwd are unique"
+    compliance:
+      - isms_check:
+          - "7.2.7"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 7.2.7 -> r:^PASS'
+  - id: 903176
+    title: "Group names in /etc/group are unique"
+    compliance:
+      - isms_check:
+          - "7.2.8"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 7.2.8 -> r:^PASS'
+  - id: 903177
+    title: "Interactive users' homes exist, are self-owned and mode 0750 or stricter"
+    compliance:
+      - isms_check:
+          - "7.2.9"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 7.2.9 -> r:^PASS'
+  - id: 903178
+    title: "Interactive users' dot files are private; no .forward or .rhosts files"
+    compliance:
+      - isms_check:
+          - "7.2.10"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 7.2.10 -> r:^PASS'
+  - id: 903179
+    title: "Interactive users' dot directories are 0750 (.ssh 0700) and self-owned"
+    compliance:
+      - isms_check:
+          - "7.2.11"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca 7.2.11 -> r:^PASS'

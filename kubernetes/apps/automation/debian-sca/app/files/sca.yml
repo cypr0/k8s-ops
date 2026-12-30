@@ -1,0 +1,106 @@
+---
+# ISMS policy isms_cis_debian13_srv for the Wazuh agent. Included by wazuh.yml of
+# both playbooks, which bring the handler "Restart wazuh-agent".
+#
+# A policy below /var/ossec/etc/shared/ counts as remote, and Wazuh refuses its
+# commands unless sca.remote_commands=1, which these hosts must not have. Hence
+# etc/isms/. An older scan than the check's cycle counts as missing.
+- name: ISMS SCA | directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: /usr/local/lib/isms, group: root, mode: "0755"}
+    - {path: /var/lib/isms, group: root, mode: "0750"}
+    - {path: /var/ossec/etc/isms, group: wazuh, mode: "0750",}
+
+- name: ISMS SCA | check script and helper
+  ansible.builtin.copy:
+    src: "/sca/{{ item.src }}"
+    dest: "/usr/local/lib/isms/{{ item.dest }}"
+    owner: root
+    group: root
+    mode: "0750"
+  loop:
+    - {src: isms_srv_sca.sh, dest: srv-sca}
+    - {src: isms_srv_sca.py, dest: isms_srv_sca.py}
+  diff: false
+  notify: Restart wazuh-agent
+
+- name: ISMS SCA | target values
+  ansible.builtin.copy:
+    dest: /usr/local/lib/isms/baseline.json
+    content: "{{ srv_baseline | to_nice_json }}\n"
+    owner: root
+    group: root
+    mode: "0640"
+  notify: Restart wazuh-agent
+
+- name: ISMS SCA | policy
+  ansible.builtin.copy:
+    src: /sca/isms_cis_debian13_srv.yml
+    dest: /var/ossec/etc/isms/isms_cis_debian13_srv.yml
+    owner: root
+    group: wazuh
+    mode: "0640"
+  diff: false
+  notify: Restart wazuh-agent
+
+- name: ISMS SCA | read the agent configuration
+  ansible.builtin.slurp:
+    src: /var/ossec/etc/ossec.conf
+  register: srv_ossec_conf
+
+- name: ISMS SCA | the agent has one <sca> block to extend
+  vars:
+    sca_blocks: "{{ srv_ossec_conf.content | b64decode | regex_findall('(?s)<sca>(.*?)</sca>') }}"
+  ansible.builtin.assert:
+    that:
+      - sca_blocks | length == 1
+      - sca_blocks[0] is search('<enabled>\s*yes\s*</enabled>')
+      - sca_blocks[0] is search('<scan_on_start>\s*yes\s*</scan_on_start>')
+      - sca_blocks[0] is search('<interval>\s*(12h|[1-9]h|1[01]h)\s*</interval>')
+      - sca_blocks[0] | regex_replace('(?s)<!-- BEGIN k8s-ops isms sca -->.*?<!-- END k8s-ops isms sca -->', '') is not search('<policies>')
+    fail_msg: >-
+      /var/ossec/etc/ossec.conf needs exactly one <sca> block: enabled, scan on
+      start, an interval of at most 12h and no <policies> of its own.
+    quiet: true
+
+- name: ISMS SCA | register the policy with the agent
+  ansible.builtin.blockinfile:
+    path: /var/ossec/etc/ossec.conf
+    marker: "    <!-- {mark} k8s-ops isms sca -->"
+    insertafter: '^\s*<sca>\s*$'
+    block: |2
+          <policies>
+            <policy enabled="yes">/var/ossec/etc/isms/isms_cis_debian13_srv.yml</policy>
+          </policies>
+  notify: Restart wazuh-agent
+
+# The agent's default is 30 s, too short for the checks that walk the disk.
+- name: ISMS SCA | command timeout of the agent
+  ansible.builtin.lineinfile:
+    path: /var/ossec/etc/local_internal_options.conf
+    regexp: '^\s*sca\.commands_timeout\s*='
+    line: sca.commands_timeout=120
+    create: true
+    owner: root
+    group: wazuh
+    mode: "0640"
+  notify: Restart wazuh-agent
+
+- name: ISMS SCA | evaluate every check (read only)
+  when: not ansible_check_mode
+  ansible.builtin.command: /usr/local/lib/isms/srv-sca --all
+  register: srv_sca_report
+  changed_when: false
+
+- name: ISMS SCA | result
+  when: not ansible_check_mode
+  ansible.builtin.debug:
+    msg:
+      - "{{ srv_sca_report.stdout_lines | select('search', ' PASS') | list | length }} passed, {{ srv_sca_report.stdout_lines | select('search', ' FAIL') | list | length }} failed"
+      - "{{ srv_sca_report.stdout_lines | select('search', ' FAIL') | list }}"
