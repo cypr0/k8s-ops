@@ -62,11 +62,39 @@ configuration:
     # duplicate entry in the rendered config.
     namespaces: []
 ---
+# CIS 1.2.9: a runaway workload must not flood the API server with events. The
+# limits only ever drop events, no other request. Measured over ten days
+# (2026-12-30): at most 34 events a second per API server.
+apiVersion: v1alpha1
+kind: KubeAdmissionControlConfig
+name: EventRateLimit
+configuration:
+  apiVersion: eventratelimit.admission.k8s.io/v1alpha1
+  kind: Configuration
+  limits:
+    - type: Server
+      qps: 200
+      burst: 1000
+    - type: Namespace
+      qps: 50
+      burst: 500
+      cacheSize: 200
+---
 apiVersion: v1alpha1
 kind: KubeAPIServerConfig
 extraArgs:
   # https://kubernetes.io/docs/tasks/extend-kubernetes/configure-aggregation-layer/
   enable-aggregator-routing: true
+  # CIS 1.2.3 and 1.2.9, on top of the plugins Talos and Kubernetes enable.
+  enable-admission-plugins: DenyServiceExternalIPs,EventRateLimit
+  # CIS 1.2.5: check the kubelets' certificates. The cluster CA signs them
+  # (serverTLSBootstrap in patches/all/30-kubelet.yaml). On a new node logs,
+  # exec and port-forward fail until its CSR is approved.
+  kubelet-certificate-authority: /system/secrets/kubernetes/kube-apiserver/ca.crt
+  # CIS 1.2.30: ServiceAccount tokens end after an hour, not after a year.
+  # A client must read its token file again; serviceaccount_stale_tokens_total
+  # was 0 on all three API servers before this was set (2026-12-30).
+  service-account-extend-token-expiration: false
 # Requests only, no limits — same reasoning as the cilium-agent resources
 # block (kubernetes/apps/kube-system/cilium/app/helmrelease.yaml): these
 # static pods ran completely unaccounted for in kubelet's own bookkeeping
@@ -122,7 +150,8 @@ configuration:
 apiVersion: v1alpha1
 kind: KubeControllerManagerConfig
 extraArgs:
-  bind-address: 0.0.0.0
+  # CIS 1.3.7. Prometheus does not scrape it (kube-prometheus-stack values).
+  bind-address: 127.0.0.1
 resources:
   requests:
     cpu: 100m
@@ -135,7 +164,8 @@ enabled: false
 apiVersion: v1alpha1
 kind: KubeSchedulerConfig
 extraArgs:
-  bind-address: 0.0.0.0
+  # CIS 1.4.2. Prometheus does not scrape it either.
+  bind-address: 127.0.0.1
 resources:
   requests:
     cpu: 100m
