@@ -5,5 +5,5 @@ metadata:
   name: immich
   labels:
     # Exception to the cluster default "restricted":
-    # the server image runs as root.
+    # the server runs as root (without capabilities), its data is on NFS.
     pod-security.kubernetes.io/enforce: baseline
