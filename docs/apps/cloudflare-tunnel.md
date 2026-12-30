@@ -21,7 +21,7 @@ This is the cluster's only public inbound path. `cloudflared` opens an outbound-
 | --- | --- |
 | `kubernetes/apps/network/cloudflare-tunnel/app/helmrelease.yaml` | Chart values: cloudflared image/args, probes, security context, the `config.yaml` ingress-mapping ConfigMap |
 | `kubernetes/apps/network/cloudflare-tunnel/app/ocirepository.yaml` | Chart source: `app-template` from `ghcr.io/bjw-s-labs/helm/app-template` |
-| `kubernetes/apps/network/cloudflare-tunnel/app/secret.sops.yaml` | SOPS(age)-encrypted `Secret` holding `TUNNEL_TOKEN` |
+| `kubernetes/apps/network/cloudflare-tunnel/app/secret.sops.yaml` | SOPS(age)-encrypted `Secret` holding `TUNNEL_TOKEN`, mounted as a file (`TUNNEL_TOKEN_FILE`) |
 | `kubernetes/apps/network/cloudflare-tunnel/app/dnsendpoint.yaml` | `DNSEndpoint` CRD: CNAME for `external.${SECRET_DOMAIN}` to this tunnel's Cloudflare target |
 | `kubernetes/apps/network/cloudflare-tunnel/app/ciliumnetworkpolicy.yaml` | Egress-only policy: DNS, Cloudflare edge, `envoy-external` — nothing else |
 | `kubernetes/apps/network/cloudflare-tunnel/app/kustomization.yaml` | Wires the above into the `network` Kustomization |

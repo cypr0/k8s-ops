@@ -73,9 +73,12 @@ spec:
                 enabled: true
               readiness:
                 enabled: true
+            env:
+              # The start script reads these files (CIS 5.4.1).
+              DB_USERNAME_FILE: /run/secrets/immich/DB_USERNAME
+              DB_PASSWORD_FILE: /run/secrets/immich/DB_PASSWORD
+              REDIS_PASSWORD_FILE: /run/secrets/immich/REDIS_PASSWORD
             envFrom:
-              - secretRef:
-                  name: immich-secret
               - configMapRef:
                   name: immich
           immich-machine-learning:
@@ -98,9 +101,9 @@ spec:
                 enabled: true
               readiness:
                 enabled: true
+            # No credentials: this container only computes on what the server
+            # sends it.
             envFrom:
-              - secretRef:
-                  name: immich-secret
               - configMapRef:
                   name: immich
     service:
@@ -149,6 +152,22 @@ spec:
           main:
             immich-machine-learning:
               - path: /cache
+      credentials:
+        type: secret
+        name: immich-secret
+        defaultMode: 0400
+        items:
+          - key: DB_USERNAME
+            path: DB_USERNAME
+          - key: DB_PASSWORD
+            path: DB_PASSWORD
+          - key: REDIS_PASSWORD
+            path: REDIS_PASSWORD
+        advancedMounts:
+          main:
+            immich-server:
+              - path: /run/secrets/immich
+                readOnly: true
       config:
         type: secret
         name: immich-secret
