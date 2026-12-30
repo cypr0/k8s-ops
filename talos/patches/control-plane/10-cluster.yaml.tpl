@@ -85,8 +85,9 @@ kind: KubeAPIServerConfig
 extraArgs:
   # https://kubernetes.io/docs/tasks/extend-kubernetes/configure-aggregation-layer/
   enable-aggregator-routing: true
-  # CIS 1.2.3 and 1.2.9, on top of the plugins Talos and Kubernetes enable.
-  enable-admission-plugins: DenyServiceExternalIPs,EventRateLimit
+  # CIS 1.2.3 and 1.2.9. Talos adds NodeRestriction by itself; it is written out
+  # so that the ISMS drift check finds the same list on the nodes.
+  enable-admission-plugins: NodeRestriction,DenyServiceExternalIPs,EventRateLimit
   # CIS 1.2.5: check the kubelets' certificates. The cluster CA signs them
   # (serverTLSBootstrap in patches/all/30-kubelet.yaml). On a new node logs,
   # exec and port-forward fail until its CSR is approved.
