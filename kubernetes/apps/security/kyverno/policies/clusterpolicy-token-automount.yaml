@@ -7,17 +7,13 @@
 #
 # Audit-only and deliberately broad — Kyverno can't know which workloads
 # actually need API access, so this is visibility ("who still mounts a token")
-# rather than an enforceable rule. Checks the pod-level field only; a token
-# disabled at the ServiceAccount level but not the pod will still be flagged
-# (set it explicitly on the pod to clear).
+# rather than an enforceable rule.
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
   name: restrict-token-automount
   annotations:
-    # Evaluate real Pods only — avoids autogen JMESPath errors on the absent
-    # nested automountServiceAccountToken field (same gotcha as
-    # restrict-default-serviceaccount).
+    # Evaluate real Pods only: the token volume exists in no Pod template.
     pod-policies.kyverno.io/autogen-controllers: none
 spec:
   background: true
@@ -44,6 +40,10 @@ spec:
         deny:
           conditions:
             all:
-              - key: "{{ request.object.spec.automountServiceAccountToken || `true` }}"
-                operator: NotEquals
-                value: false
+              # The volume the API server adds to a Pod when it mounts the token.
+              # It covers both places the mount can be turned off, Pod and
+              # ServiceAccount. Until 2026-12-30 this read the Pod's field with
+              # "|| true", which also turned an explicit false into true.
+              - key: "{{ length(request.object.spec.volumes[?starts_with(name, 'kube-api-access-')] || `[]`) }}"
+                operator: GreaterThan
+                value: 0

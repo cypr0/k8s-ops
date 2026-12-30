@@ -5,6 +5,7 @@ kind: Kustomization
 namespace: blog
 
 components:
+  - ../../components/default-serviceaccount
   - ../../components/sops
 
 resources:

@@ -27,6 +27,7 @@ spec:
         app.kubernetes.io/name: open-webui
         app.kubernetes.io/component: workspace-sync
     spec:
+      automountServiceAccountToken: false
       restartPolicy: OnFailure
       securityContext:
         runAsNonRoot: true

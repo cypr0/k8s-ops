@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: nextcloud
 
 components:
+  - ../../components/default-serviceaccount
   - ../../components/sops
 
 resources:

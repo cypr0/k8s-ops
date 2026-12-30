@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: paperless
 
 components:
+  - ../../components/default-serviceaccount
   - ../../components/sops
 
 resources:

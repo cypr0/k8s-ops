@@ -5,6 +5,7 @@ kind: Kustomization
 namespace: echo
 
 components:
+  - ../../components/default-serviceaccount
   - ../../components/sops
 
 resources:

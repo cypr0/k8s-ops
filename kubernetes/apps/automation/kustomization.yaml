@@ -4,6 +4,7 @@ kind: Kustomization
 namespace: automation
 
 components:
+  - ../../components/default-serviceaccount
   - ../../components/sops
 
 resources:
