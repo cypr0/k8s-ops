@@ -32,7 +32,7 @@ Environment:
   WORKSPACE_OWNER_EMAIL email of an admin user to own created objects
   LOG_LEVEL             default INFO
 (DATABASE_URL / WEBUI_SECRET_KEY come from open-webui-secret, same as the
-app itself -- see job-sync-workspace.yaml.)
+app itself, mounted at /secrets -- see job-sync-workspace.yaml.)
 """
 
 from __future__ import annotations
@@ -84,9 +84,20 @@ def _deep_merge(base: dict, override: dict) -> dict:
     return out
 
 
+def _load_secrets(directory: str = "/secrets") -> None:
+    """Hand the mounted open-webui-secret to open_webui, which only reads
+    environment variables. Set inside this process, so the values never are
+    part of the container's environment."""
+    for name in sorted(os.listdir(directory)):
+        if not name.startswith("."):
+            with open(os.path.join(directory, name), encoding="utf-8") as fh:
+                os.environ[name] = fh.read()
+
+
 def main() -> None:
     import yaml
 
+    _load_secrets()
     workspace_file = _env("WORKSPACE_FILE")
     owner_email = _env("WORKSPACE_OWNER_EMAIL")
 

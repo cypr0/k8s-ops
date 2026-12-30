@@ -26,7 +26,7 @@ Environment:
   TOOL_OWNER_EMAIL      email of an admin user to own the tools
   LOG_LEVEL             default INFO
 (DATABASE_URL / WEBUI_SECRET_KEY come from open-webui-secret, same as the
-app itself -- see job-sync-tools.yaml.)
+app itself, mounted at /secrets -- see job-sync-tools.yaml.)
 
 TOOL_ACCESS_GRANTS below declares, per tool id (== filename stem), who
 besides the owner can use it. Three principal forms are accepted:
@@ -114,9 +114,20 @@ def _env(name: str, required: bool = True, default: str = "") -> str:
     return val
 
 
+def _load_secrets(directory: str = "/secrets") -> None:
+    """Hand the mounted open-webui-secret to open_webui, which only reads
+    environment variables. Set inside this process, so the values never are
+    part of the container's environment."""
+    for name in sorted(os.listdir(directory)):
+        if not name.startswith("."):
+            with open(os.path.join(directory, name), encoding="utf-8") as fh:
+                os.environ[name] = fh.read()
+
+
 def main() -> None:
     import glob
 
+    _load_secrets()
     tool_dir = _env("TOOL_DIR")
     owner_email = _env("TOOL_OWNER_EMAIL")
 

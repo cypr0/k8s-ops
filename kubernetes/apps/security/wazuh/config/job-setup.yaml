@@ -124,31 +124,6 @@ spec:
               value: "1"
             - name: WAZUH_ADMIN_USER
               value: "wazuh"
-            - name: WAZUH_ADMIN_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-5-credentials
-                  key: setup-api-password
-            - name: INDEXER_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-5-credentials
-                  key: setup-indexer-password
-            - name: ISMS_API_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-isms-collector
-                  key: api-password
-            - name: ISMS_INDEXER_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-isms-collector
-                  key: indexer-password
-            - name: SIEM_LIVENESS_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-isms-collector
-                  key: liveness-password
             # The agents whose ISMS summaries the collector reads; the indexer
             # role's document-level security admits only these (and the
             # CoreDNS receipt counters).
@@ -170,6 +145,9 @@ spec:
             limits:
               memory: 128Mi
           volumeMounts:
+            - name: isms-access-secrets
+              mountPath: /secrets
+              readOnly: true
             - name: scripts
               mountPath: /scripts
             # ca.crt verifies the indexer and the API; readable through
@@ -188,11 +166,6 @@ spec:
               value: "1"
             - name: PYTHONUNBUFFERED
               value: "1"
-            - name: INDEXER_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-5-credentials
-                  key: setup-indexer-password
           securityContext:
             runAsNonRoot: true
             runAsUser: 65534
@@ -209,6 +182,9 @@ spec:
             limits:
               memory: 128Mi
           volumeMounts:
+            - name: ruleset-secrets
+              mountPath: /secrets
+              readOnly: true
             - name: ruleset
               mountPath: /ruleset
               readOnly: true
@@ -228,21 +204,6 @@ spec:
               value: "1"
             - name: DASHBOARD_URL
               value: "https://wazuh.${SECRET_DOMAIN}"
-            - name: INDEXER_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-5-credentials
-                  key: setup-indexer-password
-            - name: PUSHOVER_TOKEN
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-pushover
-                  key: token
-            - name: PUSHOVER_USER
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-pushover
-                  key: user
           securityContext:
             runAsNonRoot: true
             runAsUser: 65534
@@ -259,6 +220,9 @@ spec:
             limits:
               memory: 128Mi
           volumeMounts:
+            - name: alerts-secrets
+              mountPath: /secrets
+              readOnly: true
             - name: scripts
               mountPath: /scripts
             # ca.crt verifies the indexer and the API; readable through
@@ -267,7 +231,8 @@ spec:
               mountPath: /certs
               readOnly: true
         # The dashboard image, because the script uses the plugin's own cipher.
-        # Without WAZUH_OPENROUTER_API_KEY in 1Password only this container waits.
+        # Without WAZUH_OPENROUTER_API_KEY in 1Password the whole Job waits: a
+        # Secret mounted as files has to exist before the Pod starts.
         - name: ai-assistant
           image: wazuh/wazuh-dashboard:5.0.0
           command:
@@ -284,21 +249,6 @@ spec:
             # Must support tool calling, otherwise the assistant invents data.
             - name: PROVIDER_MODEL
               value: "anthropic/claude-sonnet-5.5"
-            - name: PROVIDER_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-ai-assistant
-                  key: provider-api-key
-            - name: ENCRYPTION_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-ai-assistant
-                  key: encryption-key
-            - name: INDEXER_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-5-credentials
-                  key: setup-indexer-password
           securityContext:
             runAsNonRoot: true
             runAsUser: 65534
@@ -315,6 +265,9 @@ spec:
             limits:
               memory: 256Mi
           volumeMounts:
+            - name: ai-assistant-secrets
+              mountPath: /secrets
+              readOnly: true
             - name: ai-assistant
               mountPath: /ai-assistant
               readOnly: true
@@ -322,6 +275,68 @@ spec:
               mountPath: /certs
               readOnly: true
       volumes:
+        # One volume per container, each with only what that container needs.
+        - name: isms-access-secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: wazuh-5-credentials
+                  items:
+                    - key: setup-api-password
+                      path: WAZUH_ADMIN_PASSWORD
+                    - key: setup-indexer-password
+                      path: INDEXER_PASSWORD
+              - secret:
+                  name: wazuh-isms-collector
+                  items:
+                    - key: api-password
+                      path: ISMS_API_PASSWORD
+                    - key: indexer-password
+                      path: ISMS_INDEXER_PASSWORD
+                    - key: liveness-password
+                      path: SIEM_LIVENESS_PASSWORD
+        - name: ruleset-secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: wazuh-5-credentials
+                  items:
+                    - key: setup-indexer-password
+                      path: INDEXER_PASSWORD
+        - name: alerts-secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: wazuh-5-credentials
+                  items:
+                    - key: setup-indexer-password
+                      path: INDEXER_PASSWORD
+              - secret:
+                  name: wazuh-pushover
+                  items:
+                    - key: token
+                      path: PUSHOVER_TOKEN
+                    - key: user
+                      path: PUSHOVER_USER
+        - name: ai-assistant-secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: wazuh-5-credentials
+                  items:
+                    - key: setup-indexer-password
+                      path: INDEXER_PASSWORD
+              - secret:
+                  name: wazuh-ai-assistant
+                  items:
+                    - key: provider-api-key
+                      path: PROVIDER_API_KEY
+                    - key: encryption-key
+                      path: ENCRYPTION_KEY
         - name: ai-assistant
           configMap:
             name: wazuh-ai-assistant

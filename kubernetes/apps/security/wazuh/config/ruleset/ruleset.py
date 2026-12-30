@@ -7,7 +7,7 @@ effect through one detector per integration. A failed sample leaves "custom" as 
 carries a hash of the content, so a run without a change does nothing.
 
 Nobody else edits "draft": changes made in the dashboard are lost here.
-Environment: INDEXER_PASSWORD, optional INDEXER, INDEXER_CA, STOP_AT_TEST=1.
+Reads /secrets/INDEXER_PASSWORD. Environment, all optional: INDEXER, INDEXER_CA, STOP_AT_TEST=1.
 """
 import base64
 import hashlib
@@ -25,7 +25,8 @@ import samples  # noqa: E402
 
 INDEXER = os.environ.get("INDEXER", "https://indexer:9200")
 TLS = ssl.create_default_context(cafile=os.environ.get("INDEXER_CA", "/certs/ca.crt"))
-AUTH = "Basic " + base64.b64encode(f"admin:{os.environ['INDEXER_PASSWORD']}".encode()).decode()
+with open("/secrets/INDEXER_PASSWORD", encoding="utf-8") as fh:
+    AUTH = "Basic " + base64.b64encode(f"admin:{fh.read()}".encode()).decode()
 API = "/_plugins/_content_manager"
 SAP = "/_plugins/_security_analytics"
 AUTHOR = "k8s-ops"
