@@ -39,10 +39,16 @@ The cluster's document management system: ingests scanned business documents (fr
 
 | Key | 1Password source | Consumed by |
 | --- | --- | --- |
-| `PAPERLESS_DBNAME`/`DBUSER`/`DBPASS`, `PAPERLESS_ADMIN_USER`/`ADMIN_PASSWORD`, `PAPERLESS_SECRET_KEY`, `PAPERLESS_API_TOKEN`/`USERNAME` | item `paperless` | main container `envFrom` (`helmrelease.yaml`) |
+| `PAPERLESS_DBNAME`/`DBUSER`/`DBPASS`, `PAPERLESS_ADMIN_USER`/`ADMIN_PASSWORD`, `PAPERLESS_SECRET_KEY`, `PAPERLESS_API_TOKEN`/`USERNAME` | item `paperless` | files under `/run/secrets/paperless`, named by `PAPERLESS_*_FILE` (`helmrelease.yaml`); the last two are not mounted, only the disabled `jobs.yaml` uses them |
 | `PAPERLESS_AI_LLM_API_KEY` | item `openrouter`, field `OPENROUTER_PAPERLESSAI_API_KEY` (kept from the now-decommissioned `paperless-ai`, reused rather than a new key) | native AI suggestions/chat |
 | `PAPERLESS_REDIS` (assembled connection string) | item `dragonfly`, field `DRAGONFLY_PASSWORD` | Dragonfly cache/task-queue connection |
 | `PAPERLESS_SOCIALACCOUNT_PROVIDERS` (assembled JSON) | item `paperless`, fields `PAPERLESS_OPENID_CLIENT_ID`/`PAPERLESS_OPENID_CLIENT_SECRET` | Authentik OIDC provider config |
+
+**Shell with settings:** the image's init step reads the files into its own environment, so a plain `kubectl exec` shell lacks the database credentials. The wrapper commands (`document_exporter`, `document_index`, …) load it themselves. For anything else, start with `/command/with-contenv`:
+
+```bash
+kubectl exec -it -n paperless deploy/paperless -- /command/with-contenv python3 manage.py shell
+```
 
 Two more ExternalSecrets outside this app's own directory pull the same `paperless` item: `kubernetes/apps/database/cloudnative-pg/databases/externalsecret-paperless.yaml` (feeds the CNPG-managed `paperlessusr` role) and `kubernetes/apps/open-webui/open-webui/app/externalsecret-paperless-token.yaml` (Open WebUI's `paperless_full` Tool — explicitly documented there as reusing this app's own `PAPERLESS_API_TOKEN`, no separate credential provisioned).
 

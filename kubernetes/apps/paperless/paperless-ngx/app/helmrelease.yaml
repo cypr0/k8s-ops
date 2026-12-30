@@ -40,6 +40,21 @@ spec:
               # renovate: datasource=docker depName=ghcr.io/paperless-ngx/paperless-ngx
               tag: 3.6.3
             env:
+              # The image's init step turns every PAPERLESS_*_FILE into the
+              # setting itself (CIS 5.4.1). A shell from `kubectl exec` does not
+              # see them: docs/apps/paperless-ngx.md, "Shell with settings".
+              PAPERLESS_DBNAME_FILE: /run/secrets/paperless/PAPERLESS_DBNAME
+              PAPERLESS_DBUSER_FILE: /run/secrets/paperless/PAPERLESS_DBUSER
+              PAPERLESS_DBPASS_FILE: /run/secrets/paperless/PAPERLESS_DBPASS
+              PAPERLESS_ADMIN_USER_FILE: /run/secrets/paperless/PAPERLESS_ADMIN_USER
+              PAPERLESS_ADMIN_PASSWORD_FILE: /run/secrets/paperless/PAPERLESS_ADMIN_PASSWORD
+              PAPERLESS_SECRET_KEY_FILE: /run/secrets/paperless/PAPERLESS_SECRET_KEY
+              PAPERLESS_REDIS_FILE: /run/secrets/paperless/PAPERLESS_REDIS
+              PAPERLESS_AI_LLM_API_KEY_FILE: /run/secrets/paperless/PAPERLESS_AI_LLM_API_KEY
+              PAPERLESS_SOCIALACCOUNT_PROVIDERS_FILE: /run/secrets/paperless/PAPERLESS_SOCIALACCOUNT_PROVIDERS
+              PAPERLESS_DBENGINE: postgresql
+              PAPERLESS_DBHOST: postgres-rw.database.svc.cluster.local
+              PAPERLESS_DBPORT: "5432"
               PAPERLESS_APPS: allauth.socialaccount.providers.openid_connect
               # Native AI (3.0+). Was trialled alongside paperless-ai for
               # comparison; paperless-ai has since been decommissioned in
@@ -48,8 +63,7 @@ spec:
               # NOT auto-apply without review, unlike paperless-ai's old
               # unattended pipeline (accepted trade-off). Same OpenRouter
               # key paperless-ai used to use; PAPERLESS_AI_LLM_API_KEY
-              # comes from externalsecret.yaml (envFrom: paperless-secret
-              # below).
+              # comes from externalsecret.yaml, like all credentials.
               # NOTE: the "KI-Einstellungen" admin GUI page will keep showing
               # this as disabled/blank regardless -- confirmed in paperless's
               # own source (src/paperless/config.py AIConfig): the GUI reads
@@ -131,8 +145,7 @@ spec:
               PAPERLESS_OCR_USER_ARGS: '{"optimize": 1}'
               PAPERLESS_PORT: &port 80
               # PAPERLESS_SOCIALACCOUNT_PROVIDERS is built in externalsecret.yaml
-              # (client_id/secret come from 1Password) and injected via
-              # envFrom: secretRef: paperless-secret below.
+              # (client_id/secret come from 1Password) and read from a file.
               # false: locally-managed groups (e.g. "Standard User") aren't
               # in Authentik's OIDC groups claim, so syncing would wipe them
               # on every login - group membership is managed in Paperless.
@@ -173,9 +186,6 @@ spec:
               PAPERLESS_ALLOWED_HOSTS: paperless.${SECRET_DOMAIN},paperless.paperless.svc.cluster.local,paperless-paperless-ngx.paperless.svc.cluster.local
               USERMAP_UID: 3000
               USERMAP_GID: 3000
-            envFrom:
-              - secretRef:
-                  name: paperless-secret
             probes:
               liveness:
                 enabled: true
@@ -210,6 +220,34 @@ spec:
             port: *port
 
     persistence:
+      credentials:
+        type: secret
+        name: paperless-secret
+        defaultMode: 0400
+        items:
+          - key: PAPERLESS_DBNAME
+            path: PAPERLESS_DBNAME
+          - key: PAPERLESS_DBUSER
+            path: PAPERLESS_DBUSER
+          - key: PAPERLESS_DBPASS
+            path: PAPERLESS_DBPASS
+          - key: PAPERLESS_ADMIN_USER
+            path: PAPERLESS_ADMIN_USER
+          - key: PAPERLESS_ADMIN_PASSWORD
+            path: PAPERLESS_ADMIN_PASSWORD
+          - key: PAPERLESS_SECRET_KEY
+            path: PAPERLESS_SECRET_KEY
+          - key: PAPERLESS_REDIS
+            path: PAPERLESS_REDIS
+          - key: PAPERLESS_AI_LLM_API_KEY
+            path: PAPERLESS_AI_LLM_API_KEY
+          - key: PAPERLESS_SOCIALACCOUNT_PROVIDERS
+            path: PAPERLESS_SOCIALACCOUNT_PROVIDERS
+        advancedMounts:
+          main:
+            paperless-ngx:
+              - path: /run/secrets/paperless
+                readOnly: true
       library:
         existingClaim: paperless-data-pvc
         advancedMounts:
