@@ -39,6 +39,18 @@ None — no PVCs.
 - **LAN targets are listed one by one** as `toCIDR` with a `/32`. The ISMS keeps the list of policies that may do so (`net_lan_egress_policies`).
 - **Every pod has rules for both directions.** To allow nothing, write one empty rule (`ingress: [{}]`). An empty list (`ingress: []`) is ignored by Cilium and leaves that direction open.
 
+## Encryption between nodes
+
+`encryption.type: wireguard` (`kubernetes/apps/kube-system/cilium/app/helmrelease.yaml`) encrypts pod traffic that leaves a node. Each agent creates its own key (again after a reboot) and publishes the public part on its `CiliumNode`; there is no secret to manage.
+
+- **Not encrypted:** traffic within a node, and traffic from or to node addresses and host-network pods. Kubernetes API, kubelet, etcd and Talos API use TLS of their own; metrics of host services and NFS do not.
+- **Port:** UDP 51871 between all nodes, see `docs/talos-firewall.md`. If it is blocked, pod traffic between nodes is lost, it does not fall back to plain text.
+- **MTU:** the default route in pods drops from 1500 to 1405. Cilium changes this in running pods too, no restart needed.
+- **Cost:** about 0.6 Gbit/s per connection between two workers instead of 3 to 8 (2026-12-30, idle host). WireGuard sends every packet on its own, the plain path hands large bundles to the virtual network card. The busiest pod needed 0.1 Gbit/s in the ten days before. Images and NFS do not take this path.
+- **While agents restart**, nodes with and without encryption talk in plain text to each other. Short interruptions are possible until both sides know the new key.
+- **Check:** `cilium-dbg status | grep Encryption` in an agent must show 6 peers (number of nodes minus one).
+- **Turn off:** set `encryption.enabled: false`; the agents restart one after the other.
+
 ## Known quirks
 - **Control-plane nodes could win a Service's L2-announcement lease despite never being able to host its backend pod.** Fixed in commit `c936e21` (2026-08-30): the `CiliumL2AnnouncementPolicy`'s `nodeSelector` (`kubernetes/apps/kube-system/cilium/app/networks.yaml`) only filtered by `kubernetes.io/os`, not against the `NoSchedule` taint on control-plane nodes. A control-plane node holding the lease answers ARP for the Service's IP but has no local endpoint for an `externalTrafficPolicy: Local` Service, silently blackholing all traffic to it — confirmed live via `mail/mailu`'s `mailu-front-webmail-lan` Service (lease on `k8s-cp-0`, backend pod on `k8s-wrk-1`). Cluster-wide bug affecting any Service using this policy, not Mailu-specific.
 - **cilium-agent ran with zero resource accounting until 2026-08-16.** `kubernetes/apps/kube-system/cilium/app/helmrelease.yaml` documents that no `resources` block existed for the agent DaemonSet before commit `7334b47` (`fix(cilium): add missing resource requests for the agent DaemonSet`), despite live usage of ~90m CPU / ~215Mi memory per node — a contributor to the control-plane memory-overcommit investigated the same day (see auto-memory `project_talos_1138_network_flapping`, not independently re-verified in this pass). The agent requests `cpu: 100m` / `memory: 256Mi` and, since 2026-10-26, has a `memory: 768Mi` limit (no CPU limit) to bound a runaway agent on a single physical host; the operator has its own requests and a `256Mi` memory limit.
