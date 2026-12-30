@@ -312,9 +312,11 @@ spec:
         - ports:
             - port: "10250"
               protocol: TCP
-    # Kubelet readiness/liveness probes (host network → host entity)
+    # Kubelet probes (host) and the admission webhooks for PrometheusRules and
+    # AlertmanagerConfigs, called by the API server
     - fromEntities:
         - host
+        - kube-apiserver
       toPorts:
         - ports:
             - port: "10250"
