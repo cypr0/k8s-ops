@@ -272,6 +272,8 @@ spec:
     # ── Init container: correct PVC ownership ─────────────────────────────
     initChownData:
       enabled: true
+      securityContext:
+        allowPrivilegeEscalation: false
       resources:
         requests:
           cpu: 10m

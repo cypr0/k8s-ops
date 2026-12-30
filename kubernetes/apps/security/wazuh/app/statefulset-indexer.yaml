@@ -20,7 +20,7 @@ spec:
         app: wazuh-indexer
     spec:
       automountServiceAccountToken: false
-      # No pod securityContext on purpose. The v5 image must start as root: it
+      # No runAsUser and no fsGroup on purpose. The v5 image must start as root: it
       # resolves the credentials and drops to uid 101 itself. fsGroup would make
       # its configuration group-writable, which it refuses.
       #
@@ -28,6 +28,9 @@ spec:
       # vm.max_map_count is set on every node by
       # talos/patches/all/50-sysctls.yaml, which is what makes the
       # baseline Pod Security level of this namespace possible.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         # The image accepts credentials and certificates only as regular files
         # owned by root, not as the symlinks of a Secret volume.

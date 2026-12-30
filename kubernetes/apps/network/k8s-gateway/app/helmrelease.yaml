@@ -52,13 +52,12 @@ spec:
         memory: 64Mi
       limits:
         memory: 128Mi
-    securityContext:
+    podSecurityContext:
       runAsNonRoot: true
-      runAsUser: 65534
-      runAsGroup: 65534
       seccompProfile:
         type: RuntimeDefault
-    containerSecurityContext:
+    # The chart sets runAsUser: 1000 here itself.
+    securityContext:
       allowPrivilegeEscalation: false
       readOnlyRootFilesystem: true
       capabilities:

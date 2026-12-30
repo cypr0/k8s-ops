@@ -34,6 +34,16 @@ spec:
             securityContext:
               runAsUser: 0
               runAsNonRoot: false
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - "ALL"
+                add:
+                  - "CHOWN"
+                  - "DAC_OVERRIDE"
+                  - "FOWNER"
+              seccompProfile:
+                type: RuntimeDefault
         containers:
           app:
             image:
@@ -76,8 +86,15 @@ spec:
                   periodSeconds: 10
                   failureThreshold: 6
             securityContext:
+              runAsNonRoot: true
               runAsUser: 1000
               runAsGroup: 1000
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - "ALL"
+              seccompProfile:
+                type: RuntimeDefault
     service:
       app:
         controller: elasticsearch

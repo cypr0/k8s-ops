@@ -77,12 +77,27 @@ spec:
                   periodSeconds: 5
                   failureThreshold: 3
             securityContext:
+              # Collabora isolates every document with file capabilities, which
+              # allowPrivilegeEscalation: false would disable.
+              runAsNonRoot: true
               runAsUser: 1001
               runAsGroup: 1001
+              seccompProfile:
+                type: RuntimeDefault
           languagetool:
             image:
               repository: collabora/languagetool
               tag: "6.8"
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 65534
+              runAsGroup: 65534
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - "ALL"
+              seccompProfile:
+                type: RuntimeDefault
             resources:
               requests:
                 cpu: 100m

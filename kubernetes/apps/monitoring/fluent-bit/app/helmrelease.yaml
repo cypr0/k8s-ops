@@ -103,12 +103,19 @@ spec:
       limits:
         memory: 256Mi
 
-    # Root is no longer strictly required (the syslog listeners and the
-    # container-log tail are gone, and 5170 is unprivileged), but the chart's
-    # DaemonSet still mounts /var/log. Left as-is deliberately; tightening it
-    # is a separate change that needs its own verification.
+    # Root: it reads the audit log and keeps its offset database in /var/log.
     podSecurityContext:
       runAsNonRoot: false
+      seccompProfile:
+        type: RuntimeDefault
+    # The audit log belongs to the API server's user, mode 0600.
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+          - "ALL"
+        add:
+          - "DAC_OVERRIDE"
 
     serviceMonitor:
       enabled: true

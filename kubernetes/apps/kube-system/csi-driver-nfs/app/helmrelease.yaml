@@ -37,12 +37,41 @@ spec:
                       - name: nfs
                         securityContext:
                           privileged: false
+                          allowPrivilegeEscalation: false
                         volumeMounts:
                           - mountPath: /var/lib/kubelet/pods
                             $patch: delete
+                      - name: csi-provisioner
+                        securityContext: &noEscalation
+                          allowPrivilegeEscalation: false
+                      - name: csi-resizer
+                        securityContext: *noEscalation
+                      - name: csi-snapshotter
+                        securityContext: *noEscalation
+                      - name: liveness-probe
+                        securityContext: *noEscalation
                     volumes:
                       - name: pods-mount-dir
                         $patch: delete
+          # The nfs container itself stays privileged (POA&M, CIS 5.2.2).
+          - target:
+              kind: DaemonSet
+              name: csi-nfs-node
+            patch: |
+              apiVersion: apps/v1
+              kind: DaemonSet
+              metadata:
+                name: csi-nfs-node
+              spec:
+                template:
+                  spec:
+                    containers:
+                      - name: liveness-probe
+                        securityContext:
+                          allowPrivilegeEscalation: false
+                      - name: node-driver-registrar
+                        securityContext:
+                          allowPrivilegeEscalation: false
   values:
     kubeletDir: /var/lib/kubelet
     controller:

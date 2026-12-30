@@ -44,6 +44,9 @@ spec:
                 path: /spec/template/spec/securityContext/fsGroup
   values:
     replicaCount: 1
+    securityContext:
+      seccompProfile:
+        type: RuntimeDefault
     image:
       registry: docker.io
       repository: library/nextcloud
@@ -61,12 +64,17 @@ spec:
         runAsGroup: 82
         runAsNonRoot: true
         readOnlyRootFilesystem: false
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - "ALL"
       extraInitContainers:
         - name: validate-subpaths
           image: busybox:1.38.0
           securityContext:
             runAsUser: 0
             runAsNonRoot: false
+            allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - "ALL"
@@ -106,6 +114,7 @@ spec:
           securityContext:
             runAsUser: 0
             runAsNonRoot: false
+            allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - "ALL"
@@ -369,6 +378,10 @@ spec:
         runAsGroup: 82
         runAsNonRoot: true
         readOnlyRootFilesystem: false
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - "ALL"
       resources:
         requests:
           cpu: 50m
@@ -399,6 +412,15 @@ spec:
       # Istverbrauch 5Mi: der Container ruft nur periodisch occ cron auf.
       # Gefunden durch den ISMS-Check container_memory_limits.
       sidecar:
+        # crond runs as root and starts the job as www-data.
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - "ALL"
+            add:
+              - "SETGID"
+              - "SETUID"
         resources:
           requests:
             cpu: 10m
