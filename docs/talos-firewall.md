@@ -13,6 +13,7 @@ per port and source in `talos/patches/{all,control-plane,worker}/70-firewall.yam
 | 10250 | kubelet | all | all nodes, pods |
 | 4240, 4244 | Cilium health, Hubble | all | all nodes, pods |
 | 9100, 9962-9965 | node-exporter, Cilium metrics | all | all nodes, pods |
+| 51871/udp | WireGuard between the nodes (Cilium) | all | all nodes |
 
 LoadBalancer IPs and NodePorts are not covered: Cilium redirects that traffic
 before it gets here. CiliumNetworkPolicies apply to it.
@@ -42,6 +43,8 @@ Talos restores the old rules after five minutes. Within that time check, with
 new connections: `talosctl version`, `kubectl get --raw /readyz` through the
 node, `kubectl logs` of a pod on it, `etcd status`, Prometheus `up == 0`. Then
 apply the same patch with `--mode=no-reboot`, and go on to the next node.
+Talos answers "Apply was skipped: no changes detected"; the rules are kept all the
+same. `talosctl get mc persistent` shows them only after this second step.
 A rule that goes away needs a document with `$patch: delete`.
 
 After a Talos config change, restart Spegel on that node (`docs/apps/zot.md`).
