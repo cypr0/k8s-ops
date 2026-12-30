@@ -61,8 +61,12 @@ spec:
             - port: "5001"
               protocol: TCP
     # Upstream pull when no peer has the layer
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"

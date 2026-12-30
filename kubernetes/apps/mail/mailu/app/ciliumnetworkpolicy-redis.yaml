@@ -22,4 +22,5 @@ spec:
   # No egress rules at all: this Redis only ever accepts connections, it
   # never initiates any (no DNS lookups, no upstream calls) — deny-all is
   # correct, not an oversight.
-  egress: []
+  egress:
+    - {}

@@ -11,7 +11,8 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: hermes-agent
-  ingress: []
+  ingress:
+    - {}
   egress:
     # DNS resolution
     - toEndpoints:
@@ -28,8 +29,12 @@ spec:
     # headless Chromium navigating to arbitrary sites -- port 80 for
     # plain-HTTP pages and http->https redirect chains (allow_private_urls:
     # false in config.yaml keeps the browser out of cluster-internal targets).
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"

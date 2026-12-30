@@ -7,7 +7,8 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: config-backup
-  ingress: []
+  ingress:
+    - {}
   egress:
     - toEndpoints:
         - matchLabels:
@@ -36,8 +37,12 @@ spec:
             - port: "443"
               protocol: TCP
     # S3 (Intercolo). The endpoint is a secret, hence no toFQDNs rule.
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"
@@ -51,7 +56,8 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: config-backup-pve
-  ingress: []
+  ingress:
+    - {}
   egress:
     - toEndpoints:
         - matchLabels:
@@ -71,8 +77,12 @@ spec:
             - port: "22"
               protocol: TCP
     # S3 (Intercolo), as above.
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"

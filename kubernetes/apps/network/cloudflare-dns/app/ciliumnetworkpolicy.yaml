@@ -9,6 +9,23 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: external-dns
+  ingress:
+    # Kubelet probes
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "7979"
+              protocol: TCP
+    # Prometheus metrics
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": monitoring
+            app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports:
+            - port: "7979"
+              protocol: TCP
   egress:
     - toEndpoints:
         - matchLabels:
@@ -23,8 +40,12 @@ spec:
     - toEntities:
         - kube-apiserver
     # Cloudflare API v4 (create/update/delete DNS records)
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"

@@ -84,8 +84,12 @@ spec:
             - port: "9200"
               protocol: TCP
     # Wazuh CTI (cti.wazuh.com): vulnerability feed.
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"
@@ -188,8 +192,12 @@ spec:
             - port: "10443"
               protocol: TCP
     # Wazuh CTI: since v5 the indexer downloads rules, decoders and IOCs itself.
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"

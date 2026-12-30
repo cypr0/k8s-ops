@@ -84,8 +84,12 @@ spec:
               protocol: TCP
     # Fetching the actual pages being scraped/searched is inherently
     # open-ended (any URL the agent asks it to fetch).
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"
@@ -106,7 +110,8 @@ spec:
     matchExpressions:
       - key: batch.kubernetes.io/job-name
         operator: Exists
-  ingress: []
+  ingress:
+    - {}
   egress:
     - toEndpoints:
         - matchLabels:

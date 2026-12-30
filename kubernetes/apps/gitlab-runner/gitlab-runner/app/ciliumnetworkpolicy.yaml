@@ -10,7 +10,8 @@ spec:
     matchLabels:
       app.kubernetes.io/name: gitlab-runner
   # Nothing connects to the manager (metrics are off).
-  ingress: []
+  ingress:
+    - {}
   egress:
     - toEndpoints:
         - matchLabels:
@@ -51,7 +52,8 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: gitlab-runner-job
-  ingress: []
+  ingress:
+    - {}
   egress:
     - toEndpoints:
         - matchLabels:

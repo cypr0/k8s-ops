@@ -24,7 +24,7 @@ Runs upstream `external-dns` against the Cloudflare API to keep public DNS recor
 | `kubernetes/apps/network/cloudflare-dns/app/helmrelease.yaml` | Chart values — provider, domain filters, sources, TXT registry, security context |
 | `kubernetes/apps/network/cloudflare-dns/app/ocirepository.yaml` | OCI chart source pin |
 | `kubernetes/apps/network/cloudflare-dns/app/secret.sops.yaml` | SOPS/age-encrypted `Secret` holding the Cloudflare API token |
-| `kubernetes/apps/network/cloudflare-dns/app/ciliumnetworkpolicy.yaml` | Egress-only policy: CoreDNS, kube-apiserver, Cloudflare API (443) |
+| `kubernetes/apps/network/cloudflare-dns/app/ciliumnetworkpolicy.yaml` | Ingress from kubelet probes and Prometheus (7979); egress: CoreDNS, kube-apiserver, Cloudflare API (443) |
 
 ## Secrets
 | ExternalSecret / Secret | Source | Consumed by |
@@ -35,7 +35,7 @@ Rotation goes through `sops` re-encryption of this file directly, not a 1Passwor
 
 ## Routing & access
 - No HTTPRoute of its own — not exposed to any Gateway.
-- The CNP defines **egress only** (no `ingress:` key at all) — allows CoreDNS (53/UDP+TCP), the `kube-apiserver` entity, and `world` on 443. No cluster-wide default-deny policy exists, so Prometheus's scrape reaches it unimpeded by absence of a competing rule, not by an explicit allow rule.
+- The CNP allows ingress on 7979 from kubelet probes and Prometheus, and egress to CoreDNS (53/UDP+TCP), the `kube-apiserver` entity and the internet on 443.
 - `--cloudflare-proxied` means every record this controller creates is proxied through Cloudflare's edge (orange-cloud), not DNS-only — required for the Cloudflare Tunnel CNAMEs to actually route traffic; manually flipping a created record to "DNS only" would break tunnel routing for that hostname.
 - `policy: sync` (vs `upsert-only`) means deleting an HTTPRoute or `DNSEndpoint` also deletes the corresponding Cloudflare record. `triggerLoopOnEvent: true` makes this near-immediate on k8s events rather than waiting for the full reconcile interval.
 - `txtOwnerId: default` + `txtPrefix: k8s.` is the ownership-registry pattern — TXT records prefixed `k8s.` mark which DNS records this `external-dns` instance owns, so `policy: sync` doesn't delete records it didn't create.
