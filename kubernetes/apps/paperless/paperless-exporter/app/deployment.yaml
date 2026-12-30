@@ -50,19 +50,16 @@ spec:
               value: "300"
             - name: PAPERLESS_HOST
               value: "http://paperless.paperless.svc.cluster.local:80"
-            - name: PAPERLESS_USER
-              valueFrom:
-                secretKeyRef:
-                  name: paperless-secret
-                  key: PAPERLESS_ADMIN_USER
-            - name: PAPERLESS_PASS
-              valueFrom:
-                secretKeyRef:
-                  name: paperless-secret
-                  key: PAPERLESS_ADMIN_PASSWORD
+            - name: PAPERLESS_USER_FILE
+              value: /etc/paperless/username
+            - name: PAPERLESS_PASS_FILE
+              value: /etc/paperless/password
           volumeMounts:
             - name: scripts
               mountPath: /scripts
+              readOnly: true
+            - name: credentials
+              mountPath: /etc/paperless
               readOnly: true
           # /healthz, never /metrics: a scrape makes two live API calls that
           # can take up to 20s, while the kubelet's default probe timeout is 1s.
@@ -90,6 +87,14 @@ spec:
           configMap:
             name: paperless-exporter
             defaultMode: 0555
+        - name: credentials
+          secret:
+            secretName: paperless-secret
+            items:
+              - key: PAPERLESS_ADMIN_USER
+                path: username
+              - key: PAPERLESS_ADMIN_PASSWORD
+                path: password
 ---
 apiVersion: v1
 kind: Service

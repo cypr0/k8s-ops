@@ -73,7 +73,17 @@ spec:
       userKey: GF_SECURITY_ADMIN_USER
       passwordKey: GF_SECURITY_ADMIN_PASSWORD
 
-    envFromSecret: grafana-secret
+    # Grafana reads every GF_*__FILE setting from the named file (CIS 5.4.1).
+    env:
+      GF_SECURITY_ADMIN_USER__FILE: /etc/secrets/grafana/GF_SECURITY_ADMIN_USER
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /etc/secrets/grafana/GF_SECURITY_ADMIN_PASSWORD
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID__FILE: /etc/secrets/grafana/GF_AUTH_GENERIC_OAUTH_CLIENT_ID
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET__FILE: /etc/secrets/grafana/GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET
+    extraSecretMounts:
+      - name: grafana-secret-files
+        secretName: grafana-secret
+        mountPath: /etc/secrets/grafana
+        readOnly: true
 
     deploymentStrategy:
       type: RollingUpdate
@@ -113,7 +123,7 @@ spec:
         enabled: "true"
         name: Authentik
         icon: signin
-        # client_id + client_secret injected via GF_AUTH_GENERIC_OAUTH_CLIENT_ID/SECRET env vars
+        # client_id + client_secret read from files, see GF_AUTH_GENERIC_OAUTH_*__FILE above
         # URLs without application slug per Authentik docs
         scopes: "openid profile email grafana"
         empty_scopes: "false"

@@ -10,7 +10,7 @@ A `Deployment` running `ghcr.io/xperimental/nextcloud-exporter` that scrapes Nex
 A second component, `nextcloud-stats-exporter`, used to sit alongside it: a CronJob that polled the same API every 15 minutes and bulk-indexed the result into OpenSearch for dashboards there. It was removed on 2026-09-20 with OpenSearch itself. Nothing was lost in terms of data — the Prometheus exporter above reads the same `serverinfo` endpoint; what went away is a second copy of it in a second store.
 
 ## Architecture at a glance
-- **Depends on:** Nextcloud's internal nginx Service (`nextcloud.nextcloud.svc.cluster.local:8080`); the `nextcloud-credentials` Secret, owned by the **nextcloud** app's own ExternalSecret (`kubernetes/apps/nextcloud/nextcloud/app/externalsecret.yaml`), not by this app; kube-dns.
+- **Depends on:** Nextcloud's internal nginx Service (`nextcloud.nextcloud.svc.cluster.local:8080`); its own ExternalSecret `nextcloud-exporter-config` (`kubernetes/apps/nextcloud/nextcloud-exporter/app/externalsecret.yaml`); kube-dns.
 - **Depended on by:** none at runtime. Prometheus (`ServiceMonitor`) and Grafana (a dashboard) consume its metrics, but nothing breaks if this app is down other than a metrics gap.
 
 ## Repo layout
@@ -25,7 +25,7 @@ A second component, `nextcloud-stats-exporter`, used to sit alongside it: a Cron
 ## Secrets
 | ExternalSecret | 1Password source | Consumed by |
 | --- | --- | --- |
-| `nextcloud-env` (owned by the `nextcloud` app, not this one) | item `nextcloud`, fields `NEXTCLOUD_ADMIN_USERNAME`/`NEXTCLOUD_ADMIN_PASSWORD`, templated into the `nextcloud-credentials` Secret as `ADMIN_USER`/`ADMIN_PASS` | the `nextcloud-exporter` container (`NEXTCLOUD_USERNAME`/`NEXTCLOUD_PASSWORD` env) |
+| `nextcloud-exporter-config` | item `nextcloud`, fields `NEXTCLOUD_ADMIN_USERNAME`/`NEXTCLOUD_ADMIN_PASSWORD` | rendered as the exporter's configuration file `/etc/nextcloud-exporter/config.yaml` |
 
 This app owns no ExternalSecret of its own.
 
@@ -39,7 +39,7 @@ This app owns no ExternalSecret of its own.
 No PVCs — stateless. Not part of any Velero/Kopia backup schedule; there's nothing here that needs restoring.
 
 ## Known quirks
-- The Kustomization deliberately has **no `dependsOn`** on the `nextcloud` Kustomization (`kubernetes/apps/nextcloud/nextcloud-exporter/ks.yaml`, comment + commit `f896f82`). It originally pointed at `flux-system/nextcloud`, which was wrong (the Kustomization lives in the `nextcloud` namespace) and would have blocked this app indefinitely whenever the `nextcloud` HelmRelease degraded — it was dropped since the exporter only needs the chart and the already-existing `nextcloud-credentials` Secret.
+- The Kustomization deliberately has **no `dependsOn`** on the `nextcloud` Kustomization (`kubernetes/apps/nextcloud/nextcloud-exporter/ks.yaml`, comment + commit `f896f82`). It originally pointed at `flux-system/nextcloud`, which was wrong (the Kustomization lives in the `nextcloud` namespace) and would have blocked this app indefinitely whenever the `nextcloud` HelmRelease degraded — it was dropped since the exporter only needs the chart and its own ExternalSecret.
 - The `ServiceMonitor` scrapes every 60s with a 30s timeout — longer than the stack's usual default — because the serverinfo API can take a couple of seconds to respond and a tight timeout was marking the target down.
 
 ## Common operations

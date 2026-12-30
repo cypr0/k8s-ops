@@ -8,7 +8,7 @@
 Synthetic uptime/health-check monitor for this cluster: polls a fixed list of internal service endpoints, three external hostnames and one public DNS record on a schedule, evaluates simple pass/fail conditions, and fires Pushover alerts on failure/recovery (`kubernetes/apps/monitoring/gatus/app/configmap.yaml`). It is the cluster's own "is anything down" dashboard, separate from Prometheus/Alertmanager's metric-threshold alerting — it tests reachability and response shape directly, the way a human would curl each app.
 
 ## Architecture at a glance
-- **Depends on:** ExternalSecrets `gatus-pushover` (Pushover alerting credentials) and `gatus-wazuh-liveness` → 1Password, CoreDNS (DNS resolution/rewrites for the external checks — see Known quirks), and per the Flux Kustomization, `kube-prometheus-stack` and `external-secrets-stores` must be ready first (`kubernetes/apps/monitoring/gatus/ks.yaml` `spec.dependsOn`). No CNPG/S3 dependency of its own — SQLite is local, not a shared database.
+- **Depends on:** ExternalSecret `gatus-secret-config` (Pushover credentials, Wazuh check) → 1Password, CoreDNS (DNS resolution/rewrites for the external checks — see Known quirks), and per the Flux Kustomization, `kube-prometheus-stack` and `external-secrets-stores` must be ready first (`kubernetes/apps/monitoring/gatus/ks.yaml` `spec.dependsOn`). No CNPG/S3 dependency of its own — SQLite is local, not a shared database.
 - **Depended on by:** nothing except Grafana's Gatus dashboard (`kubernetes/apps/monitoring/grafana/dashboards/observability/gatus.json`). It is a pure observer; every dependency arrow in this doc points *away* from Gatus, toward the things it checks.
 
 ## Repo layout
@@ -25,10 +25,9 @@ Synthetic uptime/health-check monitor for this cluster: polls a fixed list of in
 ## Secrets
 | ExternalSecret | 1Password source | Consumed by |
 | --- | --- | --- |
-| `gatus-pushover` (`kubernetes/apps/monitoring/gatus/app/externalsecret.yaml`) | `pushover` item, fields `GATUS_PUSHOVER_API_TOKEN` and `PUSHOVER_USER_KEY` | Container env, via `envFrom.secretRef.name: gatus-pushover` (`helmrelease.yaml`) — expanded by Gatus itself at runtime inside `configmap.yaml`'s `alerting.pushover` block |
-| `gatus-wazuh-liveness` (`kubernetes/apps/monitoring/gatus/app/externalsecret.yaml`) | item `isms-collector`, field `siem_liveness_password` only | Rendered as `WAZUH_LIVENESS_AUTH` (basic auth of the indexer user `siem-liveness`), used by the Wazuh Alert Flow check |
+| `gatus-secret-config` (`kubernetes/apps/monitoring/gatus/app/externalsecret.yaml`) | `pushover` item, fields `GATUS_PUSHOVER_API_TOKEN` and `PUSHOVER_USER_KEY`; item `isms-collector`, field `siem_liveness_password` only | Mounted as `/config/secrets.yaml`: the Pushover credentials and the whole "Wazuh Event Flow" check, whose request carries a password |
 
-The Pushover placeholders in `configmap.yaml` are written as `$${GATUS_PUSHOVER_API_TOKEN}` (double `$`), not `${...}` — this is deliberate escaping so Flux's `postBuild` variable substitution leaves the literal placeholder alone for Gatus to expand at runtime, rather than silently substituting it to an empty string (see Known quirks).
+`GATUS_CONFIG_PATH` is the directory `/config`, so Gatus merges `config.yaml` (ConfigMap) with `secrets.yaml` (Secret). Maps are merged and lists are appended, but a plain value that is defined in both files stops Gatus from starting. A literal `$` in either file has to be written as `$$`, because Gatus expands environment variables (and as `$$$$` in the ConfigMap, which Flux substitutes first).
 
 ## Routing & access
 - Exposed only via `envoy-internal` (`network` namespace, `https` section) at `status.${SECRET_DOMAIN}` — no public attachment (`httproute.yaml`). No SSO/OIDC in front of it; the internal-only network path is the sole access control.
@@ -62,7 +61,7 @@ Grounded in `kubernetes/apps/monitoring/gatus/app/configmap.yaml`, grouped as it
 - Add/change a monitored endpoint: edit the `endpoints` list in `kubernetes/apps/monitoring/gatus/app/configmap.yaml`, commit, push — Reloader restarts the pod automatically once the ConfigMap change lands; add matching CNP egress here and CNP ingress on the target if it's a new namespace/port.
 - Upgrade chart version: bump `spec.ref.tag` in `ocirepository.yaml` (this HelmRelease uses `chartRef`, not `spec.chart.spec.version`).
 - Force reconcile: `flux reconcile helmrelease gatus -n monitoring`.
-- Rotate Pushover credentials: update the `pushover` 1Password item, then `kubectl annotate externalsecret gatus-pushover -n monitoring force-sync=$(date +%s)` (or wait out the refresh interval) — Reloader picks up the resulting Secret change automatically.
+- Rotate Pushover credentials: update the `pushover` 1Password item, then `kubectl annotate externalsecret gatus-secret-config -n monitoring force-sync=$(date +%s)` (or wait out the refresh interval) — Reloader picks up the resulting Secret change automatically.
 - View the live status page: `https://status.${SECRET_DOMAIN}` — reachable only from inside the LAN/cluster network, not from the public internet.
 
 ## TODOs / unknowns

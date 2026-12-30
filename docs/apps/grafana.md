@@ -29,7 +29,7 @@ See **Dashboards** below for how they are wired and, more importantly, how to ch
 ## Secrets
 | ExternalSecret | 1Password item / fields | Consumed by |
 | --- | --- | --- |
-| `grafana-secret` (`kubernetes/apps/monitoring/grafana/app/externalsecret.yaml`) | Item `grafana`: `GRAFANA_ADMIN_USER` → `GF_SECURITY_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD` → `GF_SECURITY_ADMIN_PASSWORD`, `GRAFANA_OPENID_CLIENT_ID` → `GF_AUTH_GENERIC_OAUTH_CLIENT_ID`, `GRAFANA_OPENID_CLIENT_SECRET` → `GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET` | `admin.existingSecret`/`envFromSecret: grafana-secret` in `helmrelease.yaml`; reloaded on change via the `secret.reloader.stakater.com/reload: grafana-secret` pod annotation |
+| `grafana-secret` (`kubernetes/apps/monitoring/grafana/app/externalsecret.yaml`) | Item `grafana`: `GRAFANA_ADMIN_USER` → `GF_SECURITY_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD` → `GF_SECURITY_ADMIN_PASSWORD`, `GRAFANA_OPENID_CLIENT_ID` → `GF_AUTH_GENERIC_OAUTH_CLIENT_ID`, `GRAFANA_OPENID_CLIENT_SECRET` → `GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET` | Files under `/etc/secrets/grafana`, named by the `GF_*__FILE` variables in `helmrelease.yaml`; reloaded on change via the `secret.reloader.stakater.com/reload: grafana-secret` pod annotation |
 
 The same 1Password item `grafana` is read a second time, independently, by Authentik's own ExternalSecret `authentik-grafana-oidc` (`kubernetes/apps/security/authentik/app/externalsecret-grafana-oidc.yaml`) to populate the matching OAuth2 provider's client id/secret on the Authentik side (`kubernetes/apps/security/authentik/app/blueprints/01-grafana-oidc.yaml`). Both ExternalSecrets must stay in sync since they source the same credential pair for opposite ends of the OIDC handshake.
 

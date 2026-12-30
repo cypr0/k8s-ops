@@ -22,25 +22,20 @@ spec:
       nextcloud-exporter:
         replicas: 1
         strategy: RollingUpdate
+        annotations:
+          reloader.stakater.com/auto: "true"
         containers:
           app:
             image:
               repository: ghcr.io/xperimental/nextcloud-exporter
               tag: 0.9.2
+            # Username and password come from this file (externalsecret.yaml).
+            args:
+              - --config-file=/etc/nextcloud-exporter/config.yaml
             env:
               # serverinfo API reached via the internal nginx service (verified
               # HTTP 200 with these admin creds — no trusted-domain issue).
               NEXTCLOUD_SERVER: http://nextcloud.nextcloud.svc.cluster.local:8080
-              NEXTCLOUD_USERNAME:
-                valueFrom:
-                  secretKeyRef:
-                    name: nextcloud-credentials
-                    key: ADMIN_USER
-              NEXTCLOUD_PASSWORD:
-                valueFrom:
-                  secretKeyRef:
-                    name: nextcloud-credentials
-                    key: ADMIN_PASS
             probes:
               liveness:
                 enabled: true
@@ -90,6 +85,13 @@ spec:
               - matchExpressions:
                   - key: node-role.kubernetes.io/control-plane
                     operator: DoesNotExist
+    persistence:
+      config:
+        type: secret
+        name: nextcloud-exporter-config
+        globalMounts:
+          - path: /etc/nextcloud-exporter
+            readOnly: true
     service:
       app:
         controller: nextcloud-exporter

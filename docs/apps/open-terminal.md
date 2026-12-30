@@ -25,7 +25,7 @@ A single-container shell sandbox (`ghcr.io/open-webui/open-terminal`) that Open 
 ## Secrets
 | ExternalSecret | 1Password source | Consumed by |
 | --- | --- | --- |
-| `open-terminal` → target Secret `open-terminal-secret` | Item `open-terminal`, field `API_KEY`, templated into key `OPEN_TERMINAL_API_KEY` | Injected via `envFrom` into the `app` container. Per the ExternalSecret's own comment, the *same* value must also be pasted manually, once, into Open WebUI's Admin Settings → Integrations → Open Terminal — this is not automated anywhere in the repo, so it's a manual step to redo if the 1Password value ever rotates. |
+| `open-terminal` → target Secret `open-terminal-secret` | Item `open-terminal`, field `API_KEY`, templated into key `OPEN_TERMINAL_API_KEY` | Mounted as a file that only root can read (the terminal users share the container), named by `OPEN_TERMINAL_API_KEY_FILE`. Per the ExternalSecret's own comment, the *same* value must also be pasted manually, once, into Open WebUI's Admin Settings → Integrations → Open Terminal — this is not automated anywhere in the repo, so it's a manual step to redo if the 1Password value ever rotates. |
 
 ## Routing & access
 - No HTTPRoute — this app is not reachable from outside the cluster at all, by design (confirmed by the CiliumNetworkPolicy's ingress rule restricting to `open-webui`/`open-webui` pods and Gatus).

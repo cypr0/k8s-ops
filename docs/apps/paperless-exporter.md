@@ -22,7 +22,7 @@ Exposes Paperless-ngx's REST API statistics (`/api/statistics/`, `/api/status/`)
 ## Secrets
 | ExternalSecret | 1Password item/field | Consumer |
 | --- | --- | --- |
-| (none — reuses existing secret) | `paperless-secret` item, fields `PAPERLESS_ADMIN_USER` and `PAPERLESS_ADMIN_PASSWORD` | Deployment env vars `PAPERLESS_USER` and `PAPERLESS_PASS`, used for HTTP Basic auth against the Paperless API |
+| (none — reuses existing secret) | `paperless-secret` item, fields `PAPERLESS_ADMIN_USER` and `PAPERLESS_ADMIN_PASSWORD` | Files `/etc/paperless/username` and `/etc/paperless/password`, read on every call and used for HTTP Basic auth against the Paperless API |
 
 The exporter does not provision its own ExternalSecret; it reads the same `paperless-secret` that the main Paperless app already owns.
 

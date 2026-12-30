@@ -30,9 +30,6 @@ data:
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     HOST = os.environ["PAPERLESS_HOST"].rstrip("/")
-    AUTH = base64.b64encode(
-        f"{os.environ['PAPERLESS_USER']}:{os.environ['PAPERLESS_PASS']}".encode()
-    ).decode()
     TIMEOUT = float(os.environ.get("TIMEOUT_SECONDS", "10"))
     # Two live API calls per scrape are slow and hit Paperless directly. Serving
     # a cached body for this long keeps a burst of scrapes -- or a second
@@ -47,8 +44,17 @@ data:
     # than silently reading as healthy.
     STATUS_VALUES = {"OK": 1, "HEALTHY": 1, "WARNING": 0, "ERROR": -1}
 
+    def credential(name):
+        with open(os.environ[name + "_FILE"], encoding="utf-8") as f:
+            return f.read().rstrip("\r\n")
+
+    def auth():
+        # Read on every call, so a rotated password needs no restart.
+        pair = f"{credential('PAPERLESS_USER')}:{credential('PAPERLESS_PASS')}"
+        return base64.b64encode(pair.encode()).decode()
+
     def api(path):
-        req = urllib.request.Request(HOST + path, headers={"Authorization": f"Basic {AUTH}"})
+        req = urllib.request.Request(HOST + path, headers={"Authorization": f"Basic {auth()}"})
         with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
             return json.loads(r.read())
 

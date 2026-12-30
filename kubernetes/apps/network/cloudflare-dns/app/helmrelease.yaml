@@ -12,11 +12,20 @@ spec:
     fullnameOverride: *app
     provider: cloudflare
     env:
+      # A path, not the token (CIS 5.4.1): external-dns reads the file itself.
       - name: CF_API_TOKEN
-        valueFrom:
-          secretKeyRef:
-            name: &secret cloudflare-dns-secret
-            key: api-token
+        value: file:/etc/cloudflare/api-token
+    extraVolumes:
+      - name: cloudflare-token
+        secret:
+          secretName: &secret cloudflare-dns-secret
+          items:
+            - key: api-token
+              path: api-token
+    extraVolumeMounts:
+      - name: cloudflare-token
+        mountPath: /etc/cloudflare
+        readOnly: true
     extraArgs:
       - --cloudflare-dns-records-per-page=1000
       - --cloudflare-proxied
