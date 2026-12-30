@@ -97,6 +97,14 @@ spec:
         # container_memory_limits.
         install:
           enabled: true
+          securityContext: &falcoctl
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - "ALL"
           resources:
             requests:
               cpu: 10m
@@ -105,6 +113,7 @@ spec:
               memory: 128Mi
         follow:
           enabled: true
+          securityContext: *falcoctl
           resources:
             requests:
               cpu: 10m
@@ -279,6 +288,8 @@ spec:
 
     podSecurityContext:
       runAsNonRoot: false # Falco needs root for eBPF
+      seccompProfile:
+        type: RuntimeDefault
     containerSecurityContext:
       privileged: false
       capabilities:

@@ -39,6 +39,8 @@ spec:
         runAsNonRoot: false
         runAsUser: 0
         runAsGroup: 0
+        seccompProfile:
+          type: RuntimeDefault
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -57,6 +59,11 @@ spec:
             image:
               repository: ghcr.io/immich-app/immich-server
               tag: v4.0.1
+            securityContext: &restricted
+              allowPrivilegeEscalation: false
+              capabilities:
+                drop:
+                  - "ALL"
             resources:
               requests:
                 cpu: 100m
@@ -85,6 +92,7 @@ spec:
             image:
               repository: ghcr.io/immich-app/immich-machine-learning
               tag: v4.0.1
+            securityContext: *restricted
             resources:
               requests:
                 cpu: 15m

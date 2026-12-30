@@ -26,6 +26,19 @@ spec:
     - --lock_on_hashtags
     - --requirepass=$(DRAGONFLY_PASSWORD)
     - --default_lua_flags=allow-undeclared-keys
+  # The image starts as root only to switch to this user (999, "dfly").
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    fsGroup: 999
+    seccompProfile:
+      type: RuntimeDefault
+  containerSecurityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - "ALL"
   resources:
     requests:
       cpu: 100m

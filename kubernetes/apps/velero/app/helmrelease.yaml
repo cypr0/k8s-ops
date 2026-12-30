@@ -84,6 +84,20 @@ spec:
         volumeMounts:
           - mountPath: /target
             name: plugins
+        securityContext: &restricted
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+              - "ALL"
+
+    # Server only; Velero passes both on to the kopia maintenance Jobs.
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 1002
+      runAsGroup: 1000
+      seccompProfile:
+        type: RuntimeDefault
+    containerSecurityContext: *restricted
 
     credentials:
       useSecret: true
@@ -114,8 +128,11 @@ spec:
       defaultVolumesToFsBackup: true
 
     nodeAgent:
+      # Root: it reads and restores the files of every volume.
       podSecurityContext:
         runAsUser: 0
+        seccompProfile:
+          type: RuntimeDefault
       resources:
         requests:
           cpu: 50m

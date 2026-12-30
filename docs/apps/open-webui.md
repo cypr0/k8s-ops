@@ -118,7 +118,7 @@ The Authentik side of this is `kubernetes/apps/security/authentik/app/blueprints
 
 ## Storage
 - `open-webui-data-pvc` (`pvc.yaml`): `ReadWriteMany`, `zfs-nfs` StorageClass, 50Gi, mounted at `/data` with `subPath: data`. Also used for the HuggingFace/sentence-transformers embedding cache (`HF_HOME`/`SENTENCE_TRANSFORMERS_HOME: /data/cache/huggingface`).
-- The `app` container runs as root (`runAsNonRoot: false`, `runAsUser/Group: 0`) so the NFS-backed PVC is writable — `csi-driver-nfs` doesn't enforce `fsGroup` (`helmrelease.yaml`).
+- The `app` container runs as root (`runAsNonRoot: false`, `runAsUser/Group: 0`) so the NFS-backed PVC is writable — `csi-driver-nfs` doesn't enforce `fsGroup` (`helmrelease.yaml`). Without any capability since 2026-12-30.
 - Single replica, `Recreate` strategy — no concurrent writers to the PVC.
 - Covered by Velero: included in `includedNamespaces` on `schedule-daily.yaml`, `schedule-weekly.yaml`, and `schedule-monthly.yaml` (`kubernetes/apps/velero/schedules/`). A weekly restore test rotates through the backed-up namespaces (`docs/apps/velero.md`, Restore test).
 

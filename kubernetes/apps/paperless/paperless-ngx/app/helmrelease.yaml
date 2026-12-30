@@ -39,6 +39,11 @@ spec:
               repository: ghcr.io/paperless-ngx/paperless-ngx
               # renovate: datasource=docker depName=ghcr.io/paperless-ngx/paperless-ngx
               tag: 3.6.3
+            # Starts as root and switches to USERMAP_UID.
+            securityContext:
+              allowPrivilegeEscalation: false
+              seccompProfile:
+                type: RuntimeDefault
             env:
               # The image's init step turns every PAPERLESS_*_FILE into the
               # setting itself (CIS 5.4.1). A shell from `kubectl exec` does not

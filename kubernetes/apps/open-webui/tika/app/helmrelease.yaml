@@ -43,10 +43,13 @@ spec:
               allowPrivilegeEscalation: false
               readOnlyRootFilesystem: true
               capabilities:
-                drop: ["ALL"]
+                drop:
+                  - "ALL"
               runAsUser: 35002
               runAsGroup: 35002
               runAsNonRoot: true
+              seccompProfile:
+                type: RuntimeDefault
 
     service:
       app:

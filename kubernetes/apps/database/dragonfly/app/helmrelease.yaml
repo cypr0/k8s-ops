@@ -17,6 +17,18 @@ spec:
     remediation:
       strategy: rollback
       retries: 3
+  # The chart has no value for the seccomp profile.
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              kind: Deployment
+              name: dragonfly-operator
+            patch: |
+              - op: add
+                path: /spec/template/spec/securityContext/seccompProfile
+                value:
+                  type: RuntimeDefault
   values:
     # Unter manager, nicht auf oberster values-Ebene: das Chart liest
     # .Values.manager.resources und .Values.rbacProxy.resources. Auf der

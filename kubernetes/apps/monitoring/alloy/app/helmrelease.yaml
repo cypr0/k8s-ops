@@ -24,7 +24,21 @@ spec:
       retries: 3
       strategy: rollback
   values:
+    # Reads logs and events through the Kubernetes API only, so it needs no root
+    # (473 is the image's user "alloy").
+    global:
+      podSecurityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
     alloy:
+      securityContext:
+        runAsUser: 473
+        runAsGroup: 473
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - "ALL"
       # Unter alloy.resources, nicht auf oberster values-Ebene: das Chart
       # liest .Values.alloy.resources. Eine Ebene hoeher landeten die Werte
       # nirgends -- der laufende Container hatte resources: {} und damit kein
@@ -161,6 +175,13 @@ spec:
     # Hauptcontainer. Beide muessen gesetzt sein, sonst bleibt je einer ohne
     # Limit.
     configReloader:
+      securityContext:
+        runAsUser: 65534
+        runAsGroup: 65534
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - "ALL"
       resources:
         requests:
           cpu: 10m

@@ -39,7 +39,7 @@ No PVC. Runs as a DaemonSet with the chart's default hostPath log mounts; the au
 
 ## Known quirks
 - **Talos is by far the loudest log source in the cluster** — roughly 175 records/second sustained, measured via `fluentbit_input_records_total`. That is more than every pod in the cluster combined. Worth revisiting what Talos is actually emitting before adding retention anywhere downstream.
-- **`runAsNonRoot: false` is still set.** The comment in `helmrelease.yaml` justifying it predates the audit tail; whether reading the audit log needs root has not been verified, so tighten it only with a test.
+- **Runs as root with one capability, `DAC_OVERRIDE`.** The audit log belongs to the API server's user (65534, mode 0600, directory 0700) and the offset database lies in `/var/log`, which belongs to root (checked 2026-12-30).
 - **A UDP output can go dead silently** when the Wazuh manager pod is replaced (2026-10-11 to 10-17). The `FluentBitOutputStalled` alert (`kubernetes/apps/monitoring/kube-prometheus-stack/app/prometheusrule.yaml`) watches for it; restart the DaemonSet.
 - **`extraPorts` needs an explicit `port`:** the chart's Service template fails Helm validation ("port: Invalid value: 0") if `extraPorts` entries omit `port` — fixed in `fa511c2`, documented inline just above the `extraPorts` block.
 - **No explicit `chart.spec.sourceRef.namespace`, on purpose.** Spelling it out silently stops Renovate from detecting the chart for updates — the same trap that hid version bumps for authentik, falco and kubescape (see the note in the HelmRelease).

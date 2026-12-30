@@ -80,6 +80,8 @@ spec:
               runAsNonRoot: false
               runAsUser: 0
               runAsGroup: 0
+              seccompProfile:
+                type: RuntimeDefault
 
     defaultPodOptions:
       affinity:

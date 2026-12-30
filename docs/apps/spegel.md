@@ -35,7 +35,7 @@ None — no `externalsecret*.yaml` in `kubernetes/apps/kube-system/spegel/app/`.
 - Not in Velero/Kopia scope, and shouldn't need to be: it's a rebuildable local cache, not source-of-truth data.
 
 ## Known quirks
-- **`containerSecurityContext` value is silently dropped — the key is wrong.** `helmrelease.yaml` sets `containerSecurityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}`, but chart 0.7.4's `templates/daemonset.yaml` reads `.Values.securityContext` for the container, not `.Values.containerSecurityContext` (verified against the pulled chart template, and against the live DaemonSet: `kubectl get daemonset -n kube-system spegel -o jsonpath='{.spec.template.spec.containers[0].securityContext}'` returns only `{"readOnlyRootFilesystem":true}` — the chart's own default, with none of the values from `helmrelease.yaml` applied). `podSecurityContext` (pod-level `seccompProfile`) uses the correct key and *is* applied. Net effect: not a live security gap on its own, but the intended `allowPrivilegeEscalation: false` / capability drop is currently a no-op. Not fixed here per campaign rule — surfaced for a follow-up: rename to `securityContext` in `helmrelease.yaml`.
+- **Runs as root, but without capabilities:** it writes Talos' containerd registry config and uses containerd's socket, both owned by root. The chart's key is `securityContext`; until 2026-12-30 the values used `containerSecurityContext`, which the chart ignores.
 - **`containerdRegistryConfigPath` is overridden for Talos.** Chart default is `/etc/containerd/certs.d`; the repo sets `/etc/cri/conf.d/hosts`, matching Talos's CRI plugin config layout (`talos/patches/all/40-files.yaml` writes into `/etc/cri/conf.d/`) rather than upstream containerd's default cert.d path. Without this override the mirror config Spegel writes would land somewhere Talos's containerd never reads, and the whole mechanism would silently no-op.
 - **`hostPort` overridden from the chart default (30020) to 29999**. Reason for that specific value isn't recorded anywhere in the repo — see TODOs.
 - DaemonSet, not a Deployment (chart-inherent, confirmed live) — not a candidate for HPA/VPA scaling knobs; one pod per node is the whole point of the P2P design.
@@ -47,4 +47,3 @@ None — no `externalsecret*.yaml` in `kubernetes/apps/kube-system/spegel/app/`.
 
 ## TODOs / unknowns
 - Why `hostPort: 29999` specifically (vs. chart default 30020) isn't documented anywhere in the repo — no commit message or comment explains it. Possible port-conflict avoidance, but unverified; don't guess further without asking the operator.
-- The `containerSecurityContext` → `securityContext` key-name bug above is unfixed as of this doc; tracked here as a pointer for whoever picks it up next.

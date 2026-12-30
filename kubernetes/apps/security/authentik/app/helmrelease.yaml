@@ -135,21 +135,15 @@ spec:
         secret.reloader.stakater.com/reload: "authentik-secret,authentik-grafana-oidc,authentik-paperless-oidc,authentik-open-webui-oidc,authentik-nextcloud-oidc,authentik-immich-oidc,authentik-gitlab-oidc,authentik-pushover,authentik-opnsense-ldap"
       deploymentStrategy:
         type: RollingUpdate
-      podSecurityContext:
+      # Pod level, needed so the image's user (gid 1000) can read the files in
+      # /run/authentik-secrets (root-owned, 0440).
+      securityContext:
+        fsGroup: 1000
         runAsNonRoot: true
         runAsUser: 1000
         runAsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
-      containerSecurityContext:
-        allowPrivilegeEscalation: false
-        capabilities:
-          drop:
-            - "ALL"
-      # Pod level, needed so the image's user (gid 1000) can read the files in
-      # /run/authentik-secrets (root-owned, 0440).
-      securityContext:
-        fsGroup: 1000
       # Secrets are files, not environment variables (CIS 5.4.1). authentik
       # resolves "file://<path>" in every setting itself; blueprints read
       # theirs with !File. All other settings are plain values here, because
@@ -260,6 +254,11 @@ spec:
     authentik:
       enabled: false
     server:
+      containerSecurityContext: &restricted
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop:
+            - "ALL"
       autoscaling:
         enabled: true
         minReplicas: 1
@@ -300,6 +299,7 @@ spec:
         enabled: true
         minAvailable: 1
     worker:
+      containerSecurityContext: *restricted
       autoscaling:
         enabled: true
         minReplicas: 1
@@ -346,6 +346,7 @@ spec:
           mountPath: /certs/ldap-tls
           readOnly: true
     geoip:
+      containerSecurityContext: *restricted
       # Was temporarily disabled 2026-08-16 after the sidecar's geoipupdate
       # container crash-looped on "429 LIMIT_EXCEEDED: Daily GeoIP database
       # download limit reached" -- almost certainly triggered by that

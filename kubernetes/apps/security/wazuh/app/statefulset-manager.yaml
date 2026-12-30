@@ -29,6 +29,9 @@ spec:
     spec:
       automountServiceAccountToken: false
       # Starts as root, no fsGroup: see statefulset-indexer.yaml.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         - name: install-files
           image: wazuh/wazuh-manager:5.0.0

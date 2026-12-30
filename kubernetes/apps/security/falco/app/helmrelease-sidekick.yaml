@@ -72,7 +72,7 @@ spec:
       seccompProfile:
         type: RuntimeDefault
 
-    containerSecurityContext:
+    securityContext:
       allowPrivilegeEscalation: false
       readOnlyRootFilesystem: true
       capabilities:

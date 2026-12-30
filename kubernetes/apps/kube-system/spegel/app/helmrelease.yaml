@@ -26,7 +26,11 @@ spec:
     podSecurityContext:
       seccompProfile:
         type: RuntimeDefault
-    containerSecurityContext:
+    # Runs as root: it writes Talos' containerd registry config and uses
+    # containerd's socket, both owned by root.
+    securityContext:
+      readOnlyRootFilesystem: true
       allowPrivilegeEscalation: false
       capabilities:
-        drop: ["ALL"]
+        drop:
+          - "ALL"

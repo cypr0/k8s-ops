@@ -26,6 +26,9 @@ spec:
           - name: ndots
             value: "1"
       # Starts as root, no fsGroup: see statefulset-indexer.yaml.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       initContainers:
         # The entrypoint writes into opensearch_dashboards.yml and creates the
         # keystore next to it, so the configuration directory has to be a

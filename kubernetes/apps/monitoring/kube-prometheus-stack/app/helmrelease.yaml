@@ -89,6 +89,7 @@ spec:
     # Alertmanager — config from ExternalSecret
     alertmanager:
       alertmanagerSpec:
+        automountServiceAccountToken: false
         configSecret: alertmanager-pushover
         resources:
           requests:
