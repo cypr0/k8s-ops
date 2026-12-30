@@ -137,9 +137,6 @@ pve_zfs:
   rpool/crypt/vms: {}
   rpool/data: {}
   rpool/isos: {quota: "53687091200", compression: lz4, atime: "off"}
-  # The unencrypted NFS data from before 2026-12-29, until it is deleted.
-  rpool/k8s: {mountpoint: none, compression: lz4, atime: "off", xattr: sa}
-  rpool/k8s/paperless-consume: {}
   rpool/var-lib-vz: {mountpoint: /var/lib/vz}
 
 # Who may do what in Proxmox VE. The groups come from authentik at login, so

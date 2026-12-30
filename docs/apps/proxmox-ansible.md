@@ -456,11 +456,12 @@ machine: the SSH host key lies on the unencrypted part, so they could pose as th
    address from home.
 6. `pve-crypt-move verify`, and update `pve-audit` (the disks' storage, `pve_zfs`). With the sandbox stopped, recreate
    its cloud-init drive on `zfs-crypt`.
-7. Only after that delete the old NFS data (`rpool/k8s`) and its snapshots. The empty storages `zfs-k8s` and `zfs-vms`
-   went on 2026-12-29.
+7. Only after that, and after a complete Velero backup, delete the old NFS data: `zfs destroy -rv rpool/k8s`, then
+   `zpool trim rpool`, because deleting only frees the blocks. Done on 2026-12-30; the empty storages `zfs-k8s` and
+   `zfs-vms` went the day before.
 
-**Back to the old NFS data** after the reboot (loses what was written since): `zfs set -u mountpoint=none
-rpool/crypt/k8s`, `zfs set -u mountpoint=/rpool/k8s-rwx rpool/k8s`, reboot.
+**Back to the old NFS data** after the reboot, only while `rpool/k8s` still exists (loses what was written since): `zfs set
+-u mountpoint=none rpool/crypt/k8s`, `zfs set -u mountpoint=/rpool/k8s-rwx rpool/k8s`, reboot.
 
 **Not while it runs:** the first attempt (2026-12-29) wanted to swap the mount points under running VMs. The host refused
 to unmount `rpool/k8s` as busy, although NFS was stopped and `fuser` showed no process; the cause was not found. Hence
