@@ -191,9 +191,12 @@ modifier_rules() {
   #     container (Velero puts it first) -- app init containers would run
   #     with restored secrets and fail without network
   #  4. the same pods: the verifier, with every backed-up volume read-only
+  # DAC_OVERRIDE lets the verifier read files of any owner. DAC_READ_SEARCH
+  # would be narrower, but PodSecurity "baseline" does not allow it; the
+  # read-only mounts keep it from writing.
   jq -n --argjson pvbs "$1" --arg image "$2" --rawfile verify /config/verify.sh '
     def sc: {runAsUser: 0, runAsNonRoot: false, allowPrivilegeEscalation: false, readOnlyRootFilesystem: true,
-             capabilities: {drop: ["ALL"], add: ["DAC_READ_SEARCH"]}, seccompProfile: {type: "RuntimeDefault"}};
+             capabilities: {drop: ["ALL"], add: ["DAC_OVERRIDE"]}, seccompProfile: {type: "RuntimeDefault"}};
     def ctr($mounts): {name: "verify", image: $image, command: ["sh", "-c", $verify],
       volumeMounts: [$mounts[] | {name: ., mountPath: ("/restore/" + .), readOnly: true}],
       resources: {requests: {cpu: "10m", memory: "16Mi"}, limits: {memory: "256Mi"}}, securityContext: sc};

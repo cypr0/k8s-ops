@@ -68,7 +68,7 @@ spec:
                 - name: HOME
                   value: /tmp
                 - name: ISMS_TOOLING_COMMIT
-                  value: &tooling 728d2dcf8c1088f29bfdb6f9863ca2ef2f3b84b7
+                  value: &tooling 8126c2eb7369bf593f96a51ceb1625de2bc0c503
               securityContext: &sc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true

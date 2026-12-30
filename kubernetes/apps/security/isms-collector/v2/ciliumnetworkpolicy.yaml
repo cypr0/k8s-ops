@@ -31,7 +31,7 @@ spec:
               protocol: TCP
             - port: "10255"
               protocol: TCP
-    # loki-query: one LogQL count per node, no log lines.
+    # loki-query: LogQL counts per node and per CoreDNS pod, no log lines.
     - toEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": monitoring
