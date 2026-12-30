@@ -49,7 +49,7 @@ spec:
         # ruleset/ needs no bump: the ConfigMap's name changes with it.
         # 13: isms-collector may read the workstation inventory.
         # 14: isms-collector may read the Kubernetes audit events.
-        setup-version: "14"
+        setup-version: "15"
       labels:
         # Lets the manager's CiliumNetworkPolicy admit this Job on 55000
         # without opening the port to every Job in the namespace.
@@ -131,7 +131,7 @@ spec:
             # role's document-level security admits only these (and the
             # CoreDNS receipt counters).
             - name: ISMS_AGENT_NAMES
-              value: "proxmox.${SECRET_DOMAIN},secsrv.${SECRET_DOMAIN},macbook.${SECRET_DOMAIN}"
+              value: "proxmox.${SECRET_DOMAIN},secsrv.${SECRET_DOMAIN},macbook.${SECRET_DOMAIN},dnssrv.${SECRET_DOMAIN},n8n-sandbox.${SECRET_DOMAIN}"
           securityContext:
             runAsNonRoot: true
             runAsUser: 65534

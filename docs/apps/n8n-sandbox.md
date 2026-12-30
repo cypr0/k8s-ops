@@ -42,6 +42,7 @@ The n8n Assistant (Instance AI) can only build workflows with a code sandbox. Th
 | `.../app/playbooks/site.yml` | Imports the plays below in order |
 | `.../app/playbooks/prepare.yml` | Guest agent, root break-glass password, one-time LVM migration (only while `/var` is not yet a mountpoint) |
 | `.../app/playbooks/cis.yml` + `cis_vars.yml` | DEBIAN13-CIS L1+L2 with the deviations below, plus local follow-ups (AppArmor fix, MTA removal, LLMNR off, AppArmor on the kernel command line) |
+| `.../app/playbooks/sca_vars.yml` | Target values of the ISMS checks: listeners, SUID files, modules ([debian-sca.md](debian-sca.md)) |
 | `.../app/playbooks/docker.yml` | Docker from Debian (`docker.io`, `docker-cli`, `docker-compose`), daemon.json, overlay/br_netfilter, forwarding sysctls, AIDE exclusion |
 | `.../app/playbooks/sandbox.yml` | CA and server cert, compose stack, systemd unit, nginx, ufw rules for 8443 |
 | `.../app/playbooks/wazuh.yml` | Keeps the Wazuh agent held and running; the manager upgrades it |
@@ -83,6 +84,8 @@ Wazuh's stock SCA policy `cis_debian13` scored 76 % after hardening. Most of the
 - It counts the nftables/iptables variants against the chosen ufw.
 - It counts rsyslog against the chosen journald.
 - It counts the deviations above.
+
+The ISMS therefore reads the affected recommendations from the own policy `isms_cis_debian13_srv` ([debian-sca.md](debian-sca.md)).
 
 ## Known quirks
 - **DEBIAN13-CIS 1.3.1.3 breaks Docker.** The role runs `aa-enforce /etc/apparmor.d/*`, which strips `flags=(unconfined)` from the ~90 userns-only profiles that apparmor 4.x ships (runc, crun, buildah, …). After that, runc cannot even load `libseccomp.so.2`, and Docker fails with "runc did not terminate successfully: exit status 127".

@@ -62,6 +62,9 @@ spec:
                 - name: scripts
                   mountPath: /scripts
                   readOnly: true
+                - name: sca
+                  mountPath: /sca
+                  readOnly: true
                 - name: ssh-key
                   mountPath: /secrets
                   readOnly: true
@@ -72,6 +75,10 @@ spec:
             - name: scripts
               configMap:
                 name: dnssrv-ansible
+            # From the Kustomization debian-sca.
+            - name: sca
+              configMap:
+                name: debian-sca
             - name: ssh-key
               secret:
                 secretName: dnssrv-ansible-secret

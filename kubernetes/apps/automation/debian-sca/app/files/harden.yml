@@ -1,0 +1,196 @@
+---
+# What the DEBIAN13-CIS role leaves open against CIS Debian 13 v1.1.0. Included
+# after the role by both playbooks. Needs srv_baseline (vars of each playbook).
+
+# The role writes 64-bit audit rules only; the benchmark also wants the calls of
+# 32-bit programs. In a file of its own: the role owns 99_auditd.rules.
+# "-i" first: a rule the kernel rejects is skipped instead of keeping auditd from
+# starting at boot. The SCA checks look at the loaded rules, so it would show.
+- name: CIS 6.2.3.x | Audit rules for 32-bit programs
+  ansible.builtin.copy:
+    dest: /etc/audit/rules.d/70-isms.rules
+    owner: root
+    group: root
+    mode: "0640"
+    content: |
+      # Managed by k8s-ops (debian-sca, harden.yml). Do not edit.
+      -i
+      -a always,exit -F arch=b32 -C euid!=uid -F auid!=unset -S execve -k user_emulation
+      -a always,exit -F arch=b32 -S adjtimex,settimeofday -k time-change
+      -a always,exit -F arch=b32 -S clock_settime -F a0=0x0 -k time-change
+      -a always,exit -F arch=b32 -S sethostname,setdomainname -k system-locale
+      -a always,exit -F arch=b32 -S creat,open,openat,truncate,ftruncate -F exit=-EACCES -F auid>=1000 -F auid!=unset -k access
+      -a always,exit -F arch=b32 -S creat,open,openat,truncate,ftruncate -F exit=-EPERM -F auid>=1000 -F auid!=unset -k access
+      -a always,exit -F arch=b32 -S chmod,fchmod,fchmodat -F auid>=1000 -F auid!=unset -k perm_mod
+      -a always,exit -F arch=b32 -S chown,fchown,lchown,fchownat -F auid>=1000 -F auid!=unset -k perm_mod
+      -a always,exit -F arch=b32 -S setxattr,lsetxattr,fsetxattr,removexattr,lremovexattr,fremovexattr -F auid>=1000 -F auid!=unset -k perm_mod
+      -a always,exit -F arch=b32 -S mount -F auid>=1000 -F auid!=unset -k mounts
+      -a always,exit -F arch=b32 -S unlink,unlinkat -F auid>=1000 -F auid!=unset -k delete
+      -a always,exit -F arch=b32 -S rename,renameat,renameat2 -F auid>=1000 -F auid!=unset -k delete
+      -a always,exit -F arch=b32 -S init_module,finit_module -F auid>=1000 -F auid!=unset -k kernel_modules
+      -a always,exit -F arch=b32 -S delete_module -F auid>=1000 -F auid!=unset -k kernel_modules
+      -w /etc/network -p wa -k system-locale
+      -w /etc/networks -p wa -k system-locale
+  register: srv_audit_rules
+
+# The running rules are locked (-e 2): new ones load at the next start. On
+# dnssrv unattended-upgrades sees the mark and restarts at 04:15.
+- name: CIS 6.2.3.x | Put the audit rules together, mark the restart
+  when: srv_audit_rules is changed
+  ansible.builtin.shell:
+    cmd: augenrules && touch /run/reboot-required
+  changed_when: true
+
+- name: CIS 1.2.1.10, 1.2.1.11 | Package sources over https
+  ansible.builtin.shell:
+    cmd: |
+      set -eu
+      shopt -s nullglob
+      files=(/etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources)
+      for f in "${files[@]}"; do
+        [ -f "$f" ] || continue
+        if grep -Eq 'http://(deb\.debian\.org|security\.debian\.org|archive\.raspberrypi\.com)/' "$f"; then
+          sed -i -E 's#http://(deb\.debian\.org|security\.debian\.org|archive\.raspberrypi\.com)/#https://\1/#g' "$f"
+          echo changed
+        fi
+      done
+    executable: /bin/bash
+  register: srv_sources
+  changed_when: "'changed' in srv_sources.stdout"
+
+- name: CIS 1.2.1.15 | APT checks the date of the package lists
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/60-check-date
+    content: |
+      Acquire::Check-Date "true";
+    owner: root
+    group: root
+    mode: "0644"
+
+# Keys every source would trust. A source without a key of its own, or with one
+# in that directory, would stop working: then nothing is removed.
+- name: CIS 1.2.1.1 | Keys that every source would trust
+  ansible.builtin.find:
+    paths: /etc/apt/trusted.gpg.d
+    file_type: any
+  register: srv_keys
+
+- name: CIS 1.2.1.1 | Take them away
+  when: srv_keys.files | length > 0
+  block:
+    - name: CIS 1.2.1.1 | Every active source names a key elsewhere
+      ansible.builtin.command:
+        argv:
+          - python3
+          - -I
+          - -c
+          - "{{ lookup('ansible.builtin.file', '/sca/cis_apt_keys.py') }}"
+      changed_when: false
+      check_mode: false
+
+    - name: CIS 1.2.1.1 | Keep a copy
+      ansible.builtin.shell:
+        cmd: >-
+          install -d -m 0700 /var/backups/isms/trusted.gpg.d &&
+          cp -a /etc/apt/trusted.gpg.d/. /var/backups/isms/trusted.gpg.d/
+      changed_when: true
+
+    - name: CIS 1.2.1.1 | Remove them
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ srv_keys.files }}"
+      loop_control:
+        label: "{{ item.path | basename }}"
+
+- name: CIS 5.3.1.4 | cracklib
+  ansible.builtin.apt:
+    name: cracklib-runtime
+    state: present
+
+# systemd ships an unlimited hard limit that is read before the role's 0. A
+# diversion survives package updates.
+- name: CIS 1.5.10 | Who diverts systemd's core limit
+  ansible.builtin.command:
+    argv:
+      - dpkg-divert
+      - --listpackage
+      - /etc/security/limits.d/10-coredump-debian.conf
+  register: srv_core_divert
+  changed_when: false
+  check_mode: false
+
+- name: CIS 1.5.10 | Set systemd's core limit aside
+  when: srv_core_divert.stdout | trim | length == 0
+  ansible.builtin.command:
+    argv:
+      - dpkg-divert
+      - --local
+      - --rename
+      - --divert
+      - /etc/security/10-coredump-debian.conf.k8s-ops
+      - --add
+      - /etc/security/limits.d/10-coredump-debian.conf
+  changed_when: true
+
+- name: CIS 3.3.1.19 | No routing to 127.0.0.0/8
+  ansible.posix.sysctl:
+    name: net.ipv4.conf.all.route_localnet
+    value: "0"
+    sysctl_file: /etc/sysctl.d/70-isms.conf
+    sysctl_set: true
+
+- name: CIS 5.1.2 | SSH server drop-in directory
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: CIS 6.1.3.1 | Log files not readable by others
+  ansible.builtin.shell:
+    cmd: |
+      find /var/log/aide /var/log/unattended-upgrades -type f -perm /0037 -print -exec chmod u-x,g-wx,o-rwx {} + 2>/dev/null || true
+  register: srv_logs
+  changed_when: srv_logs.stdout | length > 0
+
+- name: CIS 7.2.10, 7.2.11 | Hidden files and directories of root
+  ansible.builtin.shell:
+    cmd: |
+      find /root -xdev -name '.*' \( -type d -perm /0027 -o -type f -perm /0133 \) -print -exec chmod u-s,g-wxs,o-rwx {} + -a -type f -exec chmod u-x {} +
+  register: srv_root_home
+  changed_when: srv_root_home.stdout | length > 0
+
+# The list is made on the host from the modules its kernels ship. Never on it:
+# the allow-list, what is loaded now, and what either of them needs.
+- name: CIS 1.1.1.11, 3.2.7 | Work out the modules to disable
+  ansible.builtin.command:
+    argv:
+      - python3
+      - -I
+      - -c
+      - "{{ lookup('ansible.builtin.file', '/sca/cis_modules.py') }}"
+    stdin: "{{ {'allow': srv_baseline.kernel_modules.allow, 'unused_loaded': srv_unused_loaded | default([])} | to_json }}"
+  register: srv_modules
+  changed_when: false
+  check_mode: false
+
+- name: CIS 1.1.1.11, 3.2.7 | Disable them
+  ansible.builtin.copy:
+    dest: /etc/modprobe.d/61-isms-unused.conf
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Managed by k8s-ops (debian-sca, harden.yml). Do not edit.
+      # Everything below fs/ and net/ that srv_baseline does not allow.
+      {% for m in (srv_modules.stdout | from_json).disable %}
+      install {{ m }} /bin/false
+      blacklist {{ m }}
+      {% endfor %}
+  diff: false
+
+- name: CIS 1.1.1.11, 3.2.7 | Loaded, though not on the allow-list
+  ansible.builtin.debug:
+    msg: "{{ (srv_modules.stdout | from_json).kept_loaded }}"

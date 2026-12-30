@@ -1,0 +1,20 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/kustomization
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Shared by the jobs dnssrv-ansible and n8n-sandbox-ansible, mounted at /sca.
+configMapGenerator:
+  - name: debian-sca
+    files:
+      - files/cis_apt_keys.py
+      - files/cis_modules.py
+      - files/harden.yml
+      - files/isms_cis_debian13_srv.yml
+      - files/isms_srv_sca.py
+      - files/isms_srv_sca.sh
+      - files/sca.yml
+# A fixed name: two other Kustomizations refer to it. Jobs read it at start.
+generatorOptions:
+  disableNameSuffixHash: true
+  annotations:
+    kustomize.toolkit.fluxcd.io/substitute: disabled
