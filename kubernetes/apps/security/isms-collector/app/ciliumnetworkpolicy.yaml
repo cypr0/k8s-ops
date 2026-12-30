@@ -10,7 +10,8 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: isms-collector
-  ingress: []
+  ingress:
+    - {}
   egress:
     - toEndpoints:
         - matchLabels:

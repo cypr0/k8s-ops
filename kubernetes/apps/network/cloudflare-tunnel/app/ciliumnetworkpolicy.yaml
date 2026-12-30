@@ -10,6 +10,23 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: cloudflare-tunnel
+  ingress:
+    # Kubelet probes
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    # Prometheus metrics
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": monitoring
+            app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
   egress:
     - toEndpoints:
         - matchLabels:
@@ -22,8 +39,12 @@ spec:
             - port: "53"
               protocol: TCP
     # Cloudflare tunnel endpoints (QUIC preferred, HTTPS fallback)
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"

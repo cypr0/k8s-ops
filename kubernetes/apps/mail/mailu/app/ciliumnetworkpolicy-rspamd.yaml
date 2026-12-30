@@ -21,8 +21,12 @@ spec:
     # 11335/UDP: rspamd's built-in public fuzzy-hash feed
     # (fuzzy1/fuzzy2.rspamd.com) -- enabled by rspamd's defaults but blocked
     # until now, which also cost every scan a 4s FUZZY_CALLBACK timeout.
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "53"

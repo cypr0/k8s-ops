@@ -61,8 +61,12 @@ spec:
               protocol: TCP
     # Legacy fallback path (unused while the split-horizon DNS override above
     # is in place, kept in case that ever needs to be rolled back).
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"

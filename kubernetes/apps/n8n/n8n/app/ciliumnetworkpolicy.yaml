@@ -120,8 +120,12 @@ spec:
     # External APIs used by workflows (OpenRouter, ...), templates and
     # community-node installs. In-cluster targets (Paperless, Mailu,
     # Gotenberg, Nextcloud) get their own rules with the workflows that need them.
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"

@@ -7,6 +7,8 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: n8n-sandbox-ansible
+  ingress:
+    - {}
   egress:
     - toEndpoints:
         - matchLabels:
@@ -26,8 +28,12 @@ spec:
             - port: "22"
               protocol: TCP
     # apk (Alpine mirror) and the DEBIAN13-CIS clone from GitHub.
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"

@@ -9,6 +9,23 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: cert-manager
+  ingress:
+    # Kubelet probes
+    - fromEntities:
+        - host
+      toPorts:
+        - ports:
+            - port: "9403"
+              protocol: TCP
+    # Prometheus metrics
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": monitoring
+            app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports:
+            - port: "9402"
+              protocol: TCP
   egress:
     - toEndpoints:
         - matchLabels:
@@ -23,8 +40,12 @@ spec:
     - toEntities:
         - kube-apiserver
     # ACME challenge and Let's Encrypt directory (HTTP-01, DNS-01 via Cloudflare)
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"
@@ -42,6 +63,16 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: cainjector
+  ingress:
+    # Prometheus metrics
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": monitoring
+            app.kubernetes.io/name: prometheus
+      toPorts:
+        - ports:
+            - port: "9402"
+              protocol: TCP
   egress:
     - toEndpoints:
         - matchLabels:

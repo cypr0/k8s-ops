@@ -28,7 +28,7 @@ None — no ExternalSecret in this app's directory. Scans are unauthenticated/of
 None — no HTTPRoute; all access is `kubectl` (`kubectl get vulnerabilityreports -A`, `configauditreports`) or via Prometheus.
 
 Three CiliumNetworkPolicies, one per component:
-- **`trivy-operator`** — egress only: DNS to `kube-dns`, `kube-apiserver` (to create scan jobs / write report CRDs), `trivy-server:4954` (cached vuln DB), and `world:443` (pull vuln DBs from GitHub/AquaSec, scan registries).
+- **`trivy-operator`** — ingress from Prometheus (8080) and kubelet probes (9090); egress: DNS to `kube-dns`, `kube-apiserver` (to create scan jobs / write report CRDs), `trivy-server:4954` (cached vuln DB), and `world:443` (pull vuln DBs from GitHub/AquaSec, scan registries).
 - **`trivy-server`** — ingress from `trivy-operator` and anything `app.kubernetes.io/managed-by: trivy-operator` (the ephemeral scan jobs) on `4954`, from `monitoring` namespace's `prometheus` on `9198` (metrics), and from `host` entity on `4954` (kubelet probes — added in commit `ba3bce2`); egress for DNS and `world:443` for its own initial DB download from GitHub releases.
 - **`trivy-scan-jobs`** — matches `app.kubernetes.io/managed-by: trivy-operator` (the ephemeral per-workload scan pods); egress for DNS, `kube-apiserver`, `trivy-server:4954`, and `world:443` to pull the image layers/manifests of whatever it's scanning. This policy was added after the fact in commit `209cce0` — scan jobs were originally uncovered by any CNP and presumably failing/timing out silently until this was noticed.
 

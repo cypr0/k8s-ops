@@ -27,10 +27,9 @@ This app has no `ExternalSecret` of its own to pull application secrets — it *
 
 ## Routing & access
 No HTTPRoute — this app is never exposed outside the cluster. Three `CiliumNetworkPolicy` objects, one per workload:
-- **`external-secrets` (main controller):** egress only — kube-dns, `kube-apiserver` entity, and `onepassword-connect` on **port 80**. That port was originally `8080` and caused `ExternalSecret` sync to fail with an i/o timeout until fixed in commit `965c950` (`fix(paperless,external-secrets): correct Flux dependency namespaces and onepassword CNP port`) — 1Password Connect's actual service port is 80, not 8080.
-- **`external-secrets-cert-controller`:** egress only — kube-dns and `kube-apiserver`; this component rotates the admission webhook's TLS certificate.
-- **`external-secrets-webhook`:** the only one of the three with an explicit **ingress** allow-list — `kube-apiserver` (validating webhook calls, port 10250), `host` entity (kubelet readiness/liveness probes, port 10250), and `monitoring/prometheus` (metrics scrape, port 8080).
-- Note: since the main controller and cert-controller policies specify egress rules only (no `ingress` key), and no namespace-wide default-deny `CiliumNetworkPolicy` exists for `security`, their ingress is not restricted by policy — only the webhook pod has ingress explicitly locked down.
+- **`external-secrets` (main controller):** ingress from Prometheus (8080); egress: kube-dns, `kube-apiserver` entity, and `onepassword-connect` on **port 80**. That port was originally `8080` and caused `ExternalSecret` sync to fail with an i/o timeout until fixed in commit `965c950` (`fix(paperless,external-secrets): correct Flux dependency namespaces and onepassword CNP port`) — 1Password Connect's actual service port is 80, not 8080.
+- **`external-secrets-cert-controller`:** ingress from Prometheus (8080) and kubelet probes (8081); egress: kube-dns and `kube-apiserver`; this component rotates the admission webhook's TLS certificate.
+- **`external-secrets-webhook`:** ingress from `kube-apiserver` (validating webhook calls, port 10250), `host` entity (kubelet readiness/liveness probes, port 10250), and `monitoring/prometheus` (metrics scrape, port 8080).
 - No OIDC/Authentik integration — this is a controller, not a user-facing app.
 
 ## Storage

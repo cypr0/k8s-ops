@@ -17,7 +17,7 @@ The CNPG (CloudNativePG) plugin that does WAL archiving and backup/restore of th
 | `kubernetes/apps/database/plugin-barman-cloud/ks.yaml` | Two Flux Kustomizations: `plugin-barman-cloud` (plugin + secret) and `plugin-barman-cloud-objectstore` (the `ObjectStore` CR), the latter `dependsOn` the former |
 | `kubernetes/apps/database/plugin-barman-cloud/app/kustomization.yaml` | Pulls the upstream plugin manifest by pinned release tag, plus local CNP + ExternalSecret, and patches in memory requests/limits (the upstream manifest sets none) |
 | `kubernetes/apps/database/plugin-barman-cloud/app/externalsecret.yaml` | S3 credentials for the `ObjectStore` (see Secrets) |
-| `kubernetes/apps/database/plugin-barman-cloud/app/ciliumnetworkpolicy.yaml` | Egress-only policy for the plugin pod (`app: barman-cloud`) |
+| `kubernetes/apps/database/plugin-barman-cloud/app/ciliumnetworkpolicy.yaml` | Network policy for the plugin pod (`app: barman-cloud`) |
 | `kubernetes/apps/database/plugin-barman-cloud/objectstore/objectstore.yaml` | The `ObjectStore` CR: destination bucket, compression, retention, sidecar env overrides |
 
 ## Secrets
@@ -31,12 +31,12 @@ The CNPG (CloudNativePG) plugin that does WAL archiving and backup/restore of th
 `kubernetes/apps/database/plugin-barman-cloud/app/externalsecret.yaml`'s own comment explains why these are explicit per-key `remoteRef`s rather than a whole-item `dataFrom.extract`: the `intercolo` 1Password item is a Login item with extra fields (email, one-time password, ...) whose names aren't valid envsubst identifiers, which previously broke `postBuild.substituteFrom` — fixed in commit `aeb5ab7`. Velero (`kubernetes/apps/velero/app/externalsecret.yaml`) reuses the same `intercolo` 1Password item for its own, separately-scoped `ExternalSecret`.
 
 ## Routing & access
-No HTTPRoute, no ingress rule at all — `kubernetes/apps/database/plugin-barman-cloud/app/ciliumnetworkpolicy.yaml` only defines egress for `endpointSelector: app: barman-cloud`:
+No HTTPRoute. `kubernetes/apps/database/plugin-barman-cloud/app/ciliumnetworkpolicy.yaml` allows ingress on 9090 from the CNPG operator (gRPC) and kubelet probes, and this egress for `endpointSelector: app: barman-cloud`:
 - kube-dns (53/UDP+TCP)
 - `kube-apiserver` entity
 - `world` on 443/TCP — labeled in-file as "S3-compatible backup storage (Backblaze B2, Cloudflare R2, AWS S3)"
 
-The `postgres` Cluster's own CNP (`kubernetes/apps/database/cloudnative-pg/cluster/ciliumnetworkpolicy.yaml`) separately allows `cluster` + `world` egress from the Postgres pods themselves, commented "Allow replication + barman S3 backup + DNS" — i.e. the WAL-archive path egresses from the Postgres pod, not (only) from the plugin pod.
+The `postgres` Cluster's own CNP (`kubernetes/apps/database/cloudnative-pg/cluster/ciliumnetworkpolicy.yaml`) separately allows egress from the Postgres pods to `cluster` (replication, API server, DNS) and to the internet on 443 (S3), i.e. the WAL-archive path egresses from the Postgres pod, not (only) from the plugin pod.
 
 ## Storage
 The plugin itself owns no PVC — it's a sidecar/controller pattern operating against the `postgres` Cluster's existing storage and the S3 `ObjectStore`. The `ObjectStore` (`objectstore.yaml`) is the backup target, not a target *of* backup:

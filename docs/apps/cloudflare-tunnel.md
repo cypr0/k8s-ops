@@ -23,7 +23,7 @@ This is the cluster's only public inbound path. `cloudflared` opens an outbound-
 | `kubernetes/apps/network/cloudflare-tunnel/app/ocirepository.yaml` | Chart source: `app-template` from `ghcr.io/bjw-s-labs/helm/app-template` |
 | `kubernetes/apps/network/cloudflare-tunnel/app/secret.sops.yaml` | SOPS(age)-encrypted `Secret` holding `TUNNEL_TOKEN`, mounted as a file (`TUNNEL_TOKEN_FILE`) |
 | `kubernetes/apps/network/cloudflare-tunnel/app/dnsendpoint.yaml` | `DNSEndpoint` CRD: CNAME for `external.${SECRET_DOMAIN}` to this tunnel's Cloudflare target |
-| `kubernetes/apps/network/cloudflare-tunnel/app/ciliumnetworkpolicy.yaml` | Egress-only policy: DNS, Cloudflare edge, `envoy-external` — nothing else |
+| `kubernetes/apps/network/cloudflare-tunnel/app/ciliumnetworkpolicy.yaml` | Ingress from kubelet probes and Prometheus (8080); egress: DNS, Cloudflare edge, `envoy-external` — nothing else |
 | `kubernetes/apps/network/cloudflare-tunnel/app/kustomization.yaml` | Wires the above into the `network` Kustomization |
 
 ## Secrets
@@ -31,7 +31,7 @@ This app does not use an `ExternalSecret`/1Password — unlike most apps in this
 
 ## Routing & access
 - No HTTPRoute of its own — routing is defined entirely by the `config.yaml` ConfigMap mounted into the pod: every hostname under `*.${SECRET_DOMAIN}`, the bare `${SECRET_DOMAIN}` (the blog), plus the separate apex domain `${SECRET_SECOND_DOMAIN}`/`www.${SECRET_SECOND_DOMAIN}` (a different zone, same Cloudflare account/tunnel — see the inline comment), is forwarded to `envoy-external` (except `webmail.${SECRET_DOMAIN}`, which goes to `mailu-front.mail.svc:443`); anything unmatched falls through to `service: http_status:404`. `originServerName` is pinned to `external.${SECRET_DOMAIN}` for all of them — that's just the TLS SNI cloudflared presents to Envoy's existing wildcard cert; Envoy still routes by the real HTTP `Host` header regardless.
-- `CiliumNetworkPolicy` is egress-only and denies everything not explicitly listed: DNS to `kube-dns`, Cloudflare's edge on `443/TCP` and `7844` (`UDP`+`TCP`, the QUIC/`argotunnel` control ports), `envoy-external` on container ports `10443`/`10080`, and `mailu-front` on `443`. The policy's own header comment states the intent plainly: "All traffic is initiated outbound — no inbound connections from world."
+- `CiliumNetworkPolicy` allows ingress on 8080 from kubelet probes and Prometheus only. Egress denies everything not explicitly listed: DNS to `kube-dns`, Cloudflare's edge on `443/TCP` and `7844` (`UDP`+`TCP`, the QUIC/`argotunnel` control ports), `envoy-external` on container ports `10443`/`10080`, and `mailu-front` on `443`. The policy's own header comment states the intent plainly: "All traffic is initiated outbound — no inbound connections from world."
 - No SSO/OIDC on this app itself — it's a transport layer, not an application.
 
 ## Storage

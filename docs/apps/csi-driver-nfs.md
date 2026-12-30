@@ -24,8 +24,8 @@ No dedicated ExternalSecret for this app. The one credential-adjacent value it n
 
 ## Routing & access
 Not exposed via Gateway/HTTPRoute — this is a node-local/cluster-internal CSI driver, not a routable service. Two `CiliumNetworkPolicy` resources scope its network access (`kubernetes/apps/kube-system/csi-driver-nfs/app/ciliumnetworkpolicy.yaml`):
-- `csi-driver-nfs-controller` (the provisioning Deployment): DNS to `kube-dns`, kube-apiserver, and `world` on NFS-family ports 2049 (nfs), 111 (portmapper/rpcbind), 20048 (mountd) — the controller needs rpcbind/mountd to negotiate exports, the node agent doesn't.
-- `csi-driver-nfs-node` (the per-node DaemonSet that performs mounts): DNS, kube-apiserver, and `world` on port 2049 only.
+- `csi-driver-nfs-controller` (the provisioning Deployment): DNS to `kube-dns`, kube-apiserver, and the NFS server (`192.168.10.0/32`) on NFS-family ports 2049 (nfs), 111 (portmapper/rpcbind), 20048 (mountd) — the controller needs rpcbind/mountd to negotiate exports, the node agent doesn't.
+- `csi-driver-nfs-node` (the per-node DaemonSet that performs mounts): DNS, kube-apiserver, and the NFS server on port 2049 only.
 - Commit `2aa6942` (`git log --oneline -- kubernetes/apps/kube-system/csi-driver-nfs/`) added the 111/20048 ports to the controller policy after presumably hitting a blocked mount negotiation — worth knowing if a future NFS-protocol change (e.g. switching off v4.2, which doesn't need portmapper/mountd) makes those ports removable.
 
 ## Storage

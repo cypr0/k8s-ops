@@ -12,7 +12,8 @@ spec:
     matchLabels:
       app.kubernetes.io/name: isms-collector
       app.kubernetes.io/component: collector-v2
-  ingress: []
+  ingress:
+    - {}
   egress:
     # Talos API via the talos.default Service, i.e. apid on the control-plane
     # nodes (post-DNAT). apid proxies requests for the workers itself.

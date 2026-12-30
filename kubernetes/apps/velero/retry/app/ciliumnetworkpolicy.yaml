@@ -17,7 +17,8 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: backup-retry
-  ingress: []
+  ingress:
+    - {}
   egress:
     - toEndpoints:
         - matchLabels:

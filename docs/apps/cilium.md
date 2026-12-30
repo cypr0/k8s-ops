@@ -33,6 +33,12 @@ None. No `ExternalSecret` exists under `kubernetes/apps/kube-system/cilium/app/`
 ## Storage
 None — no PVCs.
 
+## Conventions for network policies
+
+- **Internet means internet.** Use `toCIDRSet` with `0.0.0.0/0` and `except` for the three RFC 1918 ranges. The entity `world` also covers the home and server LAN. App docs that say "`world` on 443" mean this rule. LoadBalancer IPs of the cluster are not affected: Cilium translates them to the pod before it checks the policy.
+- **LAN targets are listed one by one** as `toCIDR` with a `/32`. The ISMS keeps the list of policies that may do so (`net_lan_egress_policies`).
+- **Every pod has rules for both directions.** To allow nothing, write one empty rule (`ingress: [{}]`). An empty list (`ingress: []`) is ignored by Cilium and leaves that direction open.
+
 ## Known quirks
 - **Control-plane nodes could win a Service's L2-announcement lease despite never being able to host its backend pod.** Fixed in commit `c936e21` (2026-08-30): the `CiliumL2AnnouncementPolicy`'s `nodeSelector` (`kubernetes/apps/kube-system/cilium/app/networks.yaml`) only filtered by `kubernetes.io/os`, not against the `NoSchedule` taint on control-plane nodes. A control-plane node holding the lease answers ARP for the Service's IP but has no local endpoint for an `externalTrafficPolicy: Local` Service, silently blackholing all traffic to it — confirmed live via `mail/mailu`'s `mailu-front-webmail-lan` Service (lease on `k8s-cp-0`, backend pod on `k8s-wrk-1`). Cluster-wide bug affecting any Service using this policy, not Mailu-specific.
 - **cilium-agent ran with zero resource accounting until 2026-08-16.** `kubernetes/apps/kube-system/cilium/app/helmrelease.yaml` documents that no `resources` block existed for the agent DaemonSet before commit `7334b47` (`fix(cilium): add missing resource requests for the agent DaemonSet`), despite live usage of ~90m CPU / ~215Mi memory per node — a contributor to the control-plane memory-overcommit investigated the same day (see auto-memory `project_talos_1138_network_flapping`, not independently re-verified in this pass). The agent requests `cpu: 100m` / `memory: 256Mi` and, since 2026-10-26, has a `memory: 768Mi` limit (no CPU limit) to bound a runaway agent on a single physical host; the operator has its own requests and a `256Mi` memory limit.

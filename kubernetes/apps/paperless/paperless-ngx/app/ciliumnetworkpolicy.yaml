@@ -169,8 +169,12 @@ spec:
             - port: "5678"
               protocol: TCP
     # OpenRouter LLM API for native AI (PAPERLESS_AI_*, helmrelease.yaml)
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"

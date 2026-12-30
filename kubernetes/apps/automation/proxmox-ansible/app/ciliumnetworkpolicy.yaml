@@ -6,9 +6,10 @@ metadata:
   name: proxmox-ansible
 spec:
   endpointSelector:
-    matchExpressions:
-      - key: batch.kubernetes.io/job-name
-        operator: Exists
+    matchLabels:
+      app.kubernetes.io/name: proxmox-ansible
+  ingress:
+    - {}
   egress:
     - toEndpoints:
         - matchLabels:
@@ -20,16 +21,24 @@ spec:
               protocol: UDP
             - port: "53"
               protocol: TCP
-    # SSH to Proxmox host (see SECRET_ALLOWED_IP)
-    - toEntities:
-        - world
+    # SSH to the Proxmox host (PROXMOX_SSH_HOST: its public address)
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "22"
               protocol: TCP
     # pip install during playbook run (Python Alpine image pulls packages)
-    - toEntities:
-        - world
+    - toCIDRSet:
+        - cidr: 0.0.0.0/0
+          except:
+            - 10.0.0.0/8
+            - 172.16.0.0/12
+            - 192.168.0.0/16
       toPorts:
         - ports:
             - port: "443"
