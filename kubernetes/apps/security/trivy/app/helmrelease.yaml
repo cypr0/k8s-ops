@@ -47,6 +47,31 @@ spec:
       ignoreUnfixed: true
       severity: "MEDIUM,HIGH,CRITICAL"
       slow: true
+      # Scan jobs read images and the Java database through the cache
+      # (kubernetes/apps/registry/zot), which Docker Hub's pull limit does not
+      # hit. If it does not answer, Trivy goes to the public registry itself.
+      # Trivy speaks plain HTTP to names ending in .local.
+      configFile:
+        registry:
+          mirrors:
+            index.docker.io:
+              - zot.registry.svc.cluster.local:5000/docker.io
+            ghcr.io:
+              - zot.registry.svc.cluster.local:5000/ghcr.io
+            quay.io:
+              - zot.registry.svc.cluster.local:5000/quay.io
+            registry.k8s.io:
+              - zot.registry.svc.cluster.local:5000/registry.k8s.io
+            mirror.gcr.io:
+              - zot.registry.svc.cluster.local:5000/mirror.gcr.io
+            reg.kyverno.io:
+              - zot.registry.svc.cluster.local:5000/reg.kyverno.io
+            docker.elastic.co:
+              - zot.registry.svc.cluster.local:5000/docker.elastic.co
+            docker.dragonflydb.io:
+              - zot.registry.svc.cluster.local:5000/docker.dragonflydb.io
+            cr.fluentbit.io:
+              - zot.registry.svc.cluster.local:5000/cr.fluentbit.io
       server:
         podSecurityContext:
           # Merges with the chart defaults (runAsUser/fsGroup 65534). Without

@@ -1,0 +1,22 @@
+---
+# Two ways in: pods (Trivy) use the cluster IP, containerd on the nodes uses
+# 127.0.0.1:30500 (talos/patches/all/80-registry-mirrors.yaml).
+apiVersion: v1
+kind: Service
+metadata:
+  name: zot
+  labels:
+    app.kubernetes.io/name: zot
+spec:
+  type: NodePort
+  # From a node itself the port works on every node. From the LAN, Local keeps
+  # the sender's address, so the network policy can refuse it.
+  externalTrafficPolicy: Local
+  selector:
+    app.kubernetes.io/name: zot
+  ports:
+    - name: http
+      port: 5000
+      targetPort: http
+      nodePort: 30500
+      protocol: TCP
