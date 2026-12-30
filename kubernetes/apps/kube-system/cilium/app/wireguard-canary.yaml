@@ -1,0 +1,21 @@
+---
+# Step 1 of encrypting pod traffic between the nodes: two workers only.
+# Traffic between these two is encrypted, all other traffic stays as it is.
+# Goes away once `encryption` is set for all nodes in helmrelease.yaml.
+#
+# The agents read this only at start:
+#   kubectl rollout restart daemonset cilium -n kube-system
+apiVersion: cilium.io/v2
+kind: CiliumNodeConfig
+metadata:
+  name: wireguard-canary
+spec:
+  nodeSelector:
+    matchExpressions:
+      - key: kubernetes.io/hostname
+        operator: In
+        values:
+          - k8s-wrk-1
+          - k8s-wrk-2
+  defaults:
+    enable-wireguard: "true"
