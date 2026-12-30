@@ -32,6 +32,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 999
         runAsGroup: 999
+        fsGroup: 999
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -44,11 +45,6 @@ spec:
               value: firecrawl
             - name: PGUSER
               value: firecrawlusr
-            - name: PGPASSWORD
-              valueFrom:
-                secretKeyRef:
-                  name: firecrawl-secret
-                  key: PGPASSWORD
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -58,13 +54,17 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            - name: db
+              mountPath: /secrets
+              readOnly: true
           command:
             - "sh"
             - "-c"
           args:
             - |
               set -eu
-              psql -v ON_ERROR_STOP=1 <<'SQL'
+              # Only psql gets the password, not the container's environment.
+              PGPASSWORD=$(cat /secrets/PGPASSWORD) psql -v ON_ERROR_STOP=1 <<'SQL'
               CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
               CREATE SCHEMA IF NOT EXISTS nuq;
@@ -176,3 +176,10 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
+        - name: db
+          secret:
+            secretName: firecrawl-secret
+            defaultMode: 0440
+            items:
+              - key: PGPASSWORD
+                path: PGPASSWORD

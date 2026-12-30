@@ -40,9 +40,9 @@ data:
     (re)written here after it on every run; roles and users are not pushed and persist. Standard library only. Never prints a
     password or a token.
 
-    Environment: WAZUH_ADMIN_USER/WAZUH_ADMIN_PASSWORD (wazuh),
-    INDEXER_PASSWORD (indexer admin), ISMS_API_PASSWORD, ISMS_INDEXER_PASSWORD,
-    SIEM_LIVENESS_PASSWORD,
+    Files in /secrets: WAZUH_ADMIN_PASSWORD, INDEXER_PASSWORD (indexer admin),
+    ISMS_API_PASSWORD, ISMS_INDEXER_PASSWORD, SIEM_LIVENESS_PASSWORD.
+    Environment: WAZUH_ADMIN_USER (wazuh),
     ISMS_AGENT_NAMES (comma-separated agent names the indexer role may see),
     optional WAZUH_API (https://wazuh:55000), INDEXER (https://indexer:9200),
     INDEXER_CA (/certs/ca.crt, the CA of both the API and the indexer).
@@ -56,6 +56,10 @@ data:
     import urllib.error
     import urllib.parse
     import urllib.request
+
+    def secret(name):
+        with open(f"/secrets/{name}", encoding="utf-8") as fh:
+            return fh.read()
 
     API = os.environ.get("WAZUH_API", "https://wazuh:55000")
     IDX = os.environ.get("INDEXER", "https://indexer:9200")
@@ -142,7 +146,7 @@ data:
 
     def converge_api():
         wait(API, API_TLS, "/", "Basic", "Wazuh API", any_answer=True)  # 401 is an answer
-        tok = api_token(os.environ["WAZUH_ADMIN_USER"], os.environ["WAZUH_ADMIN_PASSWORD"])
+        tok = api_token(os.environ["WAZUH_ADMIN_USER"], secret("WAZUH_ADMIN_PASSWORD"))
         # In black mode everything not explicitly denied is allowed, and an
         # allow-only policy would grant nothing extra but restrict nothing either.
         mode = api("GET", "/security/config", tok).get("rbac_mode")
@@ -170,7 +174,7 @@ data:
             api("DELETE", f"/security/roles/{role['id']}/policies?policy_ids={','.join(map(str, extra))}", tok)
             print(f"api: {len(extra)} other policies removed from role {ROLE}")
 
-        pw = os.environ["ISMS_API_PASSWORD"]
+        pw = secret("ISMS_API_PASSWORD")
         user = find("/security/users", "username", USER, tok)
         if user is None:
             user = api("POST", "/security/users", tok, {"username": USER, "password": pw})["affected_items"][0]
@@ -194,7 +198,7 @@ data:
     def converge_api_rules():
         """The dashboard calls the API with run_as: these rules turn the group in the
         OIDC token (the same groups as in roles_mapping.yml) into an API role."""
-        tok = api_token(os.environ["WAZUH_ADMIN_USER"], os.environ["WAZUH_ADMIN_PASSWORD"])
+        tok = api_token(os.environ["WAZUH_ADMIN_USER"], secret("WAZUH_ADMIN_PASSWORD"))
         for name, (group, role_name) in OIDC_RULES.items():
             want = {"FIND": {"backend_roles": group}}
             rule = find("/security/rules", "name", name, tok)
@@ -215,7 +219,7 @@ data:
     # ---- Wazuh indexer ----------------------------------------------------------
 
     def converge_indexer():
-        auth = basic("admin", os.environ["INDEXER_PASSWORD"])
+        auth = basic("admin", secret("INDEXER_PASSWORD"))
         wait(IDX, IDX_TLS, "/_cluster/health", auth, "indexer")
         agents = [a.strip() for a in os.environ["ISMS_AGENT_NAMES"].split(",") if a.strip()]
         if not agents:
@@ -239,7 +243,7 @@ data:
                 readable([f"wazuh-states-inventory-{k}*"], ["wazuh.agent.name", *v]) for k, v in INVENTORY.items()],
             "tenant_permissions": []})
         call(IDX, IDX_TLS, "PUT", f"{sec}/internalusers/{USER}", auth, {
-            "password": os.environ["ISMS_INDEXER_PASSWORD"], "backend_roles": [],
+            "password": secret("ISMS_INDEXER_PASSWORD"), "backend_roles": [],
             "description": "ISMS collector (isms/tooling), read only; written by the wazuh-setup Job"})
         call(IDX, IDX_TLS, "PUT", f"{sec}/rolesmapping/{ROLE}", auth, {"users": [USER]})
         print(f"indexer: {USER} -> {ROLE} (search on events, findings, vulnerabilities, SCA, inventory; "
@@ -251,7 +255,7 @@ data:
                                    "fls": ["@timestamp"], "masked_fields": []}],
             "tenant_permissions": []})
         call(IDX, IDX_TLS, "PUT", f"{sec}/internalusers/{LIVENESS_USER}", auth, {
-            "password": os.environ["SIEM_LIVENESS_PASSWORD"], "backend_roles": [],
+            "password": secret("SIEM_LIVENESS_PASSWORD"), "backend_roles": [],
             "description": "Gatus event-flow liveness (monitoring/gatus), read only; written by the wazuh-setup Job"})
         call(IDX, IDX_TLS, "PUT", f"{sec}/rolesmapping/{LIVENESS_ROLE}", auth, {"users": [LIVENESS_USER]})
         print(f"indexer: {LIVENESS_USER} -> {LIVENESS_ROLE} (search on wazuh-events-v5-*, FLS @timestamp) ok")
@@ -275,7 +279,8 @@ data:
     (docs/incidents/2026-10-11-wazuh-pushover-quota-exhaustion.md).
 
     Standard library only. Never prints a secret.
-    Environment: INDEXER_PASSWORD, PUSHOVER_TOKEN, PUSHOVER_USER, DASHBOARD_URL,
+    Files in /secrets: INDEXER_PASSWORD, PUSHOVER_TOKEN, PUSHOVER_USER.
+    Environment: DASHBOARD_URL,
     optional INDEXER (https://indexer:9200), INDEXER_CA (/certs/ca.crt).
     """
     import base64
@@ -287,9 +292,13 @@ data:
     import urllib.parse
     import urllib.request
 
+    def secret(name):
+        with open(f"/secrets/{name}", encoding="utf-8") as fh:
+            return fh.read()
+
     INDEXER = os.environ.get("INDEXER", "https://indexer:9200")
     TLS = ssl.create_default_context(cafile=os.environ.get("INDEXER_CA", "/certs/ca.crt"))
-    AUTH = "Basic " + base64.b64encode(f"admin:{os.environ['INDEXER_PASSWORD']}".encode()).decode()
+    AUTH = "Basic " + base64.b64encode(f"admin:{secret('INDEXER_PASSWORD')}".encode()).decode()
     CHANNEL = "pushover"
     WINDOW = "6h"
     # rule level -> Pushover priority (1 = bypasses the quiet hours)
@@ -322,7 +331,7 @@ data:
             sys.exit(f"{method} {path}: HTTP {e.code}")
 
     def channel():
-        query = urllib.parse.urlencode({"token": os.environ["PUSHOVER_TOKEN"], "user": os.environ["PUSHOVER_USER"]})
+        query = urllib.parse.urlencode({"token": secret("PUSHOVER_TOKEN"), "user": secret("PUSHOVER_USER")})
         config = {"name": "Pushover", "description": "Written by the wazuh-setup Job", "config_type": "webhook",
                   "is_enabled": True, "webhook": {
                       "url": f"https://api.pushover.net/1/messages.json?{query}", "method": "POST",

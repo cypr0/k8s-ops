@@ -152,9 +152,7 @@ spec:
           # Open WebUI hard-fails app startup/imports without it, so this
           # Job needs the same secret the app pod gets from its
           # HelmRelease.
-          envFrom:
-            - secretRef:
-                name: open-webui-secret
+          # Mounted at /secrets; the script sets them for its own process only.
           command:
             - "sh"
             - "-c"
@@ -168,6 +166,9 @@ spec:
           volumeMounts:
             - name: code
               mountPath: /code
+              readOnly: true
+            - name: secrets
+              mountPath: /secrets
               readOnly: true
             - name: tool-src
               mountPath: /tool-src
@@ -188,3 +189,7 @@ spec:
             name: openwebui-tools-src
         - name: tmp
           emptyDir: {}
+        - name: secrets
+          secret:
+            secretName: open-webui-secret
+            defaultMode: 0440

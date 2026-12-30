@@ -79,9 +79,7 @@ spec:
           # open-webui-secret -- see ../externalsecret.yaml.
           # WEBUI_SECRET_KEY is required because Open WebUI hard-fails
           # app startup/imports without it.
-          envFrom:
-            - secretRef:
-                name: open-webui-secret
+          # Mounted at /secrets; the script sets them for its own process only.
           command:
             - "sh"
             - "-c"
@@ -95,6 +93,9 @@ spec:
           volumeMounts:
             - name: code
               mountPath: /code
+              readOnly: true
+            - name: secrets
+              mountPath: /secrets
               readOnly: true
             - name: workspace-src
               mountPath: /workspace-src
@@ -110,3 +111,7 @@ spec:
             name: openwebui-workspace-src
         - name: tmp
           emptyDir: {}
+        - name: secrets
+          secret:
+            secretName: open-webui-secret
+            defaultMode: 0440

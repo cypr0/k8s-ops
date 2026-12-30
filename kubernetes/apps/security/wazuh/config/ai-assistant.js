@@ -4,10 +4,13 @@
 // Runs in the dashboard image and uses the plugin's own cipher and defaults, so the
 // stored format always fits the version that reads it. Never prints a secret.
 //
-// Environment: INDEXER_PASSWORD, ENCRYPTION_KEY (same value as the dashboard's),
-// PROVIDER_NAME, PROVIDER_BASE_URL, PROVIDER_MODEL, PROVIDER_API_KEY,
+// Files in /secrets: INDEXER_PASSWORD, ENCRYPTION_KEY (same value as the
+// dashboard's), PROVIDER_API_KEY.
+// Environment: PROVIDER_NAME, PROVIDER_BASE_URL, PROVIDER_MODEL,
 // NODE_EXTRA_CA_CERTS, optional INDEXER (https://indexer:9200), PLUGIN.
 'use strict';
+
+const { readFileSync } = require('node:fs');
 
 const PLUGIN = process.env.PLUGIN || '/usr/share/wazuh-dashboard/plugins/wazuhAiAssistant';
 const { ApiKeyCipher, parseEncryptionKey } = require(`${PLUGIN}/server/crypto/api-key-cipher`);
@@ -25,8 +28,14 @@ function env(name) {
   return value;
 }
 
+function secret(name) {
+  const value = readFileSync(`/secrets/${name}`, 'utf8');
+  if (!value) throw new Error(`/secrets/${name} is empty`);
+  return value;
+}
+
 async function call(method, path, body) {
-  const auth = Buffer.from(`admin:${env('INDEXER_PASSWORD')}`).toString('base64');
+  const auth = Buffer.from(`admin:${secret('INDEXER_PASSWORD')}`).toString('base64');
   const response = await fetch(INDEXER + path, {
     method,
     headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/json' },
@@ -53,14 +62,14 @@ async function privacy() {
 }
 
 async function provider() {
-  const cipher = new ApiKeyCipher(parseEncryptionKey(env('ENCRYPTION_KEY')));
+  const cipher = new ApiKeyCipher(parseEncryptionKey(secret('ENCRYPTION_KEY')));
   const list = async () => (await call('GET', PROVIDERS)).providers ?? [];
   const wanted = {
     name: env('PROVIDER_NAME'),
     type: 'openai_compatible',
     base_url: env('PROVIDER_BASE_URL'),
     model: env('PROVIDER_MODEL'),
-    api_key: cipher.encrypt(env('PROVIDER_API_KEY'), PROVIDER_ID),
+    api_key: cipher.encrypt(secret('PROVIDER_API_KEY'), PROVIDER_ID),
     is_default: true,
   };
   const existing = await list();
@@ -74,7 +83,7 @@ async function provider() {
   }
   const stored = (await list()).find((p) => p._id === PROVIDER_ID);
   if (!stored || stored.model !== wanted.model ||
-      cipher.decrypt(stored.api_key, PROVIDER_ID) !== env('PROVIDER_API_KEY')) {
+      cipher.decrypt(stored.api_key, PROVIDER_ID) !== secret('PROVIDER_API_KEY')) {
     throw new Error('the provider was not stored correctly');
   }
   console.log(`provider ${wanted.name} ok, model ${wanted.model}`);
