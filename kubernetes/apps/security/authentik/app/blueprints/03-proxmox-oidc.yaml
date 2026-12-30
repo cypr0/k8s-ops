@@ -51,8 +51,12 @@ entries:
         - - slug
           - default-provider-invalidation-flow
       client_type: confidential
-      client_id: !Env PROXMOX_CLIENT_ID
-      client_secret: !Env PROXMOX_CLIENT_SECRET
+      client_id: !Env
+        - PROXMOX_CLIENT_ID
+        - !File /run/authentik-secrets/PROXMOX_CLIENT_ID
+      client_secret: !Env
+        - PROXMOX_CLIENT_SECRET
+        - !File /run/authentik-secrets/PROXMOX_CLIENT_SECRET
       redirect_uris:
         - matching_mode: strict
           url: https://proxmox.${SECRET_DOMAIN}:8006

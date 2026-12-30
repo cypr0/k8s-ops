@@ -42,8 +42,12 @@ entries:
         - - slug
           - default-provider-invalidation-flow
       client_type: confidential
-      client_id: !Env WAZUH_CLIENT_ID
-      client_secret: !Env WAZUH_CLIENT_SECRET
+      client_id: !Env
+        - WAZUH_CLIENT_ID
+        - !File /run/authentik-secrets/WAZUH_CLIENT_ID
+      client_secret: !Env
+        - WAZUH_CLIENT_SECRET
+        - !File /run/authentik-secrets/WAZUH_CLIENT_SECRET
       # Must be set explicitly. The older providers in this Authentik got the
       # full grant_types list backfilled by the migration that introduced the
       # field, so they work without declaring it -- a provider newly created

@@ -120,7 +120,7 @@ the Secret `wazuh-syslog-enrollment`, restart the pod and delete the Secret.
 | --- | --- | --- |
 | `wazuh-5-credentials` | item `wazuh`: `WAZUH5_INDEXER_ADMIN_PASSWORD`, `WAZUH5_INDEXER_KIBANASERVER_PASSWORD`, `WAZUH5_INDEXER_MANAGER_PASSWORD`, `WAZUH5_API_PASSWORD`, `WAZUH5_WUI_PASSWORD` | the built-in accounts: indexer `admin`, `kibanaserver`, `wazuh-manager`; API `wazuh`, `wazuh-internal-client` |
 | `wazuh-authd-pass` | item `wazuh`: `WAZUH_AUTHD_PASS` | enrollment password, 4.x agents only (OPNsense) |
-| `wazuh-cluster-key` | item `wazuh`: `WAZUH_CLUSTER_KEY` | manager cluster key, exactly 32 alphanumeric characters |
+| `wazuh-cluster-key` | item `wazuh`: `WAZUH_CLUSTER_KEY` | manager cluster key, exactly 32 alphanumeric characters; mounted as `/wazuh-cluster-key/cluster.key`, which the image's init script reads |
 | `wazuh-dashboard-oidc` | item `wazuh`: `WAZUH_OIDC_CLIENT_ID`, `WAZUH_OIDC_CLIENT_SECRET`, `WAZUH_COOKIE_SECRET`, `WAZUH_AI_ENCRYPTION_KEY` | dashboard login; encryption of the AI Assistant's provider keys |
 | `wazuh-pushover` | item `pushover`: `ALERTMANAGER_PUSHOVER_API_TOKEN`, `PUSHOVER_USER_KEY` | Pushover alerts, written into the indexer by the setup Job |
 | `wazuh-ai-assistant` | item `wazuh`: `WAZUH_OPENROUTER_API_KEY`, `WAZUH_AI_ENCRYPTION_KEY` | AI Assistant, written into the indexer by the setup Job |

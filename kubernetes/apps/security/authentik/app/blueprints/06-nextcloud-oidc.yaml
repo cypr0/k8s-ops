@@ -45,8 +45,12 @@ entries:
         - - slug
           - default-provider-invalidation-flow
       client_type: confidential
-      client_id: !Env NEXTCLOUD_CLIENT_ID
-      client_secret: !Env NEXTCLOUD_CLIENT_SECRET
+      client_id: !Env
+        - NEXTCLOUD_CLIENT_ID
+        - !File /run/authentik-secrets/NEXTCLOUD_CLIENT_ID
+      client_secret: !Env
+        - NEXTCLOUD_CLIENT_SECRET
+        - !File /run/authentik-secrets/NEXTCLOUD_CLIENT_SECRET
       redirect_uris:
         - matching_mode: strict
           url: https://cloud.${SECRET_DOMAIN}/apps/user_oidc/code

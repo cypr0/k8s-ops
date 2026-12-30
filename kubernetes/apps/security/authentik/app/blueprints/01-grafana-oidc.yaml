@@ -39,8 +39,12 @@ entries:
         - - slug
           - default-provider-invalidation-flow
       client_type: confidential
-      client_id: !Env GRAFANA_CLIENT_ID
-      client_secret: !Env GRAFANA_CLIENT_SECRET
+      client_id: !Env
+        - GRAFANA_CLIENT_ID
+        - !File /run/authentik-secrets/GRAFANA_CLIENT_ID
+      client_secret: !Env
+        - GRAFANA_CLIENT_SECRET
+        - !File /run/authentik-secrets/GRAFANA_CLIENT_SECRET
       redirect_uris:
         - matching_mode: strict
           url: https://grafana.${SECRET_DOMAIN}/login/generic_oauth
@@ -75,8 +79,7 @@ entries:
           - - scope_name
             - grafana
   # ── Application ───────────────────────────────────────────────────────
-  -
-
+  - #magic___^_^___line
     model: authentik_core.application
     id: grafana-app
     identifiers:

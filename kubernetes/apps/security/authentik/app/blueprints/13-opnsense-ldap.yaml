@@ -176,7 +176,9 @@ entries:
     conditions:
       - !Env
         - OPNSENSE_LDAP_BIND_TOKEN
-        - ""
+        - !File
+          - /run/authentik-secrets/OPNSENSE_LDAP_BIND_TOKEN
+          - ""
     identifiers:
       identifier: opnsense-ldap-bind
     attrs:
@@ -185,7 +187,9 @@ entries:
       expiring: false
       key: !Env
         - OPNSENSE_LDAP_BIND_TOKEN
-        - ""
+        - !File
+          - /run/authentik-secrets/OPNSENSE_LDAP_BIND_TOKEN
+          - ""
       description: OPNsense LDAP bind (1Password opnsense-ldap)
 
   # ── Provider, application, access ───────────────────────────────────────
