@@ -17,7 +17,6 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | Authentik | security | [authentik.md](authentik.md) |
 | Blog | blog | [blog.md](blog.md) |
 | Calendar Public | mail | [calendar-public.md](calendar-public.md) |
-| Web Key Directory | mail | [wkd.md](wkd.md) |
 | cert-manager | cert-manager | [cert-manager.md](cert-manager.md) |
 | Cilium | kube-system | [cilium.md](cilium.md) |
 | ClamAV | nextcloud | [clamav.md](clamav.md) |
@@ -25,6 +24,7 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | Cloudflare Tunnel | network | [cloudflare-tunnel.md](cloudflare-tunnel.md) |
 | CloudNativePG | database | [cloudnative-pg.md](cloudnative-pg.md) |
 | Collabora | nextcloud | [collabora.md](collabora.md) |
+| config-backup (OPNsense, Proxmox host) | automation | [config-backup.md](config-backup.md) |
 | CoreDNS | kube-system | [coredns.md](coredns.md) |
 | csi-driver-nfs | kube-system | [csi-driver-nfs.md](csi-driver-nfs.md) |
 | DMARC Exporter | mail | [dmarc-exporter.md](dmarc-exporter.md) |
@@ -39,6 +39,7 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | Fluent Bit | monitoring | [fluent-bit.md](fluent-bit.md) |
 | Flux Instance | flux-system | [flux-instance.md](flux-instance.md) |
 | flux-operator | flux-system | [flux-operator.md](flux-operator.md) |
+| fritzbox-audit (FRITZ!Box at home, declared state) | automation | [fritzbox-audit.md](fritzbox-audit.md) |
 | Gatus | monitoring | [gatus.md](gatus.md) |
 | GitLab | gitlab | [gitlab.md](gitlab.md) |
 | GitLab Runner | gitlab-runner | [gitlab-runner.md](gitlab-runner.md) |
@@ -57,7 +58,7 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | Metrics Server | kube-system | [metrics-server.md](metrics-server.md) |
 | n8n | n8n | [n8n.md](n8n.md) |
 | n8n sandbox (VM 300) | automation | [n8n-sandbox.md](n8n-sandbox.md) |
-| config-backup (OPNsense, Proxmox host) | automation | [config-backup.md](config-backup.md) |
+| namespace-baseline | security | [namespace-baseline.md](namespace-baseline.md) |
 | Nextcloud | nextcloud | [nextcloud.md](nextcloud.md) |
 | nextcloud-exporter | nextcloud | [nextcloud-exporter.md](nextcloud-exporter.md) |
 | OIDC RBAC | security | [oidc-rbac.md](oidc-rbac.md) |
@@ -65,11 +66,10 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | Open WebUI | open-webui | [open-webui.md](open-webui.md) |
 | paperless-exporter | paperless | [paperless-exporter.md](paperless-exporter.md) |
 | paperless-ngx | paperless | [paperless-ngx.md](paperless-ngx.md) |
+| password-check (weekly lookup of leaked passwords) | security | [password-check.md](password-check.md) |
 | plugin-barman-cloud | database | [plugin-barman-cloud.md](plugin-barman-cloud.md) |
 | Proxmox Ansible | automation | [proxmox-ansible.md](proxmox-ansible.md) |
 | pve-audit (Proxmox host, declared state) | automation | [pve-audit.md](pve-audit.md) |
-| fritzbox-audit (FRITZ!Box at home, declared state) | automation | [fritzbox-audit.md](fritzbox-audit.md) |
-| password-check (weekly lookup of leaked passwords) | security | [password-check.md](password-check.md) |
 | Reloader | kube-system | [reloader.md](reloader.md) |
 | retry | velero | [retry.md](retry.md) |
 | Spegel | kube-system | [spegel.md](spegel.md) |
@@ -78,4 +78,5 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | Trivy Operator | trivy-system | [trivy.md](trivy.md) |
 | velero | velero | [velero.md](velero.md) |
 | Wazuh | wazuh | [wazuh.md](wazuh.md) |
+| Web Key Directory | mail | [wkd.md](wkd.md) |
 | Whiteboard | nextcloud | [whiteboard.md](whiteboard.md) |
