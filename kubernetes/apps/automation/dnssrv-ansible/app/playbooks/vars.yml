@@ -9,7 +9,7 @@ dnssrv_router: 192.168.40.1
 # Proxmox host, asked on its public address (pve_unlock.yml).
 pve_unlock_host: "{{ lookup('ansible.builtin.env', 'PVE_WAN_IPV4') }}"
 pve_unlock_host_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKNIPFYI1xBlSDDBcyqJc2qcqsc85TMBImi7tQtWHkqz
-pve_unlock_passphrase: "{{ lookup('ansible.builtin.env', 'PVE_ZFS_KEY') }}"
+pve_unlock_passphrase: "{{ lookup('ansible.builtin.file', '/secrets/pve_zfs_key') }}"
 
 # Who may use DNS and the web interface: home network, Hetzner LAN, VPN.
 dnssrv_clients:

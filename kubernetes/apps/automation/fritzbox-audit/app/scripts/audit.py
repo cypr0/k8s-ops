@@ -99,10 +99,15 @@ class PinnedHandler(urllib.request.HTTPSHandler):
         return self.do_open(Pinned, req, context=ctx)
 
 
+def secret(name):
+    with open(f"/secrets/{name}", encoding="utf-8") as fh:
+        return fh.read().strip()
+
+
 def opener():
     """HTTP digest login; the box offers nothing else."""
     logins = urllib.request.HTTPPasswordMgrWithDefaultRealm()
-    logins.add_password(None, BASE, os.environ["FRITZ_USER"], os.environ["FRITZ_PASSWORD"])
+    logins.add_password(None, BASE, secret("FRITZ_USER"), secret("FRITZ_PASSWORD"))
     return urllib.request.build_opener(urllib.request.ProxyHandler({}), PinnedHandler(),
                                        urllib.request.HTTPDigestAuthHandler(logins))
 

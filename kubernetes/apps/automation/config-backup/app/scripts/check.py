@@ -35,13 +35,18 @@ def verdict(changed, committed, now):
     )
 
 
+def secret(name):
+    with open(f"/secrets/{name}", encoding="utf-8") as fh:
+        return fh.read().strip()
+
+
 def main():
     root = ET.parse("/work/config.xml").getroot()
     missing = [t for t in ("system", "interfaces") if root.find(t) is None]
     if root.tag != "opnsense" or missing:
         sys.exit(f"not a complete OPNsense config (root {root.tag}, missing {missing})")
 
-    auth = base64.b64encode(f"{os.environ['OPNSENSE_KEY']}:{os.environ['OPNSENSE_SECRET']}".encode()).decode()
+    auth = base64.b64encode(f"{secret('OPNSENSE_KEY')}:{secret('OPNSENSE_SECRET')}".encode()).decode()
     request = urllib.request.Request(
         f"{os.environ['OPNSENSE_URL']}/api/diagnostics/system/system_time", headers={"Authorization": f"Basic {auth}"}
     )

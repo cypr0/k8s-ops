@@ -14,6 +14,7 @@ data:
     # Fix SSH keys: 1Password collapses newlines to spaces in password fields.
     # fix_key.py is a proper Python file (no shell quoting issues). Applied to
     # both keys - root's and the ansible user's own, separate keypair.
+    PROXMOX_SSH_HOST=$(cat /tmp/ssh/proxmox_host)
     mkdir -p /tmp/ssh-rw
     python3 /scripts/fix_key.py /tmp/ssh/id_rsa /tmp/ssh-rw/id_rsa
     chmod 600 /tmp/ssh-rw/id_rsa
@@ -89,8 +90,7 @@ data:
       /scripts/hardening.yml \
       $${CHECK_FLAGS} \
       -e "allowed_ip=$${ALLOWED_IP}" \
-      -e "proxmox_host=$${PROXMOX_SSH_HOST}" \
-      -e "ansible_pubkey_env_name=PROXMOX_ANSIBLE_SSH_PUBKEY" || RC=$$?
+      -e "proxmox_host=$${PROXMOX_SSH_HOST}" || RC=$$?
     FINISHED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
     # ISMS nightly summary (isms_summary.yml): one line for the Wazuh agent to
@@ -153,7 +153,7 @@ data:
       gather_facts: no
 
       vars:
-        ansible_pubkey: "{{ lookup('env', 'PROXMOX_ANSIBLE_SSH_PUBKEY') }}"
+        ansible_pubkey: "{{ lookup('file', '/tmp/ssh/ansible_pubkey') }}"
         pve_unlock_pubkey: "{{ lookup('env', 'PVE_UNLOCK_PUBKEY') | default('', true) | trim }}"
 
       tasks:
@@ -167,9 +167,9 @@ data:
 
       vars:
         allowed_ip: "{{ allowed_ip }}"
-        ansible_pubkey: "{{ lookup('env', 'PROXMOX_ANSIBLE_SSH_PUBKEY') }}"
+        ansible_pubkey: "{{ lookup('file', '/tmp/ssh/ansible_pubkey') }}"
         pve_unlock_pubkey: "{{ lookup('env', 'PVE_UNLOCK_PUBKEY') | default('', true) | trim }}"
-        ftp_password: "{{ lookup('env', 'FTP_SCANNER_PASSWORD') }}"
+        ftp_password: "{{ lookup('file', '/tmp/ssh/ftp_password') }}"
         # The PAM service vsftpd logs the scanner in through: the packaged one, or
         # with CIS_WAVE5=on in the Job's environment the own service without
         # pam_shells (see the FTP section below and cis_wave5.yml).
@@ -1164,7 +1164,7 @@ data:
         cis_pam_unlock_time: 900
         cis_pam_remember: 24
         cis_pam_guard_seconds: 900
-        cis_pam_ftp_password: "{{ lookup('env', 'FTP_SCANNER_PASSWORD') }}"
+        cis_pam_ftp_password: "{{ lookup('file', '/tmp/ssh/ftp_password') }}"
         # The packages apt adds for libpam-pwquality WITH its recommends in a clean
         # Debian 13 container (measured 2026-10-17, apt-get --simulate). Anything
         # outside this list stops the run; a package of it that the host already has

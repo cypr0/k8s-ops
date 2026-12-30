@@ -121,7 +121,7 @@ deb13cis_auditd_disk_full_action: halt
 deb13cis_auditd_admin_space_left_action: halt
 
 ## Section 1 – boot loader password (1.4.1). The hash comes from the
-## environment (1Password field N8N_SANDBOX_GRUB_PW_HASH); normal boots stay
+## /secrets (1Password field N8N_SANDBOX_GRUB_PW_HASH); normal boots stay
 ## unrestricted, only editing entries needs the password.
-deb13cis_set_boot_pass: "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_GRUB_PW_HASH') | length > 0 }}"
-deb13cis_bootloader_password_hash: "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_GRUB_PW_HASH') }}"
+deb13cis_set_boot_pass: "{{ lookup('ansible.builtin.file', '/secrets/grub_pw_hash') | length > 0 }}"
+deb13cis_bootloader_password_hash: "{{ lookup('ansible.builtin.file', '/secrets/grub_pw_hash') }}"

@@ -25,11 +25,11 @@ One ExternalSecret, `kubernetes/apps/automation/proxmox-ansible/app/externalsecr
 
 | Key | Consumed by |
 | --- | --- |
-| `PROXMOX_SSH_HOST` | `PROXMOX_SSH_HOST` env var → written into the Ansible inventory as the target host |
+| `PROXMOX_SSH_HOST` | mounted as `/tmp/ssh/proxmox_host` → written into the Ansible inventory as the target host |
 | `PROXMOX_ROOT_SSH_KEY` | mounted read-only at `/tmp/ssh/id_rsa`, then repaired by `fix_key.py` before use (see Known quirks) |
-| `PROXMOX_ANSIBLE_SSH_PUBKEY` | `PROXMOX_ANSIBLE_SSH_PUBKEY` env var → installed as the `ansible` OS user's `authorized_keys` by the playbook |
+| `PROXMOX_ANSIBLE_SSH_PUBKEY` | mounted as `/tmp/ssh/ansible_pubkey` → installed as the `ansible` OS user's `authorized_keys` by the playbook |
 | `PROXMOX_ANSIBLE_SSH_KEY` | The `ansible` user's own private key, matching `PROXMOX_ANSIBLE_SSH_PUBKEY` — a genuinely separate keypair from root's, mounted read-only at `/tmp/ssh/ansible_id_rsa` and repaired by `fix_key.py` the same way as root's key |
-| `FTP_SCANNER_PASSWORD` | `FTP_SCANNER_PASSWORD` env var → sets the local `scanner` FTP account's password (`chpasswd`, `no_log: true`) |
+| `FTP_SCANNER_PASSWORD` | mounted as `/tmp/ssh/ftp_password` → sets the local `scanner` FTP account's password (`chpasswd`, `no_log: true`) |
 
 A fifth value, `ALLOWED_IP`, is not from this ExternalSecret — it comes from the cluster-wide SOPS-encrypted `cluster-secrets` via Flux's `postBuild.substituteFrom` (`${SECRET_ALLOWED_IP}` in `cronjob.yaml`), and feeds fail2ban's `ignoreip` allow-list in the playbook. Never restate its resolved value — cite the `SECRET_ALLOWED_IP` key in `kubernetes/components/sops/cluster-secrets.sops.yaml`.
 

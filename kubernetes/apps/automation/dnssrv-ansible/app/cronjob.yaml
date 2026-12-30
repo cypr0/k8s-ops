@@ -45,16 +45,6 @@ spec:
                   value: "${SECRET_DOMAIN},${SECRET_SECOND_DOMAIN},${SECRET_THIRD_DOMAIN},${SECRET_FOURTH_DOMAIN},${SECRET_FIFTH_DOMAIN}"
                 - name: PVE_WAN_IPV4
                   value: "${SECRET_MAIL_PUBLIC_IP}"
-                - name: PVE_ZFS_KEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: dnssrv-ansible-secret
-                      key: PVE_ZFS_KEY
-                - name: DNSSRV_PIHOLE_PASSWORD
-                  valueFrom:
-                    secretKeyRef:
-                      name: dnssrv-ansible-secret
-                      key: DNSSRV_PIHOLE_PASSWORD
               # root only for `apk add` at start, like the other Ansible jobs.
               securityContext:
                 runAsUser: 0
@@ -89,6 +79,10 @@ spec:
                 items:
                   - key: DNSSRV_SSH_KEY
                     path: ssh_key
+                  - key: DNSSRV_PIHOLE_PASSWORD
+                    path: pihole_password
+                  - key: PVE_ZFS_KEY
+                    path: pve_zfs_key
             - name: tls
               secret:
                 secretName: dnssrv-tls
