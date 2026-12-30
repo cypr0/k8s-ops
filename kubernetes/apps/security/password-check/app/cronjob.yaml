@@ -34,6 +34,7 @@ spec:
             runAsNonRoot: true
             runAsUser: 65534
             runAsGroup: 65534
+            fsGroup: 65534
             seccompProfile:
               type: RuntimeDefault
           containers:
@@ -48,11 +49,6 @@ spec:
                   value: http://onepassword-connect.security.svc.cluster.local
                 - name: VAULT
                   value: Kubernetes
-                - name: CONNECT_TOKEN
-                  valueFrom:
-                    secretKeyRef:
-                      name: onepassword-secret
-                      key: token
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -69,7 +65,16 @@ spec:
                 - name: scripts
                   mountPath: /scripts
                   readOnly: true
+                - name: connect
+                  mountPath: /secrets
+                  readOnly: true
           volumes:
             - name: scripts
               configMap:
                 name: password-check
+            - name: connect
+              secret:
+                secretName: onepassword-secret
+                defaultMode: 0440
+                items:
+                  - {key: token, path: token}

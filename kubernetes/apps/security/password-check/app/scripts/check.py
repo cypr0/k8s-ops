@@ -48,7 +48,8 @@ def leaked(prefix):
 
 def main():
     host = os.environ["CONNECT_HOST"]
-    auth = {"Authorization": "Bearer " + os.environ["CONNECT_TOKEN"]}
+    with open("/secrets/token", encoding="utf-8") as fh:
+        auth = {"Authorization": "Bearer " + fh.read().strip()}
 
     def connect(path):
         return json.loads(get(host + "/v1/vaults" + path, auth))

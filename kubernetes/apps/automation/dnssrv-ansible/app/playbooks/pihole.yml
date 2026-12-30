@@ -11,7 +11,7 @@
   vars_files:
     - vars.yml
   vars:
-    pihole_password: "{{ lookup('ansible.builtin.env', 'DNSSRV_PIHOLE_PASSWORD') }}"
+    pihole_password: "{{ lookup('ansible.builtin.file', '/secrets/pihole_password') }}"
     pihole_allowed_domains: "{{ lookup('ansible.builtin.env', 'DNSSRV_ALLOWED_DOMAINS').split(',') | reject('equalto', '') | list }}"
     # Regex per domain, subdomains included. Type 0 = exact allow, 2 = regex allow.
     pihole_domainlist: >-

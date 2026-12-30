@@ -40,15 +40,6 @@ spec:
               command:
                 - "/bin/sh"
                 - "/scripts/run.sh"
-              env:
-                - name: CLUSTER_DOMAIN
-                  valueFrom:
-                    secretKeyRef:
-                      name: cluster-secrets
-                      key: SECRET_DOMAIN
-              envFrom:
-                - secretRef:
-                    name: n8n-sandbox-ansible-secret
               volumeMounts:
                 - name: scripts
                   mountPath: /scripts
@@ -77,9 +68,19 @@ spec:
                 name: n8n-sandbox-ansible
                 defaultMode: 0755
             - name: ssh-key
-              secret:
-                secretName: n8n-sandbox-ansible-secret
+              projected:
                 defaultMode: 0400
-                items:
-                  - key: N8N_SANDBOX_SSH_KEY
-                    path: ssh_key
+                sources:
+                  - secret:
+                      name: n8n-sandbox-ansible-secret
+                      items:
+                        - {key: N8N_SANDBOX_SSH_KEY, path: ssh_key}
+                        - {key: N8N_SANDBOX_GRUB_PW_HASH, path: grub_pw_hash}
+                        - {key: N8N_SANDBOX_ROOT_PW_HASH, path: root_pw_hash}
+                        - {key: N8N_SANDBOX_API_KEY, path: api_key}
+                        - {key: N8N_SANDBOX_REGISTRATION_TOKEN, path: registration_token}
+                        - {key: N8N_SANDBOX_RUNNER_API_KEY, path: runner_api_key}
+                  - secret:
+                      name: cluster-secrets
+                      items:
+                        - {key: SECRET_DOMAIN, path: cluster_domain}

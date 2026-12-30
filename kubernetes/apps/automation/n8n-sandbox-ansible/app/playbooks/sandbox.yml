@@ -12,7 +12,7 @@
 # ports bypass ufw). Only the K8s nodes may connect: here via ufw, and on
 # OPNsense via rule 240 (Mgmt_K8s_Nodes -> Sandbox_Host:8443).
 #
-# Secrets come from the environment (1Password item n8n-sandbox):
+# Secrets come from files in /secrets (cronjob.yaml), 1Password item n8n:
 #   N8N_SANDBOX_API_KEY             X-Api-Key n8n sends (= N8N_SANDBOX_SERVICE_API_KEY)
 #   N8N_SANDBOX_REGISTRATION_TOKEN  runner -> API registration bearer
 #   N8N_SANDBOX_RUNNER_API_KEY      API -> runner HTTP key
@@ -45,9 +45,9 @@
     runner_mem_limit: 4g
     runner_capacity: 6
     secrets:
-      api_key: "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_API_KEY') }}"
-      registration_token: "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_REGISTRATION_TOKEN') }}"
-      runner_api_key: "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_RUNNER_API_KEY') }}"
+      api_key: "{{ lookup('ansible.builtin.file', '/secrets/api_key') }}"
+      registration_token: "{{ lookup('ansible.builtin.file', '/secrets/registration_token') }}"
+      runner_api_key: "{{ lookup('ansible.builtin.file', '/secrets/runner_api_key') }}"
 
   tasks:
     - name: Sandbox secrets are present

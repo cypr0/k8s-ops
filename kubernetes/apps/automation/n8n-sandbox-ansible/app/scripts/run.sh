@@ -44,8 +44,9 @@ export ANSIBLE_SSH_ARGS="-o UserKnownHostsFile=$work/ssh/known_hosts -o StrictHo
 export ANSIBLE_PIPELINING=True
 export ANSIBLE_PYTHON_INTERPRETER=auto_silent
 
-# Playbooks read their secrets from the environment (see externalsecret.yaml).
+# Playbooks read their secrets from /secrets (see cronjob.yaml).
 # The domain comes from cluster-secrets (cronjob.yaml), not from this public repo.
+CLUSTER_DOMAIN=$(cat /secrets/cluster_domain)
 export N8N_SANDBOX_AGENT_NAME="n8n-sandbox.${CLUSTER_DOMAIN:?}"
 
 # ANSIBLE_CHECK=1: report only (check mode + diff), change nothing.

@@ -27,6 +27,7 @@ spec:
             runAsNonRoot: true
             runAsUser: 65534
             runAsGroup: 65534
+            fsGroup: 65534
             seccompProfile:
               type: RuntimeDefault
           containers:
@@ -43,9 +44,6 @@ spec:
                 # Job stops before the login and prints the new one.
                 - name: FRITZ_FINGERPRINT
                   value: dfa2ef420c1085b6660af521851db8d7c6a1dd18a6467e14c53d9f829edf6b94
-              envFrom:
-                - secretRef:
-                    name: fritzbox-audit
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -62,7 +60,14 @@ spec:
                 - name: scripts
                   mountPath: /scripts
                   readOnly: true
+                - name: login
+                  mountPath: /secrets
+                  readOnly: true
           volumes:
             - name: scripts
               configMap:
                 name: fritzbox-audit
+            - name: login
+              secret:
+                secretName: fritzbox-audit
+                defaultMode: 0440

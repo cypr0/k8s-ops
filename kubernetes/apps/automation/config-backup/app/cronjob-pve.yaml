@@ -94,15 +94,13 @@ spec:
                   value: pve
                 - name: FILE
                   value: pve.tar.gz
-              envFrom:
-                - secretRef:
-                    name: config-backup-s3
               securityContext: *sc
               resources: *resources
               volumeMounts:
                 - {name: scripts, mountPath: /scripts, readOnly: true}
                 - {name: work, mountPath: /work, readOnly: true}
                 - {name: tmp, mountPath: /tmp}
+                - {name: s3, mountPath: /secrets, readOnly: true}
           volumes:
             - name: scripts
               configMap:
@@ -117,8 +115,16 @@ spec:
               emptyDir:
                 medium: Memory
                 sizeLimit: 64Mi
+            # Holds the credentials file of the AWS CLI.
             - name: tmp
-              emptyDir: {}
+              emptyDir:
+                medium: Memory
+                sizeLimit: 64Mi
+            # Read as files: environment variables end up in logs and child processes.
+            - name: s3
+              secret:
+                secretName: config-backup-s3
+                defaultMode: 0440
             # The key proxmox-ansible connects with.
             - name: ssh-key
               secret:

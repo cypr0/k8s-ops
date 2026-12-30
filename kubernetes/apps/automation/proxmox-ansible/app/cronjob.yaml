@@ -59,24 +59,8 @@ spec:
                 # SD card makes a new key; the run of dnssrv-ansible prints it.
                 - name: PVE_UNLOCK_PUBKEY
                   value: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPNLmbNQ3ociAJoB9juW+cY+06+JJrBbf8rXGJopnIYO dnssrv-pve-unlock"
-                - name: PROXMOX_SSH_HOST
-                  valueFrom:
-                    secretKeyRef:
-                      name: proxmox-ansible-credentials
-                      key: PROXMOX_SSH_HOST
-                - name: PROXMOX_ANSIBLE_SSH_PUBKEY
-                  valueFrom:
-                    secretKeyRef:
-                      name: proxmox-ansible-credentials
-                      key: PROXMOX_ANSIBLE_SSH_PUBKEY
-                # Note: PROXMOX_ANSIBLE_SSH_KEY (the ansible user's own
-                # private key) is not an env var - it's mounted as a file
-                # below, same as PROXMOX_ROOT_SSH_KEY.
-                - name: FTP_SCANNER_PASSWORD
-                  valueFrom:
-                    secretKeyRef:
-                      name: proxmox-ansible-credentials
-                      key: FTP_SCANNER_PASSWORD
+                # Nothing from a Secret here: everything that comes from
+                # proxmox-ansible-credentials is mounted as a file below.
                 # Flux substitutes ${SECRET_ALLOWED_IP} from cluster-secrets
                 - name: ALLOWED_IP
                   value: "${SECRET_ALLOWED_IP}"
@@ -121,3 +105,9 @@ spec:
                     path: id_rsa
                   - key: PROXMOX_ANSIBLE_SSH_KEY
                     path: ansible_id_rsa
+                  - key: PROXMOX_SSH_HOST
+                    path: proxmox_host
+                  - key: PROXMOX_ANSIBLE_SSH_PUBKEY
+                    path: ansible_pubkey
+                  - key: FTP_SCANNER_PASSWORD
+                    path: ftp_password

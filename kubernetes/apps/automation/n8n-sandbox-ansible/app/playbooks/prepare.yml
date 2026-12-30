@@ -44,9 +44,9 @@
     - name: Root password (break-glass, console only)
       ansible.builtin.user:
         name: root
-        password: "{{ lookup('ansible.builtin.env', 'N8N_SANDBOX_ROOT_PW_HASH') }}"
+        password: "{{ lookup('ansible.builtin.file', '/secrets/root_pw_hash') }}"
         update_password: always
-      when: lookup('ansible.builtin.env', 'N8N_SANDBOX_ROOT_PW_HASH') | length > 0
+      when: lookup('ansible.builtin.file', '/secrets/root_pw_hash') | length > 0
       no_log: true
 
     - name: Start the QEMU guest agent

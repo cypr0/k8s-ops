@@ -27,7 +27,8 @@ data:
 
     HOST = os.environ["IMAP_HOST"]
     USER = os.environ["IMAP_USER"]
-    PASSWORD = os.environ["IMAP_PASSWORD"]
+    with open("/secrets/imap-password", encoding="utf-8") as fh:
+        PASSWORD = fh.read().strip()
     RETENTION = {
         "Archive": int(os.environ.get("RETAIN_ARCHIVE_DAYS", "90")),
         "Invalid": int(os.environ.get("RETAIN_INVALID_DAYS", "30")),
@@ -93,6 +94,7 @@ spec:
             runAsNonRoot: true
             runAsUser: 65534
             runAsGroup: 65534
+            fsGroup: 65534
             seccompProfile:
               type: RuntimeDefault
           containers:
@@ -110,11 +112,6 @@ spec:
                   value: "mail.${SECRET_DOMAIN}"
                 - name: IMAP_USER
                   value: "dmarc@${SECRET_DOMAIN}"
-                - name: IMAP_PASSWORD
-                  valueFrom:
-                    secretKeyRef:
-                      name: dmarc-exporter-config
-                      key: imap-password
                 - name: RETAIN_ARCHIVE_DAYS
                   value: "90"
                 - name: RETAIN_INVALID_DAYS
@@ -122,6 +119,9 @@ spec:
               volumeMounts:
                 - name: scripts
                   mountPath: /scripts
+                  readOnly: true
+                - name: imap
+                  mountPath: /secrets
                   readOnly: true
               resources:
                 requests:
@@ -140,3 +140,9 @@ spec:
               configMap:
                 name: dmarc-prune
                 defaultMode: 0555
+            - name: imap
+              secret:
+                secretName: dmarc-exporter-config
+                defaultMode: 0440
+                items:
+                  - {key: imap-password, path: imap-password}

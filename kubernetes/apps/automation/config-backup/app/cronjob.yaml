@@ -57,9 +57,6 @@ spec:
                   value: http://gitlab.gitlab.svc.cluster.local
                 - name: GIT_PROJECT
                   value: infra/opnsense-config
-              envFrom:
-                - secretRef:
-                    name: config-backup-git
               securityContext: &sc
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -76,6 +73,7 @@ spec:
                 - {name: scripts, mountPath: /scripts, readOnly: true}
                 - {name: work, mountPath: /work}
                 - {name: fetch-tmp, mountPath: /tmp}
+                - {name: git, mountPath: /secrets, readOnly: true}
             - name: check
               image: &k8s docker.io/alpine/k8s:1.37.4@sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887
               command:
@@ -84,14 +82,12 @@ spec:
               env:
                 - name: OPNSENSE_URL
                   value: "https://secsrv.${SECRET_DOMAIN}"
-              envFrom:
-                - secretRef:
-                    name: config-backup-opnsense
               securityContext: *sc
               resources: *resources
               volumeMounts:
                 - {name: scripts, mountPath: /scripts, readOnly: true}
                 - {name: work, mountPath: /work, readOnly: true}
+                - {name: opnsense, mountPath: /secrets, readOnly: true}
             - name: encrypt
               image: ghcr.io/getsops/sops:v3.13.3-alpine@sha256:ae501277bf742f1662e0f881f43dd8fd6798b489a8058e921dbf6cda597140ea
               command:
@@ -125,15 +121,13 @@ spec:
                   value: opnsense
                 - name: FILE
                   value: config.xml
-              envFrom:
-                - secretRef:
-                    name: config-backup-s3
               securityContext: *sc
               resources: *resources
               volumeMounts:
                 - {name: scripts, mountPath: /scripts, readOnly: true}
                 - {name: work, mountPath: /work, readOnly: true}
                 - {name: tmp, mountPath: /tmp}
+                - {name: s3, mountPath: /secrets, readOnly: true}
           volumes:
             - name: scripts
               configMap:
@@ -149,5 +143,21 @@ spec:
               emptyDir:
                 medium: Memory
                 sizeLimit: 64Mi
+            # Holds the credentials file of the AWS CLI.
             - name: tmp
-              emptyDir: {}
+              emptyDir:
+                medium: Memory
+                sizeLimit: 64Mi
+            # Read as files: environment variables end up in logs and child processes.
+            - name: s3
+              secret:
+                secretName: config-backup-s3
+                defaultMode: 0440
+            - name: git
+              secret:
+                secretName: config-backup-git
+                defaultMode: 0440
+            - name: opnsense
+              secret:
+                secretName: config-backup-opnsense
+                defaultMode: 0440
