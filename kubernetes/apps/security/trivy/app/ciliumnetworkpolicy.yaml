@@ -152,7 +152,16 @@ spec:
         - ports:
             - port: "4954"
               protocol: TCP
-    # Pull container image manifests/layers from registries
+    # Image cache, the normal source of the scanned images
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": registry
+            app.kubernetes.io/name: zot
+      toPorts:
+        - ports:
+            - port: "5000"
+              protocol: TCP
+    # Fallback: the public registries directly
     - toCIDRSet:
         - cidr: 0.0.0.0/0
           except:
