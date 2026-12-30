@@ -42,14 +42,15 @@ apiVersion: v1alpha1
 kind: KubeAdmissionControlConfig
 name: PodSecurity
 # PodSecurity (CIS 5.2.x): a namespace without a label of its own enforces
-# "baseline". Namespaces that need host access carry an explicit
+# "restricted" (CIS Talos 3.2). Namespaces that need more carry an explicit
 # pod-security.kubernetes.io/enforce label with the reason in their
-# namespace.yaml. audit/warn stay at "restricted" for visibility.
+# namespace.yaml. Label a namespace before its first pod: a pod that is
+# rejected only shows up as an event on its ReplicaSet or Job.
 configuration:
   apiVersion: pod-security.admission.config.k8s.io/v1alpha1
   kind: PodSecurityConfiguration
   defaults:
-    enforce: baseline
+    enforce: restricted
     enforce-version: latest
     audit: restricted
     audit-version: latest

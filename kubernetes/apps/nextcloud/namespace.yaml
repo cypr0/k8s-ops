@@ -3,3 +3,8 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: nextcloud
+  labels:
+    # Exception to the cluster default "restricted":
+    # Nextcloud, ClamAV, Collabora and Elasticsearch need a root start
+    # or capabilities.
+    pod-security.kubernetes.io/enforce: baseline

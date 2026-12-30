@@ -3,3 +3,7 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: mail
+  labels:
+    # Exception to the cluster default "restricted":
+    # Mailu's images start as root, and its front end binds ports below 1024.
+    pod-security.kubernetes.io/enforce: baseline

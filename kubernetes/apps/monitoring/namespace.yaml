@@ -6,6 +6,6 @@ metadata:
   annotations:
     kustomize.toolkit.fluxcd.io/prune: disabled
   labels:
-    # Exception to the cluster default "baseline":
+    # Exception to the cluster default "restricted":
     # node-exporter and Fluent Bit read the node (hostPath, host network and PIDs).
     pod-security.kubernetes.io/enforce: privileged
