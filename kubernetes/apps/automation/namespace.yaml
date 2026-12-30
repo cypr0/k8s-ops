@@ -5,3 +5,7 @@ metadata:
   name: automation
   labels:
     kustomize.toolkit.fluxcd.io/prune: disabled
+    # Exception to the cluster default "restricted":
+    # the Ansible jobs run as root, because ansible.cfg, keys and
+    # become steps expect it; the other jobs here already meet "restricted".
+    pod-security.kubernetes.io/enforce: baseline

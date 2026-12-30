@@ -3,3 +3,7 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: immich
+  labels:
+    # Exception to the cluster default "restricted":
+    # the server image runs as root.
+    pod-security.kubernetes.io/enforce: baseline

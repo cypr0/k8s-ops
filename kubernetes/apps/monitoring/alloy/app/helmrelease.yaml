@@ -150,6 +150,18 @@ spec:
             stage.labels {
               values = { level = "" }
             }
+            // CoreDNS logs every query (CIS Controls 8.6). Names inside the
+            // cluster and lookups of private addresses say nothing about
+            // outside contacts, so they are dropped unless they failed. The
+            // search list also turns each external name into several
+            // *.cluster.local queries that end in NXDOMAIN.
+            stage.match {
+              selector = `{namespace="kube-system", app="coredns"}`
+              stage.drop {
+                expression          = `"[A-Z0-9]+ IN \S*(cluster\.local|10\.in-addr\.arpa)\. [^"]*" (NOERROR|NXDOMAIN) `
+                drop_counter_reason = "dns_cluster_internal"
+              }
+            }
             forward_to = [loki.write.loki.receiver]
           }
 

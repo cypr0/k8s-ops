@@ -3,3 +3,7 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: gitlab
+  labels:
+    # Exception to the cluster default "restricted":
+    # the Omnibus image starts all its services as root.
+    pod-security.kubernetes.io/enforce: baseline

@@ -43,6 +43,16 @@ spec:
       # from the cluster, so this remains disabled with no replacement.)
       infraAssessmentScannerEnabled: false
 
+    # Pods of the scan jobs. The chart hardens their containers but leaves the
+    # pod context empty, which the cluster default "restricted" rejects.
+    trivyOperator:
+      scanJobPodTemplatePodSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+
     trivy:
       ignoreUnfixed: true
       severity: "MEDIUM,HIGH,CRITICAL"

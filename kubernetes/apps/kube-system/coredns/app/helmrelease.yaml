@@ -138,9 +138,9 @@ spec:
           - name: loadbalance
           - name: prometheus
             parameters: 0.0.0.0:9153
+          # Every query, for the ISMS (CIS Controls 8.6). Alloy drops the
+          # answered cluster-internal ones before they reach Loki.
           - name: log
-            configBlock: |-
-              class error
     resources:
       requests:
         cpu: 50m

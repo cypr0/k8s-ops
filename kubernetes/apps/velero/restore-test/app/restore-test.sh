@@ -240,7 +240,11 @@ test_velero() {
 
   # Leftovers of an aborted run would make the restore skip existing objects.
   kubectl delete namespace "${SCRATCH}" --ignore-not-found --wait=true --timeout=15m >/dev/null
-  jq -n --arg n "${SCRATCH}" --arg l "${SCRATCH_LABEL}" '{apiVersion: "v1", kind: "Namespace", metadata: {name: $n, labels: {($l): "true"}}}' \
+  # "baseline" like the namespaces it stands in for: without the label the
+  # cluster default "restricted" would reject most of the restored pods.
+  jq -n --arg n "${SCRATCH}" --arg l "${SCRATCH_LABEL}" '
+    {apiVersion: "v1", kind: "Namespace",
+     metadata: {name: $n, labels: {($l): "true", "pod-security.kubernetes.io/enforce": "baseline"}}}' \
     | kubectl create -f - >/dev/null
 
   # A PVC excluded from the backup on purpose (velero.io/exclude-from-backup,

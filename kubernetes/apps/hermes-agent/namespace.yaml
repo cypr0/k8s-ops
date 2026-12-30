@@ -3,3 +3,7 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: hermes-agent
+  labels:
+    # Exception to the cluster default "restricted":
+    # the hermes image starts as root and drops to its own user.
+    pod-security.kubernetes.io/enforce: baseline
