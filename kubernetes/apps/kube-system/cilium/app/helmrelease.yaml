@@ -55,6 +55,13 @@ spec:
     # devices: eno+ eth+
     dashboards:
       enabled: true
+    # Pod traffic between nodes is encrypted (UDP 51871, allowed in
+    # talos/patches/all/70-firewall.yaml). Not covered: traffic within a node
+    # and traffic from or to host-network pods and node addresses. nodeEncryption
+    # would add most of that, but is beta and skips control plane nodes.
+    encryption:
+      enabled: true
+      type: wireguard
     endpointRoutes:
       enabled: true
     envoy:
