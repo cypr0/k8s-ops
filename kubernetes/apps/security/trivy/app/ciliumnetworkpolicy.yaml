@@ -130,6 +130,9 @@ spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/managed-by: trivy-operator
+  ingress:
+    # Nothing connects to a scan pod: the empty rule denies all ingress.
+    - {}
   egress:
     - toEndpoints:
         - matchLabels:
