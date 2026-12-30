@@ -44,3 +44,20 @@ ingress:
   - subnet: 192.168.10.22/32 # k8s-wrk-2
   - subnet: 192.168.10.23/32 # k8s-wrk-3
   - subnet: 10.42.0.0/16 # pods
+---
+# Encrypted pod traffic between the nodes (WireGuard in Cilium)
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: cilium-wireguard
+portSelector:
+  ports:
+    - 51871
+  protocol: udp
+ingress:
+  - subnet: 192.168.10.10/32 # k8s-cp-0
+  - subnet: 192.168.10.11/32 # k8s-cp-1
+  - subnet: 192.168.10.12/32 # k8s-cp-2
+  - subnet: 192.168.10.20/32 # k8s-wrk-0
+  - subnet: 192.168.10.21/32 # k8s-wrk-1
+  - subnet: 192.168.10.22/32 # k8s-wrk-2
+  - subnet: 192.168.10.23/32 # k8s-wrk-3
