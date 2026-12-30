@@ -31,6 +31,14 @@ spec:
         - ports:
             - port: "19001"
               protocol: TCP
+    # Topology injector webhook, called by the API server for every pod binding.
+    # failurePolicy is Ignore, so a blocked call only shows as a delay.
+    - fromEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "9443"
+              protocol: TCP
   egress:
     - toEndpoints:
         - matchLabels:
