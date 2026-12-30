@@ -12,8 +12,43 @@ spec:
         kind: HelmRepository
         name: csi-driver-nfs
   interval: 1h
+  postRenderers:
+    - kustomize:
+        patches:
+          # CIS 5.2.2: the chart runs the controller privileged. It only mounts
+          # the export below its own /tmp to create and remove directories; for
+          # that SYS_ADMIN is enough (tested 2026-12-30). The kubelet directory
+          # is a leftover of the shared template, and its Bidirectional
+          # propagation is what would need a privileged container.
+          # hostNetwork stays: the export only accepts source ports below 1024,
+          # which keeps ordinary pods from mounting it.
+          - target:
+              kind: Deployment
+              name: csi-nfs-controller
+            patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: csi-nfs-controller
+              spec:
+                template:
+                  spec:
+                    containers:
+                      - name: nfs
+                        securityContext:
+                          privileged: false
+                        volumeMounts:
+                          - mountPath: /var/lib/kubelet/pods
+                            $patch: delete
+                    volumes:
+                      - name: pods-mount-dir
+                        $patch: delete
   values:
     kubeletDir: /var/lib/kubelet
+    controller:
+      # Rollback goes through Git; old ReplicaSets only keep outdated
+      # (privileged) templates around, which the CIS scan still reports.
+      revisionHistoryLimit: 0
     storageClass:
       create: true
       name: zfs-nfs
