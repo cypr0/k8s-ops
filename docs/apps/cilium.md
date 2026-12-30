@@ -46,6 +46,7 @@ None — no PVCs.
 - **Not encrypted:** traffic within a node, and traffic from or to node addresses and host-network pods. Kubernetes API, kubelet, etcd and Talos API use TLS of their own; metrics of host services and NFS do not.
 - **Port:** UDP 51871 between all nodes, see `docs/talos-firewall.md`. If it is blocked, pod traffic between nodes is lost, it does not fall back to plain text.
 - **MTU:** the default route in pods drops from 1500 to 1405. Cilium changes this in running pods too, no restart needed.
+- **Cost:** about 0.6 Gbit/s per connection between two workers instead of 3 to 8 (2026-12-30, idle host). WireGuard sends every packet on its own, the plain path hands large bundles to the virtual network card. The busiest pod needed 0.1 Gbit/s in the ten days before. Images and NFS do not take this path.
 - **While agents restart**, nodes with and without encryption talk in plain text to each other. Short interruptions are possible until both sides know the new key.
 - **Check:** `cilium-dbg status | grep Encryption` in an agent must show 6 peers (number of nodes minus one).
 - **Turn off:** set `encryption.enabled: false`; the agents restart one after the other.
