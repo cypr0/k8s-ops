@@ -5324,6 +5324,78 @@ data:
           loop_control:
             label: "{{ item }}"
 
+        # PVE replaces /var/log/pve/tasks/active with every task (mode 644), so the
+        # nightly run alone cannot keep the mode. The web interface lists the tasks
+        # as www-data, hence that group instead of root: with 640 root:root it
+        # could not read them. The service changes only what differs, because its
+        # own chmod wakes the path unit once more.
+        - name: CIS 6.1.3.1 | Units that keep the mode of PVE's task list
+          ansible.builtin.copy:
+            dest: "/etc/systemd/system/{{ item.name }}"
+            owner: root
+            group: root
+            mode: "0644"
+            content: "{{ item.content }}"
+          loop:
+            - name: cis-pve-task-list.service
+              content: |
+                # Managed by proxmox-ansible (CIS 6.1.3.1, cis_wave4.yml). Do not edit.
+                [Unit]
+                Description=Keep the mode of the PVE task list (CIS 6.1.3.1)
+                StartLimitIntervalSec=0
+
+                [Service]
+                Type=oneshot
+                ExecStart=/usr/bin/find /var/log/pve/tasks -maxdepth 1 -type f ( -name active -o -name index -o -name index.1 ) ! -group www-data -exec /usr/bin/chgrp www-data {} +
+                ExecStart=/usr/bin/find /var/log/pve/tasks -maxdepth 1 -type f ( -name active -o -name index -o -name index.1 ) ! -perm 0640 -exec /usr/bin/chmod 0640 {} +
+            - name: cis-pve-task-list.path
+              content: |
+                # Managed by proxmox-ansible (CIS 6.1.3.1, cis_wave4.yml). Do not edit.
+                [Unit]
+                Description=Watch the PVE task list (CIS 6.1.3.1)
+
+                [Path]
+                PathChanged=/var/log/pve/tasks/active
+
+                [Install]
+                WantedBy=multi-user.target
+          loop_control:
+            label: "{{ item.name }}"
+          register: cis_w4_tasklist
+
+        - name: CIS 6.1.3.1 | Watch the task list
+          ansible.builtin.systemd_service:
+            name: cis-pve-task-list.path
+            enabled: true
+            state: "{{ 'restarted' if cis_w4_tasklist is changed else 'started' }}"
+            daemon_reload: true
+          when: not ansible_check_mode
+
+        - name: CIS 6.1.3.1 | Set the task list once
+          ansible.builtin.systemd_service:
+            name: cis-pve-task-list.service
+            state: started
+          changed_when: false
+          when: not ansible_check_mode
+
+        # Widens the file as PVE would and waits for the path unit.
+        - name: CIS 6.1.3.1 | The path unit narrows the task list, www-data can read it
+          ansible.builtin.shell:
+            cmd: |
+              test -f /var/log/pve/tasks/active || { echo "no task list yet"; exit 0; }
+              chmod 0644 /var/log/pve/tasks/active
+              for i in 1 2 3 4 5 6 7 8 9 10; do
+                sleep 1
+                if [ "`stat -c '%a %U %G' /var/log/pve/tasks/active`" = "640 root www-data" ]; then
+                  runuser -u www-data -- head -c 1 /var/log/pve/tasks/active >/dev/null && echo "ok" && exit 0
+                fi
+              done
+              stat -c '%a %U %G %n' /var/log/pve/tasks/active
+              exit 1
+            executable: /bin/bash
+          changed_when: false
+          when: not ansible_check_mode
+
         # ── 7.2.10  root's mail forwarding: ~/.forward -> /etc/aliases ──────────
         # PVE forwards root's mail with "|/usr/libexec/proxmox-mail-forward" in
         # /root/.forward; the benchmark allows no .forward. The same pipe as the
