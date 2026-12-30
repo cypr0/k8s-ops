@@ -1,0 +1,16 @@
+---
+# See ../all/70-firewall.yaml.
+#
+# The control plane forwards talosctl requests to the workers.
+apiVersion: v1alpha1
+kind: NetworkRuleConfig
+name: apid
+portSelector:
+  ports:
+    - 50000
+  protocol: tcp
+ingress:
+  - subnet: 10.10.0.0/24 # VPN (admin access)
+  - subnet: 192.168.10.10/32 # k8s-cp-0
+  - subnet: 192.168.10.11/32 # k8s-cp-1
+  - subnet: 192.168.10.12/32 # k8s-cp-2
