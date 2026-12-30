@@ -1,0 +1,16 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/kustomization
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ./deployment.yaml
+  - ./externalsecret.yaml
+  - ./pvc.yaml
+  - ./service.yaml
+  - ./servicemonitor.yaml
+  - ./ciliumnetworkpolicy.yaml
+configMapGenerator:
+  # The name carries a hash, so a changed configuration restarts the pod.
+  - name: zot
+    files:
+      - ./config.json

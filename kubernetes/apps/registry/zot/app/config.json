@@ -1,0 +1,219 @@
+{
+  "distSpecVersion": "1.1.1",
+  "storage": {
+    "rootDirectory": "/var/lib/registry",
+    "dedupe": true,
+    "gc": true,
+    "gcDelay": "2h",
+    "gcInterval": "24h",
+    "retention": {
+      "delay": "24h",
+      "policies": [
+        {
+          "repositories": [
+            "**"
+          ],
+          "deleteReferrers": true,
+          "deleteUntagged": true,
+          "keepTags": [
+            {
+              "patterns": [
+                ".*"
+              ],
+              "pulledWithin": "720h",
+              "pushedWithin": "720h"
+            }
+          ],
+          "keepUntagged": {
+            "pulledWithin": "720h",
+            "pushedWithin": "720h"
+          }
+        }
+      ]
+    }
+  },
+  "http": {
+    "address": "0.0.0.0",
+    "port": "5000",
+    "readTimeout": "60s",
+    "writeTimeout": "30m",
+    "accessControl": {
+      "repositories": {
+        "**": {
+          "anonymousPolicy": [
+            "read"
+          ]
+        }
+      },
+      "metrics": {
+        "anonymousPolicy": [
+          "read"
+        ]
+      }
+    },
+    "compat": [
+      "docker2s2"
+    ]
+  },
+  "log": {
+    "level": "info"
+  },
+  "extensions": {
+    "metrics": {
+      "enable": true,
+      "prometheus": {
+        "path": "/metrics"
+      }
+    },
+    "sync": {
+      "enable": true,
+      "credentialsFile": "/etc/zot-credentials/credentials.json",
+      "registries": [
+        {
+          "urls": [
+            "https://registry-1.docker.io"
+          ],
+          "onDemand": true,
+          "stream": true,
+          "maxConcurrentStreams": 32,
+          "manifestCheckInterval": "1h",
+          "manifestCheckTimeout": "10s",
+          "content": [
+            {
+              "prefix": "**",
+              "destination": "/docker.io"
+            }
+          ]
+        },
+        {
+          "urls": [
+            "https://ghcr.io"
+          ],
+          "onDemand": true,
+          "stream": true,
+          "maxConcurrentStreams": 32,
+          "manifestCheckInterval": "1h",
+          "manifestCheckTimeout": "10s",
+          "content": [
+            {
+              "prefix": "**",
+              "destination": "/ghcr.io"
+            }
+          ]
+        },
+        {
+          "urls": [
+            "https://quay.io"
+          ],
+          "onDemand": true,
+          "stream": true,
+          "maxConcurrentStreams": 32,
+          "manifestCheckInterval": "1h",
+          "manifestCheckTimeout": "10s",
+          "content": [
+            {
+              "prefix": "**",
+              "destination": "/quay.io"
+            }
+          ]
+        },
+        {
+          "urls": [
+            "https://registry.k8s.io"
+          ],
+          "onDemand": true,
+          "stream": true,
+          "maxConcurrentStreams": 32,
+          "manifestCheckInterval": "1h",
+          "manifestCheckTimeout": "10s",
+          "content": [
+            {
+              "prefix": "**",
+              "destination": "/registry.k8s.io"
+            }
+          ]
+        },
+        {
+          "urls": [
+            "https://mirror.gcr.io"
+          ],
+          "onDemand": true,
+          "stream": true,
+          "maxConcurrentStreams": 32,
+          "manifestCheckInterval": "1h",
+          "manifestCheckTimeout": "10s",
+          "content": [
+            {
+              "prefix": "**",
+              "destination": "/mirror.gcr.io"
+            }
+          ]
+        },
+        {
+          "urls": [
+            "https://reg.kyverno.io"
+          ],
+          "onDemand": true,
+          "stream": true,
+          "maxConcurrentStreams": 32,
+          "manifestCheckInterval": "1h",
+          "manifestCheckTimeout": "10s",
+          "content": [
+            {
+              "prefix": "**",
+              "destination": "/reg.kyverno.io"
+            }
+          ]
+        },
+        {
+          "urls": [
+            "https://docker.elastic.co"
+          ],
+          "onDemand": true,
+          "stream": true,
+          "maxConcurrentStreams": 32,
+          "manifestCheckInterval": "1h",
+          "manifestCheckTimeout": "10s",
+          "content": [
+            {
+              "prefix": "**",
+              "destination": "/docker.elastic.co"
+            }
+          ]
+        },
+        {
+          "urls": [
+            "https://docker.dragonflydb.io"
+          ],
+          "onDemand": true,
+          "stream": true,
+          "maxConcurrentStreams": 32,
+          "manifestCheckInterval": "1h",
+          "manifestCheckTimeout": "10s",
+          "content": [
+            {
+              "prefix": "**",
+              "destination": "/docker.dragonflydb.io"
+            }
+          ]
+        },
+        {
+          "urls": [
+            "https://cr.fluentbit.io"
+          ],
+          "onDemand": true,
+          "stream": true,
+          "maxConcurrentStreams": 32,
+          "manifestCheckInterval": "1h",
+          "manifestCheckTimeout": "10s",
+          "content": [
+            {
+              "prefix": "**",
+              "destination": "/cr.fluentbit.io"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

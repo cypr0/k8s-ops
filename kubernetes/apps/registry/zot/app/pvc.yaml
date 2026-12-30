@@ -1,0 +1,15 @@
+---
+# Only a cache: everything in it can be fetched again, so it is in no backup.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: zot
+spec:
+  accessModes:
+    - "ReadWriteOnce"
+  storageClassName: zfs-nfs
+  resources:
+    requests:
+      # NFS does not enforce this; the retention rules in config.json do the
+      # limiting. All images of the cluster together are about 26 GB.
+      storage: 100Gi

@@ -79,3 +79,4 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | velero | velero | [velero.md](velero.md) |
 | Wazuh | wazuh | [wazuh.md](wazuh.md) |
 | Whiteboard | nextcloud | [whiteboard.md](whiteboard.md) |
+| Zot (image cache) | registry | [zot.md](zot.md) |

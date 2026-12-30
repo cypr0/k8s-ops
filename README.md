@@ -14,6 +14,7 @@ Originally scaffolded from [onedr0p/cluster-template](https://github.com/onedr0p
 | DNS | [CoreDNS](https://github.com/coredns/coredns) (cluster), [k8s_gateway](https://github.com/k8s-gateway/k8s_gateway) (home split-DNS), [ExternalDNS](https://github.com/kubernetes-sigs/external-dns) (public records at Cloudflare) |
 | Ingress | [Envoy Gateway](https://github.com/envoyproxy/gateway) (Gateway API) + [Cloudflare Tunnel](https://github.com/cloudflare/cloudflared), certificates from [cert-manager](https://cert-manager.io/) |
 | Secrets | [SOPS](https://github.com/getsops/sops) (infra bootstrap secrets) + [External Secrets](https://external-secrets.io/) backed by 1Password Connect (app credentials) |
+| Images | [Spegel](https://spegel.dev/) shares them between the nodes, [Zot](docs/apps/zot.md) caches the public registries |
 | Storage | [csi-driver-nfs](https://github.com/kubernetes-csi/csi-driver-nfs) (ZFS-backed NFS) |
 | Databases | [CloudNativePG](https://cloudnative-pg.io/) (Postgres), [Dragonfly](https://github.com/dragonflydb/dragonfly) (Redis-compatible cache) |
 | Backups | [Velero](https://velero.io/) + Kopia for files (daily, weekly, monthly), [Barman Cloud](https://github.com/cloudnative-pg/plugin-barman-cloud) for Postgres (continuous), both off-site to S3; a weekly job restores a sample and checks it |
