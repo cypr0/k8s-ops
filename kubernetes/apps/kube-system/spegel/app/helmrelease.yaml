@@ -12,6 +12,22 @@ spec:
     spegel:
       containerdSock: /run/containerd/containerd.sock
       containerdRegistryConfigPath: /etc/cri/conf.d/hosts
+      # Order on every node: Spegel, then the cache in the cluster, then the
+      # public registry. The cache comes from Talos
+      # (talos/patches/all/80-registry-mirrors.yaml); a registry missing here
+      # would lose it. _default covers all other registries, without the cache.
+      prependExisting: true
+      mirroredRegistries:
+        - _default
+        - https://docker.io
+        - https://ghcr.io
+        - https://quay.io
+        - https://registry.k8s.io
+        - https://mirror.gcr.io
+        - https://reg.kyverno.io
+        - https://docker.elastic.co
+        - https://docker.dragonflydb.io
+        - https://cr.fluentbit.io
     service:
       registry:
         hostPort: 29999

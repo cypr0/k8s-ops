@@ -11,6 +11,8 @@ A stateless peer-to-peer OCI image mirror: one DaemonSet pod per node (confirmed
 - **Depends on:** CoreDNS — bootstrap ordering installs `kube-system/spegel` only after `kube-system/coredns` (`bootstrap/helmfile/apps.yaml`), and its CiliumNetworkPolicy egress explicitly allows DNS to `k8s-app: kube-dns` for resolving upstream registries on cache miss. No ExternalSecret, no database, no cache backend — genuinely stateless besides a per-node hostPath cache.
 - **Depended on by:** everything that pulls container images, transitively — `cert-manager` is bootstrapped right after it (`needs: ['kube-system/spegel']`, `bootstrap/helmfile/apps.yaml`), i.e. it's meant to be up before the rest of the bootstrap chain starts pulling images. Nothing breaks outright if it's down (containerd falls back to the upstream registry per mirror semantics), it just loses the peer-cache benefit and puts more load on upstream registries.
 
+**Together with Zot:** Spegel only shares what a node already has. What no node has comes from the image cache in the cluster, see [zot.md](zot.md). Order on every node: Spegel, Zot, public registry. Talos writes the entry for Zot, and `prependExisting` makes Spegel put itself in front of it. This works only for registries listed in `mirroredRegistries`; `_default` stands for all others, which skip Zot.
+
 ## Repo layout
 | File | Purpose |
 | --- | --- |
@@ -35,6 +37,7 @@ None — no `externalsecret*.yaml` in `kubernetes/apps/kube-system/spegel/app/`.
 - Not in Velero/Kopia scope, and shouldn't need to be: it's a rebuildable local cache, not source-of-truth data.
 
 ## Known quirks
+- **Changing the Talos config removes Spegel's entries.** Talos rewrites `/etc/cri/conf.d/hosts` and deletes what it does not know. Restart the DaemonSet afterwards; a reboot does it by itself.
 - **Runs as root, but without capabilities:** it writes Talos' containerd registry config and uses containerd's socket, both owned by root. The chart's key is `securityContext`; until 2026-12-30 the values used `containerSecurityContext`, which the chart ignores.
 - **`containerdRegistryConfigPath` is overridden for Talos.** Chart default is `/etc/containerd/certs.d`; the repo sets `/etc/cri/conf.d/hosts`, matching Talos's CRI plugin config layout (`talos/patches/all/40-files.yaml` writes into `/etc/cri/conf.d/`) rather than upstream containerd's default cert.d path. Without this override the mirror config Spegel writes would land somewhere Talos's containerd never reads, and the whole mechanism would silently no-op.
 - **`hostPort` overridden from the chart default (30020) to 29999**. Reason for that specific value isn't recorded anywhere in the repo — see TODOs.
