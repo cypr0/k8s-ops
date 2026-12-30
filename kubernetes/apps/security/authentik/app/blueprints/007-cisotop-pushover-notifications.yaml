@@ -24,10 +24,15 @@ entries:
               "message": notification.body,
               "title": "authentik: " + notification.severity,
           }
-        - !Env AUTHENTIK_PUSHOVER_API_TOKEN
-        - !Env PUSHOVER_USER_KEY
+        - !Env
+          - AUTHENTIK_PUSHOVER_API_TOKEN
+          - !File /run/authentik-secrets/AUTHENTIK_PUSHOVER_API_TOKEN
+        - !Env
+          - PUSHOVER_USER_KEY
+          - !File /run/authentik-secrets/PUSHOVER_USER_KEY
+  -
 
-  - model: authentik_events.notificationtransport
+    model: authentik_events.notificationtransport
     id: cisotop-pushover-transport
     identifiers:
       name: cisotop-pushover-transport

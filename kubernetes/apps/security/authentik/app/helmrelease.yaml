@@ -83,6 +83,24 @@ spec:
                       pid=$$!
                       wait "$$pid"
                     done
+              # The chart only knows secretKeyRef for the MaxMind account; the
+              # entrypoint also takes files (*_FILE).
+              - op: test
+                path: /spec/template/spec/containers/1/env/2/name
+                value: GEOIPUPDATE_ACCOUNT_ID
+              - op: replace
+                path: /spec/template/spec/containers/1/env/2
+                value:
+                  name: GEOIPUPDATE_ACCOUNT_ID_FILE
+                  value: /run/authentik-secrets/MAXMIND_ACCOUNT_ID
+              - op: test
+                path: /spec/template/spec/containers/1/env/3/name
+                value: GEOIPUPDATE_LICENSE_KEY
+              - op: replace
+                path: /spec/template/spec/containers/1/env/3
+                value:
+                  name: GEOIPUPDATE_LICENSE_KEY_FILE
+                  value: /run/authentik-secrets/MAXMIND_LICENSE_KEY
   values:
     global:
       deploymentAnnotations:
@@ -100,33 +118,99 @@ spec:
         capabilities:
           drop:
             - "ALL"
-      envFrom:
-        - secretRef:
-            name: authentik-secret
-        - secretRef:
-            name: authentik-grafana-oidc
-        - secretRef:
-            name: authentik-proxmox-oidc
-        - secretRef:
-            name: authentik-paperless-oidc
-        - secretRef:
-            name: authentik-open-webui-oidc
-        - secretRef:
-            name: authentik-nextcloud-oidc
-        - secretRef:
-            name: authentik-immich-oidc
-        - secretRef:
-            name: authentik-wazuh-oidc
-        - secretRef:
-            name: authentik-gitlab-oidc
-            optional: true
-        - secretRef:
-            name: authentik-pushover
-            optional: true
-        - secretRef:
-            name: authentik-opnsense-ldap
-            optional: true
+      # Pod level, needed so the image's user (gid 1000) can read the files in
+      # /run/authentik-secrets (root-owned, 0440).
+      securityContext:
+        fsGroup: 1000
+      # Secrets are files, not environment variables (CIS 5.4.1). authentik
+      # resolves "file://<path>" in every setting itself; blueprints read
+      # theirs with !File. All other settings are plain values here, because
+      # the chart would put them into a Secret loaded with envFrom (see
+      # authentik.enabled below).
+      env:
+        - name: AUTHENTIK_SECRET_KEY
+          value: file:///run/authentik-secrets/AUTHENTIK_SECRET_KEY
+        - name: AUTHENTIK_POSTGRESQL__HOST
+          value: postgres-rw.database.svc.cluster.local
+        - name: AUTHENTIK_POSTGRESQL__PORT
+          value: "5432"
+        - name: AUTHENTIK_POSTGRESQL__NAME
+          value: authentik
+        - name: AUTHENTIK_POSTGRESQL__USER
+          value: file:///run/authentik-secrets/AUTHENTIK_POSTGRESQL__USER
+        - name: AUTHENTIK_POSTGRESQL__PASSWORD
+          value: file:///run/authentik-secrets/AUTHENTIK_POSTGRESQL__PASSWORD
+        - name: AUTHENTIK_REDIS__HOST
+          value: dragonfly.database.svc.cluster.local
+        - name: AUTHENTIK_REDIS__PORT
+          value: "6379"
+        - name: AUTHENTIK_REDIS__DB
+          value: "1"
+        - name: AUTHENTIK_REDIS__PASSWORD
+          value: file:///run/authentik-secrets/AUTHENTIK_REDIS__PASSWORD
+        - name: AUTHENTIK_LOG_LEVEL
+          value: info
+        - name: AUTHENTIK_AVATARS
+          value: gravatar,initials
+        - name: AUTHENTIK_ERROR_REPORTING__ENABLED
+          value: "false"
+        - name: AUTHENTIK_ERROR_REPORTING__SEND_PII
+          value: "false"
+        # Migrated off the old external mail server onto the in-cluster Mailu
+        # instance (kubernetes/apps/mail/mailu/), shared "noreply" mailbox with
+        # Immich/Nextcloud. CoreDNS resolves this hostname in-cluster straight
+        # to mailu-front's ClusterIP (see
+        # kubernetes/apps/kube-system/coredns/app/helmrelease.yaml), so this is
+        # a same-cluster call, not a real external hop -- see the egress rule
+        # in ciliumnetworkpolicy.yaml. Submission port with STARTTLS + auth,
+        # since Mailu (unlike the old server) doesn't allow-list this cluster
+        # for unauthenticated relay.
+        - name: AUTHENTIK_EMAIL__HOST
+          value: mail.${SECRET_DOMAIN}
+        - name: AUTHENTIK_EMAIL__PORT
+          value: "587"
+        - name: AUTHENTIK_EMAIL__FROM
+          value: "Authentik <noreply@${SECRET_DOMAIN}>"
+        - name: AUTHENTIK_EMAIL__TIMEOUT
+          value: "30"
+        - name: AUTHENTIK_EMAIL__USE_TLS
+          value: "true"
+        - name: AUTHENTIK_EMAIL__USE_SSL
+          value: "false"
+        - name: AUTHENTIK_EMAIL__USERNAME
+          value: file:///run/authentik-secrets/AUTHENTIK_EMAIL__USERNAME
+        - name: AUTHENTIK_EMAIL__PASSWORD
+          value: file:///run/authentik-secrets/AUTHENTIK_EMAIL__PASSWORD
       volumes:
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: authentik-secret
+              - secret:
+                  name: authentik-grafana-oidc
+              - secret:
+                  name: authentik-proxmox-oidc
+              - secret:
+                  name: authentik-paperless-oidc
+              - secret:
+                  name: authentik-open-webui-oidc
+              - secret:
+                  name: authentik-nextcloud-oidc
+              - secret:
+                  name: authentik-immich-oidc
+              - secret:
+                  name: authentik-wazuh-oidc
+              - secret:
+                  name: authentik-gitlab-oidc
+                  optional: true
+              - secret:
+                  name: authentik-pushover
+                  optional: true
+              - secret:
+                  name: authentik-opnsense-ldap
+                  optional: true
         - name: authentik-templates
           configMap:
             name: authentik-templates
@@ -134,39 +218,19 @@ spec:
           configMap:
             name: authentik-blueprints
       volumeMounts:
+        - name: secrets
+          mountPath: /run/authentik-secrets
+          readOnly: true
         - name: authentik-templates
           mountPath: /templates
         - name: authentik-blueprints
           mountPath: /blueprints/custom
           readOnly: true
+    # Off: the chart would write every authentik.* value into a Secret of its
+    # own and load it with envFrom. The settings are in global.env above; any
+    # value set below "authentik" is ignored.
     authentik:
-      log_level: info
-      avatars: "gravatar,initials"
-      email:
-        # Migrated off the old external mail server onto the in-cluster
-        # Mailu instance (kubernetes/apps/mail/mailu/), shared "noreply"
-        # mailbox with Immich/Nextcloud. CoreDNS resolves this hostname
-        # in-cluster straight to mailu-front's ClusterIP (see
-        # kubernetes/apps/kube-system/coredns/app/helmrelease.yaml), so
-        # this is a same-cluster call, not a real external hop -- see the
-        # egress rule in ciliumnetworkpolicy.yaml. Submission port with
-        # STARTTLS + auth, since Mailu (unlike the old server) doesn't
-        # allow-list this cluster for unauthenticated relay. Credentials
-        # (AUTHENTIK_EMAIL__USERNAME / AUTHENTIK_EMAIL__PASSWORD) come via
-        # envFrom (authentik-secret, see externalsecret.yaml) rather than
-        # here, since authentik.email.password would otherwise land in
-        # plaintext in the HelmRelease's rendered values.
-        host: mail.${SECRET_DOMAIN}
-        port: 587
-        from: "Authentik <noreply@${SECRET_DOMAIN}>"
-        timeout: 30
-        use_tls: true
-        use_ssl: false
-      error_reporting:
-        enable: false
-        send_pii: false
-      redis:
-        host: dragonfly.database.svc.cluster.local
+      enabled: false
     server:
       autoscaling:
         enabled: true
@@ -277,6 +341,12 @@ spec:
       enabled: true
       editionIds: "GeoLite2-City GeoLite2-ASN"
       updateInterval: 48
+      volumeMounts:
+        - name: secrets
+          mountPath: /run/authentik-secrets
+          readOnly: true
+      # Only satisfies the chart; the postRenderers patch above replaces the
+      # two variables with files.
       existingSecret:
         secretName: authentik-secret
         accountId: MAXMIND_ACCOUNT_ID

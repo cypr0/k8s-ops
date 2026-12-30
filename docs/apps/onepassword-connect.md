@@ -26,7 +26,7 @@ No `ExternalSecret` exists in this app's directory — by design, since this app
 
 | Secret | Source | Consumed by |
 | --- | --- | --- |
-| `onepassword-secret` (raw SOPS Secret) | Encrypted in-repo with `age`/SOPS (`encrypted_regex: ^(data\|stringData)$`); decrypted at apply time by the cluster's global Flux controller decryption (moved off a per-`Kustomization` `sops` block in commit `196dc0f`, see Known quirks) | Key `onepassword-credentials.json` → mounted as `OP_SESSION` env var on both the `api` and `sync` containers. Key `token` → read by `external-secrets`' `ClusterSecretStore/onepassword` via `auth.secretRef.connectTokenSecretRef` |
+| `onepassword-secret` (raw SOPS Secret) | Encrypted in-repo with `age`/SOPS (`encrypted_regex: ^(data\|stringData)$`); decrypted at apply time by the cluster's global Flux controller decryption (moved off a per-`Kustomization` `sops` block in commit `196dc0f`, see Known quirks) | Key `1password-credentials.json` (plain JSON) → file `/credentials/1password-credentials.json` in both the `api` and `sync` containers, `OP_SESSION` holds the path. Key `onepassword-credentials.json` holds the same document base64-encoded once more, the form the environment variable needed until 2026-12-30; it stays for a rollback. Key `token` → read by `external-secrets`' `ClusterSecretStore/onepassword` via `auth.secretRef.connectTokenSecretRef` |
 
 No resolved values are reproduced here — only key names and consumers.
 
@@ -47,7 +47,7 @@ No `PersistentVolumeClaim`. `persistence.config` is an `emptyDir` mounted at `/c
 
 ## Common operations
 - Upgrade Connect version: bump the `tag`/digest for both `api` and `sync` containers in `helmrelease.yaml` (keep them in lockstep), commit, push, Flux reconciles within the 1h `interval` (or force with `flux reconcile helmrelease onepassword-connect -n security`).
-- Rotate the Connect API token or credentials file: re-encrypt the new value into `secret.sops.yaml` with `sops`, commit, push.
+- Rotate the Connect API token or credentials file: re-encrypt the new value into `secret.sops.yaml` with `sops`, commit, push. The credentials are in there twice (see Secrets), change both keys.
 - Pause reconciliation: `flux suspend kustomization onepassword-connect -n security` / `flux suspend helmrelease onepassword-connect -n security`. Note `external-secrets`' `Kustomization` has a hard `dependsOn` on this one, so suspending this app blocks `external-secrets` reconciliation too, though already-running `external-secrets` pods keep serving from their last-synced state.
 
 ## TODOs / unknowns

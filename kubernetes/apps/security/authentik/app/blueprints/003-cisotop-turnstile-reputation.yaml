@@ -26,8 +26,12 @@ entries:
     identifiers:
       name: cisotop-turnstile
     attrs:
-      public_key: !Env TURNSTILE_SITE_KEY
-      private_key: !Env TURNSTILE_SECRET_KEY
+      public_key: !Env
+        - TURNSTILE_SITE_KEY
+        - !File /run/authentik-secrets/TURNSTILE_SITE_KEY
+      private_key: !Env
+        - TURNSTILE_SECRET_KEY
+        - !File /run/authentik-secrets/TURNSTILE_SECRET_KEY
       js_url: https://challenges.cloudflare.com/turnstile/v0/api.js
       api_url: https://challenges.cloudflare.com/turnstile/v0/siteverify
       interactive: true

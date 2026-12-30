@@ -25,8 +25,12 @@ entries:
         - - slug
           - default-provider-invalidation-flow
       client_type: confidential
-      client_id: !Env GITLAB_CLIENT_ID
-      client_secret: !Env GITLAB_CLIENT_SECRET
+      client_id: !Env
+        - GITLAB_CLIENT_ID
+        - !File /run/authentik-secrets/GITLAB_CLIENT_ID
+      client_secret: !Env
+        - GITLAB_CLIENT_SECRET
+        - !File /run/authentik-secrets/GITLAB_CLIENT_SECRET
       # Must be set explicitly, same trap as 09-wazuh-oidc.yaml: a provider newly created from a blueprint gets an
       # EMPTY grant_types list, and Authentik answers the authorize request
       # with "invalid_request: The request is otherwise malformed" (server

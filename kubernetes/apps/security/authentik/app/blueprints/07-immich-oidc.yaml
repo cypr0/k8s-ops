@@ -57,8 +57,12 @@ entries:
         - - slug
           - default-provider-invalidation-flow
       client_type: confidential
-      client_id: !Env IMMICH_CLIENT_ID
-      client_secret: !Env IMMICH_CLIENT_SECRET
+      client_id: !Env
+        - IMMICH_CLIENT_ID
+        - !File /run/authentik-secrets/IMMICH_CLIENT_ID
+      client_secret: !Env
+        - IMMICH_CLIENT_SECRET
+        - !File /run/authentik-secrets/IMMICH_CLIENT_SECRET
       redirect_uris:
         - matching_mode: strict
           url: https://media.${SECRET_DOMAIN}/auth/login

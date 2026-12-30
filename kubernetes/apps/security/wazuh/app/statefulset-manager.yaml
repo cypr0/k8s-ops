@@ -125,11 +125,6 @@ spec:
               value: "0.0.0.0"
             - name: WAZUH_CLUSTER_NODES
               value: "wazuh-manager-master-0.wazuh-cluster"
-            - name: WAZUH_CLUSTER_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: wazuh-cluster-key
-                  key: key
           # Each daemon is a child process: when one dies, the container keeps
           # running. That cost six days of alerts in 2026-12
           # (docs/incidents/2026-12-08-wazuh-analysisd-dies-silently.md), so
@@ -166,6 +161,12 @@ spec:
             limits:
               memory: 2Gi
           volumeMounts:
+            # The image's init script reads cluster.key from this directory
+            # when WAZUH_CLUSTER_KEY is not set (CIS 5.4.1: no secrets in the
+            # environment).
+            - name: cluster-key
+              mountPath: /wazuh-cluster-key
+              readOnly: true
             - name: credentials
               mountPath: /run/secrets
               readOnly: true
@@ -200,6 +201,13 @@ spec:
         - name: agents-conf
           configMap:
             name: wazuh-agents-conf
+        - name: cluster-key
+          secret:
+            secretName: wazuh-cluster-key
+            defaultMode: 0400
+            items:
+              - key: key
+                path: cluster.key
         - name: authd-pass
           secret:
             secretName: wazuh-authd-pass

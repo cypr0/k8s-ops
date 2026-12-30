@@ -46,8 +46,12 @@ entries:
       # (invalid_client). Paperless' own web login (allauth) uses PKCE too and
       # still sends the secret, which authentik ignores for public clients.
       client_type: public
-      client_id: !Env PAPERLESS_CLIENT_ID
-      client_secret: !Env PAPERLESS_CLIENT_SECRET
+      client_id: !Env
+        - PAPERLESS_CLIENT_ID
+        - !File /run/authentik-secrets/PAPERLESS_CLIENT_ID
+      client_secret: !Env
+        - PAPERLESS_CLIENT_SECRET
+        - !File /run/authentik-secrets/PAPERLESS_CLIENT_SECRET
       redirect_uris:
         - matching_mode: strict
           url: https://paperless.${SECRET_DOMAIN}/accounts/oidc/authentik/login/callback/
