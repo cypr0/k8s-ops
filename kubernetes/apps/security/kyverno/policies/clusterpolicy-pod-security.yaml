@@ -97,11 +97,22 @@ spec:
               selector:
                 matchLabels:
                   name: node-agent
+          - resources:
+              selector:
+                matchExpressions:
+                  - {key: velero.io/pod-volume-backup, operator: Exists}
+          - resources:
+              selector:
+                matchExpressions:
+                  - {key: velero.io/pod-volume-restore, operator: Exists}
       validate:
         failureAction: Enforce
         podSecurity:
           level: baseline
           version: latest
+    # node-agent and the short-lived pods Velero starts for every volume it
+    # backs up or restores. They read the volume through the kubelet's directory.
+    # Without them here every volume backup fails (2026-12-30).
     - name: velero-node-agent-enforced
       match:
         any:
@@ -113,6 +124,22 @@ spec:
               selector:
                 matchLabels:
                   name: node-agent
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - velero
+              selector:
+                matchExpressions:
+                  - {key: velero.io/pod-volume-backup, operator: Exists}
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - velero
+              selector:
+                matchExpressions:
+                  - {key: velero.io/pod-volume-restore, operator: Exists}
       validate:
         failureAction: Enforce
         podSecurity:
