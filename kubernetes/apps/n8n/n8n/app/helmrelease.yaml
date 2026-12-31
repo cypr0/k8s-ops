@@ -42,6 +42,10 @@ spec:
               DB_POSTGRESDB_PORT: "5432"
               DB_POSTGRESDB_DATABASE: n8n
               DB_POSTGRESDB_USER: n8nusr
+              # Encrypted, but not verified: the certificate comes from the
+              # operator's own CA, which n8n does not know.
+              DB_POSTGRESDB_SSL_ENABLED: "true"
+              DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED: "false"
               # Public URL behind Envoy (TLS terminated there, one proxy hop).
               N8N_HOST: n8n.${SECRET_DOMAIN}
               N8N_PROTOCOL: https
