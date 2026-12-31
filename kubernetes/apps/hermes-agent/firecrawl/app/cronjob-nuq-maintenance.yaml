@@ -31,6 +31,10 @@ spec:
       # re-notified every 12h for two weeks. A day is enough to read the failure.
       ttlSecondsAfterFinished: 86400
       template:
+        metadata:
+          labels:
+            # Gone before Velero can read its /tmp, which fails the whole backup.
+            velero.io/exclude-from-backup: "true"
         spec:
           restartPolicy: OnFailure
           securityContext:
@@ -129,6 +133,9 @@ spec:
       # See the reaper above: expire failed Jobs so KubeJobFailed can resolve.
       ttlSecondsAfterFinished: 86400
       template:
+        metadata:
+          labels:
+            velero.io/exclude-from-backup: "true"
         spec:
           restartPolicy: OnFailure
           securityContext:
