@@ -68,8 +68,9 @@ deb13cis_ufw_allow_out_ports:
 
 ## Section 5
 deb13cis_sshd_limited: true
-# cypr0 (the first user of the image) goes once phiros-cmd is known to work.
-deb13cis_sshd_allow_users: "ansible phiros-cmd cypr0"
+# Set in accounts.yml: ansible and the administrator, plus the first user of the
+# image until the administrator has a password.
+deb13cis_sshd_allow_users: "{{ dnssrv_ssh_users }}"
 # The role's default list still lets hmac-sha1 and umac-128 without etm through.
 deb13cis_sshd_weak_macs:
   - hmac-md5

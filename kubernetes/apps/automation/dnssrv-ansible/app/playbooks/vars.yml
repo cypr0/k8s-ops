@@ -71,5 +71,8 @@ pihole_allow_exact:
 # The personal administrator, as on the Proxmox host (cis_admin_ssh_pubkeys in
 # proxmox-ansible). A public key is not a secret.
 dnssrv_admin: phiros-cmd
+# Created by Raspberry Pi Imager; accounts.yml deletes it once the administrator
+# has a password.
+dnssrv_first_user: cypr0
 dnssrv_admin_ssh_pubkey: >-
   ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYRsPt1fwbOyxdlFb3Owe0qscK3UIbCuBhcEsy6gqSi cypr0
