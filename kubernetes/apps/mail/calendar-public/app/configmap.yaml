@@ -133,6 +133,7 @@ data:
 
     worker_processes  auto;
 
+    # Not "info": error messages carry the request line and with it the token.
     error_log  /var/log/nginx/error.log notice;
     pid        /tmp/nginx.pid;
 
@@ -151,7 +152,11 @@ data:
         default_type  application/octet-stream;
 
         sendfile        on;
-        keepalive_timeout  65;
+        keepalive_timeout  10s;
+        send_timeout  10s;
+        client_header_timeout  10s;
+        client_body_timeout  10s;
+        client_max_body_size  1k;
 
         include /etc/nginx/conf.d/*.conf;
     }
