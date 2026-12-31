@@ -18,10 +18,10 @@ Single-user GitLab CE for IaC and compliance-as-code that must not leave the LAN
 | `kubernetes/apps/gitlab/gitlab/app/helmrelease.yaml` | Pod: root, `drop: ALL` plus the capabilities Omnibus needs, exec probes on loopback, 3Gi request / 6Gi limit |
 | `kubernetes/apps/gitlab/gitlab/app/externalsecret.yaml` | Renders the whole `gitlab.rb` (DB, OIDC, tuning) into Secret `gitlab-config`, mounted at `/etc/gitlab-config/gitlab.rb` and loaded through `GITLAB_OMNIBUS_CONFIG=from_file(...)` |
 | `kubernetes/apps/gitlab/gitlab/app/pvc.yaml` | `gitlab-data` 30Gi RWX, subPaths `config` → `/etc/gitlab`, `data` → `/var/opt/gitlab` |
-| `kubernetes/apps/gitlab/gitlab/app/httproute.yaml` | `envoy-internal` only; Envoy overwrites `X-Forwarded-For` |
+| `kubernetes/apps/gitlab/gitlab/app/httproute.yaml` | Routes for GitLab and GitLab Pages, `envoy-internal` only; Envoy overwrites `X-Forwarded-For` |
 | `kubernetes/apps/gitlab/gitlab/app/service-ssh.yaml` | LoadBalancer `192.168.10.112:22`, `coredns.io/hostname` for the internal A record |
 | `kubernetes/apps/gitlab/gitlab/app/podmonitor.yaml` | Four exporters: Rails `/-/metrics` :8181, Workhorse :9229, Sidekiq :8082, Gitaly :9236 |
-| `kubernetes/apps/gitlab/gitlab/app/ciliumnetworkpolicy.yaml` | Ingress: Envoy, runner namespace, `isms-collector` (:8181, collector v2 also :22), `isms-exporter`, `config-backup`, Gatus, Prometheus, SSH from LAN CIDRs. Egress: DNS, CNPG :5432, Envoy :10443 (OIDC), world :443 |
+| `kubernetes/apps/gitlab/gitlab/app/ciliumnetworkpolicy.yaml` | Ingress: Envoy (:8181, Pages :8090), runner namespace, `isms-collector` (:8181, collector v2 also :22), `isms-exporter`, `config-backup`, Gatus, Prometheus, SSH from LAN CIDRs. Egress: DNS, CNPG :5432, Envoy :10443 (OIDC), world :443 |
 | `kubernetes/apps/database/cloudnative-pg/databases/{database,externalsecret}-gitlab.yaml`, `cluster/cluster.yaml` | Database (extensions `pg_trgm`, `btree_gist`, `amcheck`), role `gitlabusr` and its password |
 | `kubernetes/apps/security/authentik/app/blueprints/11-gitlab-oidc.yaml`, `externalsecret-gitlab-oidc.yaml` | OIDC provider/application, group `gitlab-users` |
 | `kubernetes/apps/monitoring/grafana/dashboards/apps/gitlab.json` | Dashboard `GitLab` in the folder "Anwendungen" |
@@ -41,9 +41,10 @@ Values go into single-quoted Ruby strings: use alphanumeric values without quote
 ## Routing & access
 - **Gateway:** `envoy-internal`, `sectionName: https`. `externalTrafficPolicy: Local` on the SSH Service with its own IP, same reasoning as `kubernetes/apps/mail/mailu/app/service-front-webmail-lan.yaml`.
 - **TLS:** ends at Envoy. Workhorse listens on plain `0.0.0.0:8181`; `nginx['enable'] = false`, `letsencrypt['enable'] = false`.
+- **Pages:** `https://pages.${SECRET_DOMAIN}/<group>/<project>`, daemon on `0.0.0.0:8090`, own HTTPRoute `gitlab-pages` on `envoy-internal`, one hostname for all sites (`namespace_in_path`), no bundled pages nginx. Access control is on: the site of a private project asks for a GitLab login and project membership. The OAuth application and its secrets are generated at the first reconfigure and live in `gitlab-secrets.json`. Used by the ISMS handbook (`isms/assessment`).
 - **SSO:** OIDC via Authentik, issuer `https://id.${SECRET_DOMAIN}/application/o/gitlab/`, blueprint `11-gitlab-oidc.yaml`. Only members of the Authentik group `gitlab-users` pass the application policy; membership is not managed in git.
 - **Metrics exposure:** `/-/metrics` is reachable through the route but answers 404 to LAN clients: the whitelist is matched against the client IP that Rails derives from `X-Forwarded-For` via the trusted Envoy, so only in-cluster scrapers (pod CIDR `10.42.0.0/16`) get through. Checked on a trial instance with a spoofed LAN `X-Forwarded-For`.
-- **CiliumNetworkPolicy:** the Envoy side needs matching entries (`kubernetes/apps/network/envoy-gateway/app/ciliumnetworkpolicy.yaml`: OIDC ingress from `gitlab`, backend egress to :8181), and each Prometheus port must be listed in `kubernetes/apps/monitoring/kube-prometheus-stack/app/ciliumnetworkpolicy.yaml`, otherwise the targets silently time out (`docs/incidents/2026-09-20-cilium-cnp-scrape-target-drop.md`).
+- **CiliumNetworkPolicy:** the Envoy side needs matching entries (`kubernetes/apps/network/envoy-gateway/app/ciliumnetworkpolicy.yaml`: OIDC ingress from `gitlab`, backend egress to :8181 and :8090), and each Prometheus port must be listed in `kubernetes/apps/monitoring/kube-prometheus-stack/app/ciliumnetworkpolicy.yaml`, otherwise the targets silently time out (`docs/incidents/2026-09-20-cilium-cnp-scrape-target-drop.md`).
 
 ## Storage
 - `gitlab-data` (`zfs-nfs`, RWX, 30Gi): repositories (Gitaly), uploads, artifacts, embedded Redis, `gitlab-secrets.json`, SSH host keys. Logs (`/var/log/gitlab`) and `/dev/shm` are `emptyDir`s.

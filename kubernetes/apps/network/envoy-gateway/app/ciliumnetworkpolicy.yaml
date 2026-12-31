@@ -354,6 +354,9 @@ spec:
         - ports:
             - port: "8181"
               protocol: TCP
+            # GitLab Pages (pages.<domain>)
+            - port: "8090"
+              protocol: TCP
     # Backend: n8n namespace (editor UI and webhooks :5678, served via
     # envoy-internal as n8n.${SECRET_DOMAIN}).
     - toEndpoints:
