@@ -6,7 +6,7 @@ What to lock, and which keys to replace in which order, when the admin Mac is go
 
 - The Mac shows up at [icloud.com/find](https://www.icloud.com/find) and "Activation Lock Status" is `Enabled` (`system_profiler SPHardwareDataType`).
 - A second device can approve Apple Account and 1Password sign-ins without the Mac.
-- The 1Password Emergency Kit (Secret Key) is on paper, outside the home as well.
+- The 1Password Emergency Kit (Secret Key) can be reached without the Mac and without the cluster.
 - The age key of this repository is in 1Password. Without it, neither this repository nor the encrypted config backups can be read.
 
 ## How bad is it?
