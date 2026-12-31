@@ -240,12 +240,26 @@ spec:
       rules:
         - alert: ConfigBackupStale
           annotations:
-            description: 'No successful off-site copy by the CronJob {{ $labels.cronjob }} for over 50h (config-backup is OPNsense, config-backup-pve the Proxmox host). Check the last job with `kubectl -n automation get jobs` and its container logs; "the push from OPNsense has stopped" points at the firewall, not the cluster.'
+            description: 'No successful off-site copy by the CronJob {{ $labels.cronjob }} for over 50h (config-backup is OPNsense, config-backup-pve the Proxmox host, config-backup-wazuh the agent keys). Check the last job with `kubectl -n {{ $labels.namespace }} get jobs` and its container logs; "the push from OPNsense has stopped" points at the firewall, not the cluster.'
             summary: The config backup {{ $labels.cronjob }} is overdue.
           expr: |
-            time() - kube_cronjob_status_last_successful_time{namespace="automation", cronjob=~"config-backup(-pve)?"} > 180000
-            or (time() - kube_cronjob_created{namespace="automation", cronjob=~"config-backup(-pve)?"} > 180000
-              unless on (namespace, cronjob) kube_cronjob_status_last_successful_time{namespace="automation", cronjob=~"config-backup(-pve)?"})
+            time() - kube_cronjob_status_last_successful_time{namespace=~"automation|wazuh", cronjob=~"config-backup(-pve|-wazuh)?"} > 180000
+            or (time() - kube_cronjob_created{namespace=~"automation|wazuh", cronjob=~"config-backup(-pve|-wazuh)?"} > 180000
+              unless on (namespace, cronjob) kube_cronjob_status_last_successful_time{namespace=~"automation|wazuh", cronjob=~"config-backup(-pve|-wazuh)?"})
+          for: 30m
+          labels:
+            severity: warning
+    # The job runs once a week.
+    - name: backup-copy
+      rules:
+        - alert: BackupCopyStale
+          annotations:
+            description: 'No complete protected copy of the backups for over 9 days. Check `kubectl -n automation logs -l app.kubernetes.io/name=backup-copy --tail=60`. "FAIL the key may" means the key at the provider has too many rights (docs/apps/backup-copy.md).'
+            summary: The protected backup copy is overdue.
+          expr: |
+            time() - kube_cronjob_status_last_successful_time{namespace="automation", cronjob="backup-copy"} > 777600
+            or (time() - kube_cronjob_created{namespace="automation", cronjob="backup-copy"} > 777600
+              unless on (namespace, cronjob) kube_cronjob_status_last_successful_time{namespace="automation", cronjob="backup-copy"})
           for: 30m
           labels:
             severity: warning

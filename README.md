@@ -59,6 +59,7 @@ This repo maintains its own operational documentation under [`docs/`](docs/), wr
 - [`docs/apps/`](docs/apps/) — one file per application: what it does *in this cluster*, its dependencies, secrets (structure only, never values), routing, storage, and known operational quirks.
 - [`docs/incidents/`](docs/incidents/) — postmortems for notable incidents: root cause, timeline, what was tried, the fix, and a runbook for next time.
 - [`docs/talos-upgrade.md`](docs/talos-upgrade.md) — how the rolling Talos and Kubernetes upgrade works.
+- [`docs/mac-loss.md`](docs/mac-loss.md) — what to lock and which keys to replace when the admin Mac is lost.
 - [`docs/talos-firewall.md`](docs/talos-firewall.md) — which ports the nodes accept from where, and how to change that safely.
 
 Every doc is required to ground its claims in an actual file path in this repo, and every doc (create or update) passes a mandatory secret/sensitive-info gate before being committed — see `docs/prompts/app-docs-campaign.md` §3.

@@ -12,6 +12,7 @@ resources:
   - ./proxmox-ansible/ks.yaml
   - ./n8n-sandbox-ansible/ks.yaml
   - ./config-backup/ks.yaml
+  - ./backup-copy/ks.yaml
   - ./debian-sca/ks.yaml
   - ./pve-audit/ks.yaml
   - ./dnssrv-ansible/ks.yaml

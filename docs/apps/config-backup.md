@@ -16,6 +16,10 @@ Keeps the configuration of the firewall and of the Proxmox host restorable, with
 
 The CronJob `config-backup-pve` (06:15) connects as the `ansible` user and stores one encrypted `pve.tar.gz` per day: all of `/etc` (with `/etc/pve`: VM definitions, storage, users, keys), `/usr/local`, the crontabs, and `inventory/` with disks, ZFS datasets and their local properties, packages, addresses, routes and firewall rules. It holds no VM disks.
 
+**Wazuh manager**
+
+The CronJob `config-backup-wazuh` (06:20, namespace `wazuh`, `kubernetes/apps/security/wazuh/backup/`) stores `client.keys` and the internal CA, encrypted, as `wazuh/<year>/<date>-wazuh.tar.gz.sops`. With both, all agents reconnect to a new manager on their own ([wazuh.md](wazuh.md)).
+
 The Talos VMs need no backup (rebuilt from `talos/`, data in Velero and CNPG backups).
 
 ## Repo layout
@@ -49,6 +53,7 @@ System › Configuration › Backups › Git:
 - **The bucket needs its own name** (`k8s-config-backup`): Velero marks its storage location unavailable when it finds foreign top-level folders.
 - **The Proxmox host key is pinned** in `scripts/known_hosts_pve`. After a reinstall of the host it has to be replaced there.
 - **An empty `/etc/pve` is an error.** Without a running `pve-cluster` the directory is empty, so the fetch stage refuses an archive without VM definitions and `storage.cfg`.
+- The bucket is part of the weekly protected copy ([backup-copy.md](backup-copy.md)).
 - Objects are never deleted; the OPNsense copies add up to roughly 60 MB a year.
 
 ## Common operations

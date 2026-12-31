@@ -6,7 +6,7 @@ skeleton at [`../templates/app-readme.md`](../templates/app-readme.md).
 
 Every app under `kubernetes/apps/` has a doc; all of them were compared with the
 manifests on 2026-12-27. Runbooks that are not about a single app:
-[`../talos-upgrade.md`](../talos-upgrade.md).
+[`../talos-upgrade.md`](../talos-upgrade.md), [`../mac-loss.md`](../mac-loss.md).
 
 ## Index
 
@@ -15,6 +15,7 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | 1Password Connect | security | [onepassword-connect.md](onepassword-connect.md) |
 | Alloy | monitoring | [alloy.md](alloy.md) |
 | Authentik | security | [authentik.md](authentik.md) |
+| Backup Copy | automation | [backup-copy.md](backup-copy.md) |
 | Blog | blog | [blog.md](blog.md) |
 | Calendar Public | mail | [calendar-public.md](calendar-public.md) |
 | Web Key Directory | mail | [wkd.md](wkd.md) |
