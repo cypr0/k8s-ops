@@ -35,7 +35,6 @@ The `cloudnative-pg-cluster` Kustomization is deliberately `wait: false` (`ks.ya
 | `open-webui-db-role` (`databases/externalsecret-open-webui.yaml`) | item `openwebui`, field `OPENWEBUI_DB_PASS` | managed role `openwebuiusr` → databases `openwebuidbapp` and `openwebuidbrag` |
 | `nextcloud-db-role` (`databases/externalsecret-nextcloud.yaml`) | item `nextcloud`, field `NEXTCLOUD_POSTGRESQL_PASSWORD` | managed role `nextcloudusr` → database `nextcloud` |
 | `firecrawl-db-role` (`databases/externalsecret-firecrawl.yaml`) | item `firecrawl`, field `FIRECRAWL_POSTGRESQL_PASSWORD` | managed role `firecrawlusr` → database `firecrawl` |
-| `portfolio-db-role` (`databases/externalsecret-portfolio.yaml`) | item `portfolio`, field `PORTFOLIO_POSTGRESQL_PASSWORD` | managed role `portfoliousr` → database `portfolio` |
 | `immich-db-role` (`databases/externalsecret-immich.yaml`) | item `immich` | managed role `immichusr` → database `immichdb` |
 | `gitlab-db-role` (`databases/externalsecret-gitlab.yaml`) | item `gitlab`, field `GITLAB_DBPASS` | managed role `gitlabusr` → database `gitlabdb` |
 | `n8n-db-role` (`databases/externalsecret-n8n.yaml`) | item `n8n` | managed role `n8nusr` → database `n8n` |

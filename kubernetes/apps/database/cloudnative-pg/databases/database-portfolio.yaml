@@ -6,6 +6,8 @@ metadata:
   name: portfolio
 spec:
   name: portfolio
+  # Drops the database. Remove this file once it is gone.
+  ensure: absent
   owner: portfoliousr
   encoding: UTF8
   cluster:
