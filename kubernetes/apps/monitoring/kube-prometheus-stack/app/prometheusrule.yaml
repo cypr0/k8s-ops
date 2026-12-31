@@ -198,6 +198,42 @@ spec:
           for: 30m
           labels:
             severity: warning
+    # The daily assessment of that snapshot (isms/assessment -> isms-exporter).
+    - name: isms-assessment
+      rules:
+        - alert: IsmsRuleFailed
+          annotations:
+            description: '{{ $value }} rule(s) of {{ $labels.benchmark }} fail without an exception. The dashboard "ISMS: Stand der CIS Benchmarks" lists them; the finding is in the report of isms/assessment. Fix it, or decide on an exception in authoring/poam/.'
+            summary: A compliance rule fails.
+          expr: sum by (benchmark) (isms_benchmark_status{verdict="fail"}) > 0
+          for: 15m
+          labels:
+            severity: warning
+        # A single missed source heals with the next daily run.
+        - alert: IsmsRuleWithoutResult
+          annotations:
+            description: '{{ $value }} rule(s) of {{ $labels.benchmark }} have had no result for over a day. The dashboard "ISMS: Stand der CIS Benchmarks" shows which source is missing.'
+            summary: Compliance rules could not be measured.
+          expr: sum by (benchmark) (isms_benchmark_status{verdict="error"}) > 0
+          for: 26h
+          labels:
+            severity: warning
+        - alert: IsmsAssessmentStale
+          annotations:
+            description: 'The newest assessment is over 36h old or missing. If EvidenceCollectorStale fires too, start there; otherwise check the scheduled pipeline of isms/assessment and the log of isms-exporter.'
+            summary: The daily ISMS assessment is overdue.
+          expr: time() - max(isms_assessment_timestamp_seconds) > 129600 or absent(isms_assessment_timestamp_seconds)
+          for: 1h
+          labels:
+            severity: warning
+        - alert: IsmsExceptionReviewDue
+          annotations:
+            description: 'The exception {{ $labels.id }} has to be reviewed within 14 days. After that date its rules count as failed again. Decide in authoring/poam/ of isms/assessment.'
+            summary: An ISMS exception is due for review.
+          expr: max by (id) (isms_measure_review_due_timestamp_seconds) - time() < 1209600
+          for: 1h
+          labels:
+            severity: warning
     # A failed run already raises KubeJobFailed. This one covers the job not
     # running at all, and a first run that never succeeded.
     - name: backup-config

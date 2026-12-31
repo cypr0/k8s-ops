@@ -5,11 +5,11 @@
 > **Hostname**   none (internal-only, scraped by Prometheus)
 
 ## What it does here
-Fetches `assessment/metrics.prom` from the internal GitLab repository `isms/compliance-as-code` and serves it to Prometheus. The exporter is a pass-through by design: it parses nothing, decides nothing, and derives nothing—it fetches a file and adds a handful of metrics about its own fetching. Any ISMS semantics implemented here would be a second opinion on what "satisfied" means, free to disagree with the assessment that produced the number, which is the exact class of drift the ISMS is built to prevent (`kubernetes/apps/security/isms-exporter/app/configmap-exporter.yaml`).
+Fetches `report/metrics.prom` from the internal GitLab repository `isms/assessment` and serves it to Prometheus: the artifact of the job `assess` in the newest successful pipeline of `main`, which runs daily at 05:15 and after every merge. The exporter is a pass-through by design: it parses nothing, decides nothing, and derives nothing—it fetches a file and adds a handful of metrics about its own fetching. Any ISMS semantics implemented here would be a second opinion on what "satisfied" means, free to disagree with the assessment that produced the number, which is the exact class of drift the ISMS is built to prevent (`kubernetes/apps/security/isms-exporter/app/configmap-exporter.yaml`).
 
 ## Architecture at a glance
-- **Depends on:** GitLab (namespace `gitlab`), specifically the internal Service `gitlab.gitlab.svc.cluster.local` to read the metrics file; SOPS-encrypted secret for the GitLab API token.
-- **Depended on by:** Prometheus (namespace `monitoring`) scrapes `/metrics` every minute to populate the compliance dashboard.
+- **Depends on:** GitLab (namespace `gitlab`), specifically the internal Service `gitlab.gitlab.svc.cluster.local` to read the metrics file; 1Password item `isms-exporter` for the GitLab API token.
+- **Depended on by:** Prometheus (namespace `monitoring`) scrapes `/metrics` every minute to populate the dashboard *ISMS: Stand der CIS Benchmarks* and the alerts `Isms*`.
 
 ## Repo layout
 | File | Purpose |
@@ -17,14 +17,14 @@ Fetches `assessment/metrics.prom` from the internal GitLab repository `isms/comp
 | `kubernetes/apps/security/isms-exporter/ks.yaml` | Flux Kustomization; no postBuild substitution (same reasoning as isms-collector: the Python script contains no `${VAR}` to be mistaken for a Flux variable, and keeping the two ISMS components symmetrical is worth more than the flexibility) |
 | `kubernetes/apps/security/isms-exporter/app/deployment.yaml` | Deployment, Service, ServiceMonitor; runs `python:*-alpine` with the exporter script from the ConfigMap |
 | `kubernetes/apps/security/isms-exporter/app/configmap-exporter.yaml` | The exporter script itself (`exporter.py`), stdlib-only Python |
-| `kubernetes/apps/security/isms-exporter/app/secret.sops.yaml` | SOPS-encrypted GitLab API token |
+| `kubernetes/apps/security/isms-exporter/app/externalsecret.yaml` | GitLab API token from 1Password |
 | `kubernetes/apps/security/isms-exporter/app/ciliumnetworkpolicy.yaml` | Ingress from Prometheus only; egress to kube-dns and GitLab's Workhorse container port 8181 |
 | `kubernetes/apps/security/isms-exporter/app/kustomization.yaml` | Kustomize resources list |
 
 ## Secrets
 | Secret | Source | Consumer |
 | --- | --- | --- |
-| `isms-exporter-git` | SOPS-encrypted in `kubernetes/apps/security/isms-exporter/app/secret.sops.yaml`; contains a GitLab API token | Mounted as a file at `/secrets/token` in the exporter container; read on startup and used in the `PRIVATE-TOKEN` header for GitLab API requests |
+| `isms-exporter-gitlab` | 1Password item `isms-exporter`, field `GITLAB_TOKEN`; project access token of `isms/assessment` (role Reporter, scope `read_api`) | Mounted as a file at `/secrets/token` in the exporter container; read on startup and used in the `PRIVATE-TOKEN` header for GitLab API requests |
 
 The token is mounted as a file rather than passed as an environment variable because the cluster's own Kyverno policy `prefer-secrets-as-files` (CIS 5.4.1) requires it, and a long-running pod leaking its environment is a larger surface than a CronJob doing it (`kubernetes/apps/security/isms-exporter/app/configmap-exporter.yaml`).
 
@@ -38,7 +38,7 @@ The token is mounted as a file rather than passed as an environment variable bec
 None. The exporter is stateless; it caches the fetched metrics file in memory and refreshes it every 5 minutes (configurable via `REFRESH_SECONDS`, default 300).
 
 ## Known quirks
-- **Still serves the retired assessment.** `isms/compliance-as-code` was last assessed on 2026-11-07. Its alert rules are gone; the exporter and its dashboard switch to `isms/assessment` as soon as that repository publishes a daily report.
+- **A red pipeline keeps the old values.** GitLab serves artifacts only from a successful pipeline. `IsmsAssessmentStale` fires after 36 hours.
 - **Staleness is self-revealing by design.** Every freshness value in the metrics file is an absolute timestamp, never an age, so when GitLab is unreachable the exporter keeps serving the last good body and the dashboard's computed ages simply keep growing. A cached body cannot pretend to be fresh (`kubernetes/apps/security/isms-exporter/app/configmap-exporter.yaml`).
 - **Health check is independent of GitLab reachability.** `/healthz` returns 200 even if GitLab is down. A failing fetch must not evict the pod from the Service, because Prometheus would then report the target as down and the dashboard would show no data at all, when the truth is "the last known assessment, getting older." That staleness is reported as a metric (`isms_exporter_last_fetch_success_timestamp_seconds`) and alerted on separately (`kubernetes/apps/security/isms-exporter/app/configmap-exporter.yaml`, `kubernetes/apps/security/isms-exporter/app/deployment.yaml`).
 - **Deliberately stdlib-only.** Nothing is installed on top of `python:*-alpine`, so the container runs as nobody (UID 65534) with a read-only root filesystem and there is no dependency to keep current. Same reasoning as paperless-exporter (`kubernetes/apps/security/isms-exporter/app/configmap-exporter.yaml`, `kubernetes/apps/security/isms-exporter/app/deployment.yaml`).
@@ -50,12 +50,5 @@ None. The exporter is stateless; it caches the fetched metrics file in memory an
 - **View logs:** `kubectl logs -n security deployment/isms-exporter`
 - **Force a fetch:** The exporter refreshes every 5 minutes automatically. To force an immediate refresh, restart the pod: `kubectl rollout restart -n security deployment/isms-exporter`
 - **Check what Prometheus sees:** `kubectl port-forward -n security svc/isms-exporter 9878:9878`, then `curl http://localhost:9878/metrics`
-- **Rotate the GitLab token:** Update the SOPS-encrypted secret in `kubernetes/apps/security/isms-exporter/app/secret.sops.yaml`, commit, push, and restart the deployment (the token is read once on startup, not watched).
+- **Rotate the GitLab token:** Create a new token in `isms/assessment`, put it into the 1Password item, and restart the deployment once the ExternalSecret has synced (the token is read once on startup, not watched).
 - **Pause reconciliation:** `flux suspend kustomization isms-exporter -n security`
-
-## TODOs / unknowns
-- The GitLab token's scope and expiration are not documented in the manifests. The token is SOPS-encrypted, so its actual value and metadata are not visible here. Verify in GitLab's UI or 1Password (if the token is also stored there) what permissions it has and whether it expires.
-
----
-
-**Secret/IP scan:** Clean. The SOPS-encrypted token in `secret.sops.yaml` is cited but not resolved. The GitLab Service hostname `gitlab.gitlab.svc.cluster.local` is internal (`.cluster.local`) and meaningless outside this cluster. No public IPs, no resolved secrets, no account-identifying paths.
