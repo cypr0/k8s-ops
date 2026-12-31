@@ -145,6 +145,7 @@ spec:
           DB_HOSTNAME: "postgres-rw.database.svc.cluster.local"
           DB_PORT: "5432"
           DB_DATABASE_NAME: "immichdb"
+          DB_SSL_MODE: "require"
           # pgvector, not vectorchord - see database-immich.yaml's comment
           DB_VECTOR_EXTENSION: "pgvector"
     persistence:

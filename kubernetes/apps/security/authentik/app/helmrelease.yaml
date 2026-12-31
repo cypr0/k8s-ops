@@ -158,6 +158,8 @@ spec:
           value: "5432"
         - name: AUTHENTIK_POSTGRESQL__NAME
           value: authentik
+        - name: AUTHENTIK_POSTGRESQL__SSLMODE
+          value: require
         - name: AUTHENTIK_POSTGRESQL__USER
           value: file:///run/authentik-secrets/AUTHENTIK_POSTGRESQL__USER
         - name: AUTHENTIK_POSTGRESQL__PASSWORD
