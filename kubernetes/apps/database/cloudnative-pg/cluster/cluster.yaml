@@ -15,9 +15,9 @@ spec:
   # renovate: datasource=docker depName=ghcr.io/cloudnative-pg/postgresql
   imageName: ghcr.io/cloudnative-pg/postgresql:18.6@sha256:899d3ed526b659d77935dde0e6bf2d69dbbf17d3d8c6486ca8cfd04bd3c18533
 
-  enableSuperuserAccess: true
-  superuserSecret:
-    name: cloudnative-pg-superuser
+  # No password for the superuser: nothing connects as postgres over the
+  # network. Administration goes through kubectl exec and the local socket.
+  enableSuperuserAccess: false
 
   primaryUpdateStrategy: unsupervised
   # Hand the primary role to the updated replica before the old primary restarts.
@@ -68,6 +68,26 @@ spec:
       max_replication_slots: "10"
       # Storage (ZFS via NFS behaves closer to SSD for sequential reads)
       random_page_cost: "1.1"
+      # Audit trail (CIS PostgreSQL 18, chapters 3 and 7)
+      log_connections: "all"
+      log_disconnections: "on"
+      log_error_verbosity: "verbose"
+      log_line_prefix: "%m [%p]: [%l-1] db=%d,user=%u,app=%a,client=%h "
+      log_replication_commands: "on"
+      # DDL and role changes are recorded by pgAudit, which redacts passwords.
+      # log_statement = ddl would write "ALTER ROLE ... PASSWORD" in plain text.
+      # The operator loads the library and creates the extension by itself.
+      pgaudit.log: "ddl,role"
+      pgaudit.log_parameter: "off"
+      # TLS 1.3 only (operator default), without ChaCha20. Leave ssl_ciphers
+      # alone: it covers TLS 1.2 and older, and with TLS 1.3 names in it, as the
+      # benchmark suggests, Postgres does not start.
+      ssl_tls13_ciphers: "TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256"
+    # These come before the operator's last line, which would also accept
+    # passwords over unencrypted connections.
+    pg_hba:
+      - hostssl all all all scram-sha-256
+      - hostnossl all all all reject
 
   resources:
     requests:
@@ -84,10 +104,22 @@ spec:
         matchLabels:
           cnpg.io/cluster: postgres
 
+  # Connection limits are about twice the peak seen in twelve days, so that a
+  # rolling update of the application still fits.
   managed:
     roles:
+      # Owner of the operator's default database, never used by anything.
+      - name: app
+        ensure: present
+        login: false
+        connectionLimit: 5
+      # Leftover without password, database or objects. authentik connects as
+      # authentikusr.
+      - name: authentik
+        ensure: absent
       - name: authentikusr
         ensure: present
+        connectionLimit: 50
         login: true
         superuser: false
         createdb: false
@@ -97,6 +129,7 @@ spec:
           name: authentik-db-role
       - name: paperlessusr
         ensure: present
+        connectionLimit: 20
         login: true
         superuser: false
         createdb: false
@@ -106,6 +139,7 @@ spec:
           name: paperless-db-role
       - name: openwebuiusr
         ensure: present
+        connectionLimit: 30
         login: true
         superuser: false
         createdb: false
@@ -115,6 +149,7 @@ spec:
           name: open-webui-db-role
       - name: nextcloudusr
         ensure: present
+        connectionLimit: 40
         login: true
         superuser: false
         createdb: false
@@ -124,6 +159,7 @@ spec:
           name: nextcloud-db-role
       - name: firecrawlusr
         ensure: present
+        connectionLimit: 30
         login: true
         superuser: false
         createdb: false
@@ -131,9 +167,11 @@ spec:
         inherit: true
         passwordSecret:
           name: firecrawl-db-role
+      # Locked: the portfolio site is gone, its database is kept.
       - name: portfoliousr
         ensure: present
-        login: true
+        connectionLimit: 5
+        login: false
         superuser: false
         createdb: false
         createrole: false
@@ -142,6 +180,7 @@ spec:
           name: portfolio-db-role
       - name: immichusr
         ensure: present
+        connectionLimit: 40
         login: true
         superuser: false
         createdb: false
@@ -151,6 +190,7 @@ spec:
           name: immich-db-role
       - name: mailuusr
         ensure: present
+        connectionLimit: 20
         login: true
         superuser: false
         createdb: false
@@ -160,6 +200,7 @@ spec:
           name: mailu-db-role
       - name: roundcubeusr
         ensure: present
+        connectionLimit: 20
         login: true
         superuser: false
         createdb: false
@@ -169,6 +210,7 @@ spec:
           name: roundcube-db-role
       - name: gitlabusr
         ensure: present
+        connectionLimit: 80
         login: true
         superuser: false
         createdb: false
@@ -178,6 +220,7 @@ spec:
           name: gitlab-db-role
       - name: n8nusr
         ensure: present
+        connectionLimit: 20
         login: true
         superuser: false
         createdb: false
