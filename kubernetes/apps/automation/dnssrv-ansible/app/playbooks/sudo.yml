@@ -1,0 +1,46 @@
+---
+# CIS 5.2.4: only the automation account may use sudo without a password, or no
+# nightly run could work. Raspberry Pi Imager grants it to the first user as well.
+# Last play on purpose: if it stops, the rest of the host is already done.
+- name: Sudo asks everyone but ansible for the password
+  hosts: all
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Who else may use sudo without a password
+      ansible.builtin.shell:
+        cmd: >-
+          grep -rHE '^[[:space:]]*[^#[:space:]].*NOPASSWD:' /etc/sudoers /etc/sudoers.d
+          | sed -E 's/:[[:space:]]*/ /' | awk '$2 != "ansible" { print $1, $2 }' | sort -u
+      register: dnssrv_nopasswd
+      changed_when: false
+      check_mode: false
+
+    # Without a password of their own these accounts would lose sudo for good.
+    - name: Whether these accounts have a password
+      ansible.builtin.command:
+        argv:
+          - passwd
+          - --status
+          - "{{ item.split(' ')[1] }}"
+      loop: "{{ dnssrv_nopasswd.stdout_lines }}"
+      register: dnssrv_passwd
+      changed_when: false
+      check_mode: false
+
+    - name: Stop if one of them has none
+      ansible.builtin.assert:
+        that: item.stdout.split(' ')[1] == 'P'
+        fail_msg: "{{ item.item.split(' ')[1] }} has no password: set one with passwd first"
+      loop: "{{ dnssrv_passwd.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+
+    - name: CIS 5.2.4 | Ask for the password
+      ansible.builtin.replace:
+        path: "{{ item.split(' ')[0] }}"
+        regexp: '^(\s*{{ item.split(" ")[1] | regex_escape }}\s.*?)NOPASSWD:\s*'
+        replace: '\1'
+        validate: /usr/sbin/visudo -cf %s
+      loop: "{{ dnssrv_nopasswd.stdout_lines }}"

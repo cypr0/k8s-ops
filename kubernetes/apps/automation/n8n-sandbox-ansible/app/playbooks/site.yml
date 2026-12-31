@@ -4,7 +4,8 @@
 #   cis.yml      CIS Debian 13 L1+L2 (DEBIAN13-CIS role) + local follow-ups
 #   docker.yml   Docker from Debian (undoes the two CIS settings it needs)
 #   sandbox.yml  n8n sandbox service + nginx TLS proxy
-#   wazuh.yml    Wazuh agent
+#   wazuh.yml    Wazuh agent + ISMS checks
+#   restart.yml  restart for a new kernel or new audit rules
 - name: Prepare
   ansible.builtin.import_playbook: prepare.yml
 - name: CIS hardening
@@ -15,3 +16,5 @@
   ansible.builtin.import_playbook: sandbox.yml
 - name: Wazuh agent
   ansible.builtin.import_playbook: wazuh.yml
+- name: Restart if needed
+  ansible.builtin.import_playbook: restart.yml

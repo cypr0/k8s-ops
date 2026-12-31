@@ -113,6 +113,54 @@
         mode: "0644"
       notify: Update grub
 
+    # 6.2.1.3, 6.2.1.4: the role sets them for the normal entries only.
+    - name: Audit from the start in the recovery entries too
+      ansible.builtin.copy:
+        dest: /etc/default/grub.d/61-audit.cfg
+        content: |
+          GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX audit=1 audit_backlog_limit=8192"
+        owner: root
+        group: root
+        mode: "0644"
+      notify: Update grub
+
+    # 3.1.1: systemd-networkd switches IPv6 back on for its interface, whatever
+    # the role's sysctl says. The drop-in belongs to the file that networkd uses.
+    - name: Which file networkd uses for eth0
+      ansible.builtin.shell:
+        cmd: sed -n 's/^NETWORK_FILE=//p' "/run/systemd/netif/links/$(cat /sys/class/net/eth0/ifindex)"
+      register: sandbox_network_file
+      changed_when: false
+      check_mode: false
+      failed_when: sandbox_network_file.stdout is not search('^/.+[.]network$')
+
+    - name: Directory for its settings
+      ansible.builtin.file:
+        path: "/etc/systemd/network/{{ sandbox_network_file.stdout | basename }}.d"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: No IPv6 on eth0 (from the next start)
+      ansible.builtin.copy:
+        dest: "/etc/systemd/network/{{ sandbox_network_file.stdout | basename }}.d/no-ipv6.conf"
+        content: |
+          [Network]
+          LinkLocalAddressing=no
+          IPv6AcceptRA=no
+        owner: root
+        group: root
+        mode: "0644"
+      register: sandbox_no_ipv6
+
+    - name: Mark the restart
+      when: sandbox_no_ipv6 is changed
+      ansible.builtin.file:
+        path: /run/reboot-required
+        state: touch
+        mode: "0644"
+
   handlers:
     - name: Reload apparmor
       ansible.builtin.service:

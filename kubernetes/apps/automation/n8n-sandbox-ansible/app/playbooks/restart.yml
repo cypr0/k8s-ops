@@ -1,0 +1,31 @@
+---
+# Restarts the VM when something waits for it: a package or a task here left the
+# mark, or a newer kernel is installed. The stack comes back by itself.
+- name: Restart if needed
+  hosts: n8n_sandbox
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Does anything wait for a restart
+      ansible.builtin.shell:
+        cmd: |
+          newest=$(ls /boot/vmlinuz-* | sed 's#.*/vmlinuz-##' | sort -V | tail -1)
+          if [ -e /run/reboot-required ]; then echo "marked"; fi
+          if [ "$newest" != "$(uname -r)" ]; then echo "kernel $newest"; fi
+      register: sandbox_restart
+      changed_when: false
+      check_mode: false
+
+    - name: Restart
+      when: sandbox_restart.stdout | length > 0
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+
+    - name: The sandbox API answers again
+      when: sandbox_restart.stdout | length > 0 and not ansible_check_mode
+      ansible.builtin.command: docker inspect -f {% raw %}'{{.State.Health.Status}}'{% endraw %} n8n-sandbox-sandbox-api-1
+      register: sandbox_health
+      changed_when: false
+      until: sandbox_health.stdout == "healthy"
+      retries: 30
+      delay: 10

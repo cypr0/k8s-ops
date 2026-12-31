@@ -91,7 +91,7 @@ The ISMS therefore reads the affected recommendations from the own policy `isms_
 - **DEBIAN13-CIS 1.3.1.3 breaks Docker.** The role runs `aa-enforce /etc/apparmor.d/*`, which strips `flags=(unconfined)` from the ~90 userns-only profiles that apparmor 4.x ships (runc, crun, buildah, …). After that, runc cannot even load `libseccomp.so.2`, and Docker fails with "runc did not terminate successfully: exit status 127".
   - Fix in `cis.yml`: the rule is off, and a one-shot task deletes the modified conffiles and reinstalls apparmor with `--force-confmiss`. `--force-confnew` does *not* restore conffiles on a same-version reinstall. The marker is `/etc/apparmor.d/local/.k8s-ops-restored`.
   - Afterwards, only the profiles shipped in complain mode are enforced.
-- **The role does not reboot** after loading the immutable audit rules (`-e 2`). New audit rules need a reboot of the VM.
+- **The role does not reboot** after loading the immutable audit rules (`-e 2`). `restart.yml` restarts the VM at the end of a nightly run when new audit rules or a new kernel wait for it; n8n's code sandbox is away for about a minute.
 - **`docker-cli` is only a Recommends** of `docker.io` in trixie. With `install_recommends: false` you get a daemon without the `docker` command.
 - **Minimal cloud image:** it has no `gpg` and no `python3-debian`. The Wazuh repo is therefore a plain deb822 `.sources` file with the armored `.asc` key.
 - **sandbox-certs runs on every `docker compose up`.** It is a one-shot that exits when the mTLS material exists. The playbook ignores it when deciding whether anything changed.
@@ -101,7 +101,7 @@ The ISMS therefore reads the affected recommendations from the own policy `isms_
 - **Manual run:** `kubectl create job -n automation --from=cronjob/n8n-sandbox-ansible n8n-sandbox-ansible-manual`, then `kubectl logs -n automation -f job/n8n-sandbox-ansible-manual`.
 - **Dry run (check mode + diff):** `kubectl create job -n automation --from=cronjob/n8n-sandbox-ansible n8n-sandbox-ansible-check --dry-run=client -o yaml | yq '.spec.template.spec.containers[0].env += [{"name":"ANSIBLE_CHECK","value":"1"}]' | kubectl apply -f -`. It ends with a failure in `prepare.yml`: check mode skips the `findmnt` probe, so the play lists the first-time disk migration and a reboot. Nothing is changed.
 - **Health:** from an n8n pod, `node -e "fetch('https://192.168.50.10:8443/healthz').then(r=>r.text()).then(console.log)"`. On the VM, `sudo docker compose -f /opt/n8n-sandbox/compose.yaml ps` and `… logs sandbox-runner-1`.
-- **Upgrade the sandbox service:** Renovate opens one pull request for the three images in `sandbox.yml` (`n8n-sandbox` group, no automerge); upstream supports them only as one release. The nightly run rolls them out. Debian packages, Docker included, are updated by every nightly run (CIS 1.2.2.1); a new kernel needs a manual reboot.
+- **Upgrade the sandbox service:** Renovate opens one pull request for the three images in `sandbox.yml` (`n8n-sandbox` group, no automerge); upstream supports them only as one release. The nightly run rolls them out. Debian packages, Docker included, are updated by every nightly run (CIS 1.2.2.1); a new kernel is started by the same run.
 - **Rotate a stack secret:** change it in 1Password, run the job (the stack is recreated), then restart n8n if the API key changed.
 - **Renew the TLS server cert** (825 days, issued 2026-12-13): delete `/etc/n8n-sandbox/tls/server.crt` on the VM and run the job. The CA (valid to 2036-12-10) stays, so n8n needs no change.
 - **Rebuild the VM:**

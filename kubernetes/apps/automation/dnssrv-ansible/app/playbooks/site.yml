@@ -5,6 +5,7 @@
 #   cis.yml     CIS Debian 13 L1+L2 (DEBIAN13-CIS role)
 #   wazuh.yml   Wazuh agent
 #   pve_unlock.yml  brings the Proxmox host its storage passphrase
+#   sudo.yml    only ansible uses sudo without a password
 # Pi-hole comes before the hardening: on a new card DNS is back early, and its
 # firewall rules exist before the role switches the firewall on.
 - name: Base system
@@ -17,3 +18,5 @@
   ansible.builtin.import_playbook: wazuh.yml
 - name: Unlock the storage of the Proxmox host
   ansible.builtin.import_playbook: pve_unlock.yml
+- name: Sudo
+  ansible.builtin.import_playbook: sudo.yml

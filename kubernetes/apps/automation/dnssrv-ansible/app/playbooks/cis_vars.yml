@@ -86,7 +86,8 @@ deb13cis_sshd_weak_macs:
   - umac-64-etm@openssh.com
   - umac-128-etm@openssh.com
 # DEVIATION 5.2.4 (sudo without NOPASSWD): the user `ansible` has no password.
-# Compensating: key-only SSH, every command audited.
+# Compensating: key-only SSH, every command audited. Everyone else needs the
+# password (sudo.yml).
 deb13cis_rule_5_2_4: false
 # DEVIATION 5.4.2.4 (root password): root stays locked. Recovery is the SD card.
 deb13cis_rule_5_4_2_4: false
