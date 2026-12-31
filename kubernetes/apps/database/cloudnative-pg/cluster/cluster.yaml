@@ -169,17 +169,9 @@ spec:
         inherit: true
         passwordSecret:
           name: firecrawl-db-role
-      # Locked: the portfolio site is gone, its database is kept.
+      # The portfolio tracker was removed with the Hermes integrations.
       - name: portfoliousr
-        ensure: present
-        connectionLimit: 5
-        login: false
-        superuser: false
-        createdb: false
-        createrole: false
-        inherit: true
-        passwordSecret:
-          name: portfolio-db-role
+        ensure: absent
       - name: immichusr
         ensure: present
         connectionLimit: 40
