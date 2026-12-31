@@ -7,13 +7,16 @@
 # securityContext block at all (pod- or container-level), so it maps
 # 1:1 to the benchmark item for reporting purposes even though the PSS
 # policies already catch the practical risk.
+#
+# Blocks since 2026-12-31; until then only old ReplicaSets without pods failed.
+# This one also refuses Deployments and Jobs, so Flux reports the error itself.
+# The excluded namespaces hold copies of live apps and the measurement's probes.
 apiVersion: kyverno.io/v1
 kind: ClusterPolicy
 metadata:
   name: require-security-context
 spec:
   background: true
-  validationFailureAction: Audit
   rules:
     - name: container-security-context-present
       match:
@@ -21,7 +24,15 @@ spec:
           - resources:
               kinds:
                 - Pod
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - "*-restore-test"
+                - "*-rt-probe"
+                - isms-psa-probe
       validate:
+        failureAction: Enforce
         message: "CIS 5.6.2: container has no securityContext defined (neither pod-level nor container-level)."
         deny:
           conditions:
