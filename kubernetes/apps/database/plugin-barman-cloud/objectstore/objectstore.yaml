@@ -26,6 +26,13 @@ spec:
       compression: gzip
   retentionPolicy: 30d
   instanceSidecarConfiguration:
+    # Peak over ten days including base backups: 227 MiB (2026-12-31).
+    resources:
+      requests:
+        cpu: 50m
+        memory: 256Mi
+      limits:
+        memory: 1Gi
     env:
       # Intercolo's S3-compatible endpoint rejects the aws-chunked trailing
       # checksum header botocore sends by default (BadHeader "x-amz-trailer"),
