@@ -136,6 +136,15 @@ spec:
               regex         = "true"
               action        = "drop"
             }
+            // Trivy's scan pods print their whole report, up to thousands of
+            // lines a second. The operator stores it as a VulnerabilityReport;
+            // in Loki it only used up the memory (OOM kills on 2026-12-31).
+            rule {
+              source_labels = ["__meta_kubernetes_namespace", "__meta_kubernetes_pod_name"]
+              separator     = "/"
+              regex         = "trivy-system/scan-.*"
+              action        = "drop"
+            }
           }
 
           loki.source.kubernetes "pod_logs" {

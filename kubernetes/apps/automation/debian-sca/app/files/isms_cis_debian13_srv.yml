@@ -1685,7 +1685,7 @@ checks:
     rules:
       - 'c:/usr/local/lib/isms/srv-sca nginx-4.1.3 -> r:^PASS'
   - id: 903225
-    title: "nginx offers no old TLS version"
+    title: "nginx offers TLS 1.3 only"
     compliance:
       - isms_check:
           - "nginx-4.1.4"
@@ -1693,7 +1693,7 @@ checks:
     rules:
       - 'c:/usr/local/lib/isms/srv-sca nginx-4.1.4 -> r:^PASS'
   - id: 903226
-    title: "nginx offers no weak cipher"
+    title: "nginx offers the ciphers of TLS 1.3 only"
     compliance:
       - isms_check:
           - "nginx-4.1.5"
@@ -1725,7 +1725,7 @@ checks:
     rules:
       - 'c:/usr/local/lib/isms/srv-sca nginx-4.1.9 -> r:^PASS'
   - id: 903230
-    title: "nginx issues no session tickets"
+    title: "nginx resumes sessions with tickets"
     compliance:
       - isms_check:
           - "nginx-4.1.11"
