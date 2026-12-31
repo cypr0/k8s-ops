@@ -62,6 +62,8 @@ prints into `PVE_UNLOCK_PUBKEY` of `proxmox-ansible`.
 5. `kubectl -n automation create job --from=cronjob/dnssrv-ansible dnssrv-setup`. DNS is back after about five minutes, the hardening follows. The first run ends at the Wazuh agent, which is not enrolled yet.
 6. Enroll the agent ([wazuh.md](wazuh.md), Agents), run the job again, then `dnssrv-audit`.
 
+7. Give the administrator `phiros-cmd` a password (`sudo passwd phiros-cmd`). `accounts.yml` creates the account locked, with the same key as on the Proxmox host; without a password `sudo` does not work for it.
+
 ## Known quirks
 - **In-place upgrades between Debian releases are not supported by Raspberry Pi.** Use a new card.
 - **Deviations from CIS** beyond those of the n8n sandbox: no separate partitions, no boot loader password (no GRUB), `usb-storage` stays (built into the kernel), root stays locked, sudo without a password for `ansible` only (`sudo.yml` takes it from the first user, who needs a password of their own), a full audit log rotates instead of halting the host.

@@ -67,3 +67,9 @@ pihole_blocklists:
 
 pihole_allow_exact:
   - tc.tradetracker.net
+
+# The personal administrator, as on the Proxmox host (cis_admin_ssh_pubkeys in
+# proxmox-ansible). A public key is not a secret.
+dnssrv_admin: phiros-cmd
+dnssrv_admin_ssh_pubkey: >-
+  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILYRsPt1fwbOyxdlFb3Owe0qscK3UIbCuBhcEsy6gqSi cypr0

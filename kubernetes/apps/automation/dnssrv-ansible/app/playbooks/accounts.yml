@@ -1,0 +1,38 @@
+---
+# The personal administrator, the same account as on the Proxmox host.
+# It is created locked. The password is set once by hand and never managed here:
+# SSH takes keys only, sudo asks for the password.
+- name: Accounts of dnssrv
+  hosts: all
+  become: true
+  gather_facts: false
+  vars_files:
+    - vars.yml
+
+  tasks:
+    - name: Administrator {{ dnssrv_admin }}
+      ansible.builtin.user:
+        name: "{{ dnssrv_admin }}"
+        shell: /bin/bash
+        groups:
+          - sudo
+        append: true
+        create_home: true
+        password: "!"
+        update_password: on_create
+
+    - name: Its SSH directory
+      ansible.builtin.file:
+        path: "/home/{{ dnssrv_admin }}/.ssh"
+        state: directory
+        owner: "{{ dnssrv_admin }}"
+        group: "{{ dnssrv_admin }}"
+        mode: "0700"
+
+    - name: Its SSH key
+      ansible.builtin.copy:
+        content: "{{ dnssrv_admin_ssh_pubkey }}\n"
+        dest: "/home/{{ dnssrv_admin }}/.ssh/authorized_keys"
+        owner: "{{ dnssrv_admin }}"
+        group: "{{ dnssrv_admin }}"
+        mode: "0600"
