@@ -1,7 +1,7 @@
 # Web Key Directory (PGP keys)
 
 > **Namespace**  `mail`
-> **Source**     plain manifests (`kubernetes/apps/mail/wkd/`), image `nginxinc/nginx-unprivileged`
+> **Source**     plain manifests (`kubernetes/apps/mail/wkd/`), image `docker.io/library/nginx`
 > **Hostname**   `openpgpkey.${SECRET_DOMAIN}`, `openpgpkey.${SECRET_SECOND_DOMAIN}` — public, via `envoy-external`
 
 ## What it does here

@@ -10,3 +10,12 @@ resources:
   - ./pvc.yaml
   - ./post-install-job.yaml
   - ./ciliumnetworkpolicy.yaml
+configMapGenerator:
+  - name: nextcloud-nginx-main
+    files:
+      - nginx.conf
+# The HelmRelease refers to it by name. Restart the pod after a change.
+generatorOptions:
+  disableNameSuffixHash: true
+  annotations:
+    kustomize.toolkit.fluxcd.io/substitute: disabled
