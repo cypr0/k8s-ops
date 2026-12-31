@@ -1,7 +1,7 @@
 ---
 # Full run, in order. Each play is idempotent.
 #   base.yml    only the packages a DNS server needs, network, updates
-#   accounts.yml  the personal administrator, before cis.yml limits SSH to it
+#   accounts.yml  the personal administrator; removes the first user of the image
 #   pihole.yml  Pi-hole: install, update, settings, lists, certificate
 #   cis.yml     CIS Debian 13 L1+L2 (DEBIAN13-CIS role)
 #   wazuh.yml   Wazuh agent

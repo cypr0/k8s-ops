@@ -36,3 +36,38 @@
         owner: "{{ dnssrv_admin }}"
         group: "{{ dnssrv_admin }}"
         mode: "0600"
+
+    # The user that Raspberry Pi Imager creates is only needed until the
+    # administrator can use sudo, that is, has a password. Then it goes, with its
+    # home directory and its sudo rule. Until then it keeps SSH access, or a fresh
+    # installation would lock everybody out.
+    - name: Whether {{ dnssrv_admin }} has a password
+      ansible.builtin.command:
+        argv:
+          - passwd
+          - --status
+          - "{{ dnssrv_admin }}"
+      register: dnssrv_admin_status
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: Remove the first user
+      when: dnssrv_admin_status.stdout.split(' ')[1] | default('') == 'P'
+      block:
+        - name: Its sudo rule
+          ansible.builtin.file:
+            path: /etc/sudoers.d/90-cloud-init-users
+            state: absent
+
+        - name: The account and its home directory
+          ansible.builtin.user:
+            name: "{{ dnssrv_first_user }}"
+            state: absent
+            remove: true
+
+    - name: Who may log in over SSH (cis.yml)
+      ansible.builtin.set_fact:
+        dnssrv_ssh_users: >-
+          ansible {{ dnssrv_admin }}{{ '' if dnssrv_admin_status.stdout.split(' ')[1] | default('') == 'P'
+          else ' ' ~ dnssrv_first_user }}

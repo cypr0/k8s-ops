@@ -78,9 +78,12 @@ srv_baseline:
   guest_paths:
     - /var/lib/docker
     - /var/lib/containerd
-# Host-to-VM sockets, loaded by systemd and used by nothing here.
+# Loaded, but used by nothing here: host-to-VM sockets (systemd) and IPsec, which
+# Docker only needs for encrypted overlay networks and otherwise does without.
 srv_unused_loaded:
   - vsock_loopback
   - vmw_vsock_virtio_transport_common
   - vmw_vsock_vmci_transport
   - vsock
+  - xfrm_user
+  - xfrm_algo
