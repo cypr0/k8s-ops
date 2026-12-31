@@ -1,6 +1,7 @@
 ---
 # Full run, in order. Each play is idempotent.
 #   base.yml    only the packages a DNS server needs, network, updates
+#   accounts.yml  the personal administrator, before cis.yml limits SSH to it
 #   pihole.yml  Pi-hole: install, update, settings, lists, certificate
 #   cis.yml     CIS Debian 13 L1+L2 (DEBIAN13-CIS role)
 #   wazuh.yml   Wazuh agent
@@ -10,6 +11,8 @@
 # firewall rules exist before the role switches the firewall on.
 - name: Base system
   ansible.builtin.import_playbook: base.yml
+- name: Accounts
+  ansible.builtin.import_playbook: accounts.yml
 - name: Pi-hole
   ansible.builtin.import_playbook: pihole.yml
 - name: CIS hardening

@@ -12,6 +12,7 @@ resources:
 configMapGenerator:
   - name: dnssrv-ansible
     files:
+      - playbooks/accounts.yml
       - playbooks/audit.yml
       - playbooks/base.yml
       - playbooks/cis.yml
