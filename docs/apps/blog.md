@@ -1,7 +1,7 @@
 # Blog
 
 > **Namespace**  `blog`
-> **Source**     plain manifests (`kubernetes/apps/blog/blog/`), images `nginxinc/nginx-unprivileged` and `ghcr.io/cypr0/blog`
+> **Source**     plain manifests (`kubernetes/apps/blog/blog/`), images `docker.io/library/nginx` and `ghcr.io/cypr0/blog`
 > **Hostname**   `${SECRET_DOMAIN}` — public, via `envoy-external`; `www.${SECRET_DOMAIN}` redirects to it
 
 ## What it does here
