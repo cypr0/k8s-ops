@@ -304,6 +304,10 @@
               ssl_session_tickets off;
 
               client_max_body_size 64m;
+              client_header_timeout 10s;
+              client_body_timeout 10s;
+              send_timeout 10s;
+              keepalive_timeout 10s;
 
               location / {
                   proxy_pass http://127.0.0.1:8080;

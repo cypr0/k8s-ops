@@ -371,8 +371,19 @@ spec:
       enabled: true
       image:
         repository: nginxinc/nginx-unprivileged
+        # The chart's default "alpine" never pulls again once a node has it.
+        tag: 1.31.7-alpine
       config:
         default: true
+        # The chart's defaults plus the header timeout. keepalive_timeout and
+        # send_timeout stay at the nginx defaults: the only client is Envoy,
+        # which reuses connections and holds back paused downloads and videos.
+        serverBlockCustom: |
+          client_max_body_size 512M;
+          client_body_timeout 300s;
+          client_header_timeout 10s;
+          fastcgi_buffers 64 4K;
+          fastcgi_read_timeout 3600s;
       securityContext:
         runAsUser: 82
         runAsGroup: 82
