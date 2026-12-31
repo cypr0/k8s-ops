@@ -5,7 +5,7 @@
 > **Hostname**   none — no HTTPRoute; Kyverno is only reachable as a `ValidatingWebhookConfiguration`/`MutatingWebhookConfiguration` target called by kube-apiserver, plus a Prometheus scrape target
 
 ## What it does here
-Kyverno is this cluster's policy engine for the CIS Kubernetes Benchmark v2.0.1 section 5 (RBAC, Pod Security, secrets hygiene, image provenance, network policy) rollout that started 2026-07-04. It runs as an admission webhook plus three background controllers, evaluating every Pod/Role/ClusterRole/ClusterRoleBinding/etc. against a set of `ClusterPolicy` objects under `kubernetes/apps/security/kyverno/policies/`. Every policy currently runs in `validationFailureAction: Audit` — it reports violations via `PolicyReport`/`ClusterPolicyReport` but blocks nothing — with one exception: `add-default-seccomp` actually mutates pods to inject a `RuntimeDefault` seccomp profile where missing.
+Kyverno is this cluster's policy engine for the CIS Kubernetes Benchmark v2.0.1 section 5 (RBAC, Pod Security, secrets hygiene, image provenance, network policy) rollout that started 2026-07-04. It runs as an admission webhook plus three background controllers, evaluating every Pod/Role/ClusterRole/ClusterRoleBinding/etc. against a set of `ClusterPolicy` objects under `kubernetes/apps/security/kyverno/policies/`. The pod hardening policies block (`*-enforced` and `require-security-context`, since 2026-12-31); the others only report violations via `PolicyReport`/`ClusterPolicyReport`. `add-default-seccomp` mutates pods to inject a `RuntimeDefault` seccomp profile where missing.
 
 ## Architecture at a glance
 - **Depends on:** kube-apiserver (calls its admission webhooks on port 9443), CoreDNS (`kube-system/kube-dns`) for its own DNS egress. No database, cache, or object storage — fully stateless, all state (PolicyReports) lives in the Kubernetes API.
@@ -36,12 +36,14 @@ No OIDC/SSO — Kyverno has no UI.
 None. Stateless; findings live as `PolicyReport`/`ClusterPolicyReport` custom resources in the API server, not on disk.
 
 ## Policy set (`kubernetes/apps/security/kyverno/policies/`)
-12 `ClusterPolicy` objects across 11 files, all mapped to CIS Kubernetes Benchmark v2.0.1 section 5 controls, **all `validationFailureAction: Audit`** except the one mutate rule:
+14 `ClusterPolicy` objects across 12 files, all mapped to CIS Kubernetes Benchmark v2.0.1 section 5 controls, Audit unless the table says otherwise:
 
 | ClusterPolicy | File | CIS control(s) | Mode | Checks |
 | --- | --- | --- | --- | --- |
 | `pod-security-baseline` | `clusterpolicy-pod-security.yaml` | 5.2.2–5.2.5 | Audit | Native Kyverno `podSecurity` validation, PSS `baseline` profile |
 | `pod-security-restricted` | `clusterpolicy-pod-security.yaml` | 5.2.6–5.2.12 | Audit | Native `podSecurity`, PSS `restricted` profile |
+| `pod-security-baseline-enforced` | `clusterpolicy-pod-security-enforced.yaml` | 5.2 | **Enforce** | Refuses pods below `baseline` |
+| `pod-security-restricted-enforced` | `clusterpolicy-pod-security-enforced.yaml` | 5.2 | **Enforce** | Refuses pods below `restricted`, except the listed workloads (ISMS POAM-064, 065, 070) |
 | `add-default-seccomp` | `clusterpolicy-seccomp-default.yaml` | 5.6.2 / 4.2.14 | **Mutate** | Patches in `seccompProfile: RuntimeDefault` only where the pod doesn't already set one |
 | `restrict-cluster-admin-binding` | `clusterpolicy-rbac-cluster-admin.yaml` | 5.1.1 | Audit | Denies any `ClusterRoleBinding` to `cluster-admin` whose subjects aren't `kustomize-controller`/`helm-controller`/`flux-operator` |
 | `restrict-rbac-least-privilege` | `clusterpolicy-rbac-least-privilege.yaml` | 5.1.2–5.1.4, 5.1.8–5.1.13 | Audit | No wildcard resources/verbs/apiGroups; no `bind`/`impersonate`/`escalate`; no sensitive resource+verb combos |
@@ -51,7 +53,7 @@ None. Stateless; findings live as `PolicyReport`/`ClusterPolicyReport` custom re
 | `prefer-secrets-as-files` | `clusterpolicy-secrets-as-files.yaml` | 5.4.1 | Audit | Denies Pods consuming Secrets via `env.valueFrom.secretKeyRef`/`envFrom.secretRef` instead of a mounted volume |
 | `restrict-image-registries` | `clusterpolicy-image-provenance.yaml` | 5.5.1 | Audit | Heuristic allow-list (Docker Hub, `ghcr.io`, `quay.io`, `registry.k8s.io`, `gcr.io`, `mirror.gcr.io`, `lscr.io`, the vendor registries of Kyverno, Elastic, Dragonfly and Fluent Bit; init containers included) as a substitute for `ImagePolicyWebhook` |
 | `restrict-default-namespace` | `clusterpolicy-default-namespace.yaml` | 5.6.3 / 5.6.4 | Audit | Denies workloads in the `default` namespace |
-| `require-security-context` | `clusterpolicy-security-context-required.yaml` | 5.6.2 | Audit | Literal check for the presence of a `securityContext` block |
+| `require-security-context` | `clusterpolicy-security-context-required.yaml` | 5.6.2 | **Enforce** | Literal check for the presence of a `securityContext` block |
 
 **Common namespace exemption set:** `pod-security-baseline`, `pod-security-restricted`, `add-default-seccomp`, `restrict-default-serviceaccount`, and `restrict-token-automount` all exclude the same four namespaces — `kube-system`, `falco`, `monitoring`, `logging` (the `kubescape` namespace was removed from this list when Kubescape was decommissioned). Per the comment in `clusterpolicy-pod-security.yaml`, this was "verified via live pod scan to be exactly the namespaces that legitimately run privileged/hostNetwork/hostPID/hostPath workloads."
 
@@ -68,7 +70,7 @@ None. Stateless; findings live as `PolicyReport`/`ClusterPolicyReport` custom re
 - **`restrict-cluster-admin-binding`'s allow-list is Flux's three controller ServiceAccounts** — the Talos break-glass admin cert (`system:masters`) is intentionally *not* covered, since it's a client cert, not a `ClusterRoleBinding` object Kyverno can see.
 - **PodSecurity is enforced by the API server, not by Kyverno.** The cluster default is `restricted`, set in `talos/patches/control-plane/10-cluster.yaml.tpl`. Namespaces that need more carry `pod-security.kubernetes.io/enforce: baseline` or `privileged` with the reason in their `namespace.yaml`; Talos exempts `kube-system`.
 - **A new namespace is `restricted` from its first pod.** A rejected pod never appears; look at the events of its ReplicaSet or Job. Pods that software creates itself (scan jobs, CI jobs, restored pods) are checked the same way.
-- **Whether/when `pod-security-baseline` moves from Audit to Enforce is an open, deliberately deferred decision** — *sourced from operator memory, not a file*: as of a 2026-07-11 review it was reportedly down to 9 legitimate infra-only failures and effectively enforce-ready, but the operator chose to keep it at Audit. This isn't written into the repo anywhere Kyverno-side — treat it as recollection, not a citable fact.
+- **A pod does not start and its ReplicaSet or Job shows `FailedCreate`:** Kyverno refused it, and the alert `KyvernoPodBlocked` names the policy. Harden the pod. If the image really needs more, add the workload to `clusterpolicy-pod-security-enforced.yaml` and to the exception in the ISMS.
 
 ## Common operations
 - Upgrade chart version: edit `kubernetes/apps/security/kyverno/app/helmrelease.yaml`, commit, push, Flux reconciles within `interval: 1h` (or force with `flux reconcile helmrelease kyverno -n kyverno`).
@@ -77,9 +79,9 @@ None. Stateless; findings live as `PolicyReport`/`ClusterPolicyReport` custom re
 - Pause reconciliation: `flux suspend kustomization kyverno -n security` (chart) / `flux suspend kustomization kyverno-policies -n security` (policies) / `flux suspend helmrelease kyverno -n kyverno`.
 
 ## TODOs / unknowns
-- No `PolicyException` resources exist yet — flipping any policy to `Enforce` will need a formal exception mechanism for legitimate exclusion cases currently handled only by namespace-level `exclude` blocks.
+- No `PolicyException` resources exist: accepted deviations are `exclude` entries in the enforcing policies.
 - Full image signing (`verifyImages` + cosign) is explicitly out of scope of `restrict-image-registries`, noted as "a bigger follow-on item requiring a signing/attestation pipeline."
-- Whether any policy will move to `Enforce`, and on what timeline, is unresolved — verify current state with `kubectl get clusterpolicyreport -A` rather than assuming Audit-only is still accurate by the time this doc is read.
+- The policies outside pod hardening (RBAC, network policy, secrets, registries, token automount) still only report.
 
 ---
 _Cite every non-obvious claim with a repo-root-relative file path (e.g. `kubernetes/apps/security/authentik/app/helmrelease.yaml`), not a bare filename — this doc lives under `docs/apps/`, so relative paths must resolve from there._

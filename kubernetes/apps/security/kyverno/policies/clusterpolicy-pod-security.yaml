@@ -1,9 +1,8 @@
 ---
 # Native Kyverno Pod Security Standards checks (CIS 5.2.2–5.2.12).
-# Audit-only for now: reports violations via PolicyReport/ClusterPolicyReport
-# without blocking anything. Once the reports are clean (or exceptions are
-# understood), validationFailureAction can move to Enforce per namespace via
-# a PolicyException allow-list instead of the other way around.
+# Reports only, for the daily ISMS measurement: violations via PolicyReport/ClusterPolicyReport
+# without blocking anything. The rules that block all other pods are in
+# clusterpolicy-pod-security-enforced.yaml.
 #
 # Namespace exemptions mirror the ones in talos/patches/control-plane/10-cluster.yaml.tpl
 # (kube-system, falco, monitoring) — verified via live
