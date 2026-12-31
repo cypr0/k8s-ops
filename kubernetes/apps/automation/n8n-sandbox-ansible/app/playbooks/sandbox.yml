@@ -281,9 +281,19 @@
     # --- TLS proxy ----------------------------------------------------------
     - name: Install nginx
       ansible.builtin.apt:
-        name: nginx-light
+        name: nginx
         install_recommends: false
         state: present
+
+    # nginx-light only adds this module, and nothing here uses it (CIS NGINX 2.1.1).
+    - name: Remove the unused echo module
+      ansible.builtin.apt:
+        name:
+          - nginx-light
+          - libnginx-mod-http-echo
+        state: absent
+        purge: true
+      notify: Reload nginx
 
     - name: Remove the default site
       ansible.builtin.file:
