@@ -64,3 +64,25 @@ spec:
   targetNamespace: wazuh
   timeout: 10m
   wait: false
+---
+# yaml-language-server: $schema=https://datreeio.github.io/CRDs-catalog/kustomize.toolkit.fluxcd.io/kustomization_v1.json
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: wazuh-backup
+  namespace: security
+spec:
+  dependsOn:
+    - name: wazuh
+      namespace: security
+  interval: 1h
+  path: ./kubernetes/apps/security/wazuh/backup
+  prune: true
+  retryInterval: 5m
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+    namespace: flux-system
+  targetNamespace: wazuh
+  timeout: 5m
+  wait: false

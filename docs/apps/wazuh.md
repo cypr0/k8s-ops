@@ -163,9 +163,18 @@ an agent dials.
 | `local-wazuh-indexer-0` | 30 Gi | All indices, on the local disk of `k8s-wrk-3` |
 | `data-wazuh-manager-master-0` | 10 Gi | Configuration, agent keys, queues, vulnerability feed |
 
-The manager volume is on `zfs-nfs`. **Neither is covered by Velero.** The one file that cannot be
-rebuilt is `client.keys` on the manager volume: losing it means re-enrolling
-every agent.
+The manager volume is on `zfs-nfs`. **Neither is covered by Velero.** What cannot be
+rebuilt is `client.keys` on the manager volume and the internal CA (Secret
+`wazuh-indexer-ca`): losing either means setting up every agent again. The
+CronJob `config-backup-wazuh` stores both every day, encrypted, in the bucket
+`k8s-config-backup`.
+
+**Restore them** (not rehearsed): decrypt the archive as in
+[config-backup.md](config-backup.md). Create the Secret `wazuh-indexer-ca`
+(`tls.crt`, `tls.key`, and `ca.crt` = `tls.crt`) before Flux applies the
+certificates, so cert-manager keeps it. Then scale the manager to 0, put
+`client.keys` on its volume at `wazuh/etc/wazuh-manager/` (owner 101:101, mode
+0660) and start it again. Do both before the agents can reach the new manager.
 
 **Retention** (`wazuh-indexer-setup` in `configmap-indexer.yaml`): findings at
 least 90 days, raw events 14 to 21 days, metrics 30 to 37 days. The shipped

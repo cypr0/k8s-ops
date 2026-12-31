@@ -1,0 +1,80 @@
+---
+# Second copy of all backups that the cluster cannot delete (ISMS POAM-043).
+#
+# Velero, barman-cloud and config-backup share one S3 key, and that key may
+# delete: they need it for their retention. The provider has no object lock and
+# no versioning, but keys without the right to overwrite or delete. This job
+# holds such a key. The copy runs inside the provider, no data passes the pod.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-copy
+spec:
+  # Saturday noon: the nightly backups are done, the restore test is on Sunday.
+  schedule: "0 12 * * 6"
+  timeZone: Europe/Berlin
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 14400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: backup-copy
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65534
+            runAsGroup: 65534
+            fsGroup: 65534
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: copy
+              image: docker.io/rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134
+              command:
+                - "/bin/sh"
+                - "/scripts/copy.sh"
+              env:
+                - name: HOME
+                  value: /tmp
+                - name: SOURCES
+                  value: k8s-volume-backup k8s-postgres-backup k8s-config-backup
+                - name: TARGET
+                  value: k8s-backup-copy
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - "ALL"
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 512Mi
+              volumeMounts:
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: s3, mountPath: /secrets, readOnly: true}
+                - {name: tmp, mountPath: /tmp}
+          volumes:
+            - name: scripts
+              configMap:
+                name: backup-copy
+                defaultMode: 0555
+            # Holds the credentials file of rclone.
+            - name: tmp
+              emptyDir:
+                medium: Memory
+                sizeLimit: 64Mi
+            - name: s3
+              secret:
+                secretName: backup-copy
+                defaultMode: 0440
