@@ -85,6 +85,18 @@ spec:
       recordType: CNAME
       targets:
         - "f768b542-3a28-4fa6-b132-daa8e38b2658.cfargotunnel.com"
+    # autoconfig/autodiscover of all five domains: the settings that mail
+    # clients look up. Through the tunnel like webmail, because port 443 of
+    # mail.${SECRET_DOMAIN} is closed to the internet. The tunnel lets only the
+    # two lookup paths through (cloudflare-tunnel's helmrelease.yaml).
+    - dnsName: "autoconfig.${SECRET_DOMAIN}"
+      recordType: CNAME
+      targets:
+        - "external.${SECRET_DOMAIN}"
+    - dnsName: "autodiscover.${SECRET_DOMAIN}"
+      recordType: CNAME
+      targets:
+        - "external.${SECRET_DOMAIN}"
     - dnsName: "mail.${SECRET_DOMAIN}"
       recordType: A
       targets:
@@ -138,11 +150,11 @@ spec:
     - dnsName: "autoconfig.${SECRET_SECOND_DOMAIN}"
       recordType: CNAME
       targets:
-        - "mail.${SECRET_DOMAIN}"
+        - "external.${SECRET_DOMAIN}"
     - dnsName: "autodiscover.${SECRET_SECOND_DOMAIN}"
       recordType: CNAME
       targets:
-        - "mail.${SECRET_DOMAIN}"
+        - "external.${SECRET_DOMAIN}"
     # ${SECRET_THIRD_DOMAIN} -- second personal domain added to Mailu,
     # same treatment as ${SECRET_SECOND_DOMAIN} above: generated from
     # Mailu's own Admin UI DNS tab for this domain. Same two record
@@ -165,11 +177,11 @@ spec:
     - dnsName: "autoconfig.${SECRET_THIRD_DOMAIN}"
       recordType: CNAME
       targets:
-        - "mail.${SECRET_DOMAIN}"
+        - "external.${SECRET_DOMAIN}"
     - dnsName: "autodiscover.${SECRET_THIRD_DOMAIN}"
       recordType: CNAME
       targets:
-        - "mail.${SECRET_DOMAIN}"
+        - "external.${SECRET_DOMAIN}"
     # ${SECRET_FOURTH_DOMAIN} -- third personal domain added to Mailu, same
     # treatment as ${SECRET_SECOND_DOMAIN}/${SECRET_THIRD_DOMAIN} above.
     - dnsName: "dkim._domainkey.${SECRET_FOURTH_DOMAIN}"
@@ -187,11 +199,11 @@ spec:
     - dnsName: "autoconfig.${SECRET_FOURTH_DOMAIN}"
       recordType: CNAME
       targets:
-        - "mail.${SECRET_DOMAIN}"
+        - "external.${SECRET_DOMAIN}"
     - dnsName: "autodiscover.${SECRET_FOURTH_DOMAIN}"
       recordType: CNAME
       targets:
-        - "mail.${SECRET_DOMAIN}"
+        - "external.${SECRET_DOMAIN}"
     # ${SECRET_FIFTH_DOMAIN} -- fourth personal domain added to Mailu, same
     # treatment as ${SECRET_SECOND_DOMAIN}/${SECRET_THIRD_DOMAIN}/
     # ${SECRET_FOURTH_DOMAIN} above.
@@ -210,8 +222,8 @@ spec:
     - dnsName: "autoconfig.${SECRET_FIFTH_DOMAIN}"
       recordType: CNAME
       targets:
-        - "mail.${SECRET_DOMAIN}"
+        - "external.${SECRET_DOMAIN}"
     - dnsName: "autodiscover.${SECRET_FIFTH_DOMAIN}"
       recordType: CNAME
       targets:
-        - "mail.${SECRET_DOMAIN}"
+        - "external.${SECRET_DOMAIN}"
