@@ -55,6 +55,17 @@
     - name: Remove the first user
       when: dnssrv_admin_status.stdout.split(' ')[1] | default('') == 'P'
       block:
+        # The image may keep the rule of ansible in the same file as the one of the
+        # first user. Without a file of its own, ansible loses sudo right here.
+        - name: The sudo rule of ansible in a file of its own
+          ansible.builtin.copy:
+            content: "ansible ALL=(ALL) NOPASSWD: ALL\n"
+            dest: /etc/sudoers.d/ansible
+            owner: root
+            group: root
+            mode: "0440"
+            validate: /usr/sbin/visudo -cf %s
+
         - name: Its sudo rule
           ansible.builtin.file:
             path: /etc/sudoers.d/90-cloud-init-users
