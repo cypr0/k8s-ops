@@ -91,6 +91,69 @@ spec:
                   http2Origin: true
                   originServerName: webmail.${SECRET_DOMAIN}
                 service: https://mailu-front.mail.svc.cluster.local:443
+              # Mail clients fetch their server settings from Mailu's front.
+              # Only these two paths: without "path" the webmail and the admin
+              # UI would answer on these hostnames as well.
+              - hostname: "autoconfig.${SECRET_DOMAIN}"
+                path: '^/mail/config-v1\.1\.xml$'
+                originRequest:
+                  http2Origin: true
+                  originServerName: webmail.${SECRET_DOMAIN}
+                service: https://mailu-front.mail.svc.cluster.local:443
+              - hostname: "autodiscover.${SECRET_DOMAIN}"
+                path: '(?i)^/autodiscover/autodiscover\.xml$'
+                originRequest:
+                  http2Origin: true
+                  originServerName: webmail.${SECRET_DOMAIN}
+                service: https://mailu-front.mail.svc.cluster.local:443
+              - hostname: "autoconfig.${SECRET_SECOND_DOMAIN}"
+                path: '^/mail/config-v1\.1\.xml$'
+                originRequest:
+                  http2Origin: true
+                  originServerName: webmail.${SECRET_DOMAIN}
+                service: https://mailu-front.mail.svc.cluster.local:443
+              - hostname: "autodiscover.${SECRET_SECOND_DOMAIN}"
+                path: '(?i)^/autodiscover/autodiscover\.xml$'
+                originRequest:
+                  http2Origin: true
+                  originServerName: webmail.${SECRET_DOMAIN}
+                service: https://mailu-front.mail.svc.cluster.local:443
+              - hostname: "autoconfig.${SECRET_THIRD_DOMAIN}"
+                path: '^/mail/config-v1\.1\.xml$'
+                originRequest:
+                  http2Origin: true
+                  originServerName: webmail.${SECRET_DOMAIN}
+                service: https://mailu-front.mail.svc.cluster.local:443
+              - hostname: "autodiscover.${SECRET_THIRD_DOMAIN}"
+                path: '(?i)^/autodiscover/autodiscover\.xml$'
+                originRequest:
+                  http2Origin: true
+                  originServerName: webmail.${SECRET_DOMAIN}
+                service: https://mailu-front.mail.svc.cluster.local:443
+              - hostname: "autoconfig.${SECRET_FOURTH_DOMAIN}"
+                path: '^/mail/config-v1\.1\.xml$'
+                originRequest:
+                  http2Origin: true
+                  originServerName: webmail.${SECRET_DOMAIN}
+                service: https://mailu-front.mail.svc.cluster.local:443
+              - hostname: "autodiscover.${SECRET_FOURTH_DOMAIN}"
+                path: '(?i)^/autodiscover/autodiscover\.xml$'
+                originRequest:
+                  http2Origin: true
+                  originServerName: webmail.${SECRET_DOMAIN}
+                service: https://mailu-front.mail.svc.cluster.local:443
+              - hostname: "autoconfig.${SECRET_FIFTH_DOMAIN}"
+                path: '^/mail/config-v1\.1\.xml$'
+                originRequest:
+                  http2Origin: true
+                  originServerName: webmail.${SECRET_DOMAIN}
+                service: https://mailu-front.mail.svc.cluster.local:443
+              - hostname: "autodiscover.${SECRET_FIFTH_DOMAIN}"
+                path: '(?i)^/autodiscover/autodiscover\.xml$'
+                originRequest:
+                  http2Origin: true
+                  originServerName: webmail.${SECRET_DOMAIN}
+                service: https://mailu-front.mail.svc.cluster.local:443
               - hostname: "*.${SECRET_DOMAIN}"
                 originRequest:
                   http2Origin: true
