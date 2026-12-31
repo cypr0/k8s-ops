@@ -84,7 +84,13 @@ spec:
           cpu: 100m
           memory: 256Mi
         limits:
-          memory: 1Gi
+          memory: 2Gi
+      # Without it Go lets the heap double before it collects, up to the
+      # container limit: a log burst plus the ISMS collector's 24 h query got
+      # Loki OOM-killed twice on 2026-12-31.
+      extraEnv:
+        - name: GOMEMLIMIT
+          value: 1600MiB
       persistence:
         enabled: true
         storageClass: zfs-nfs
