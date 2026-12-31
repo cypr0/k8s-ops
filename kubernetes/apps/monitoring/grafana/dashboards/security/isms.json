@@ -284,7 +284,7 @@
   {
    "id": 6,
    "type": "stat",
-   "title": "Passt nicht zur Plattform",
+   "title": "Abweichungen",
    "gridPos": {
     "h": 4,
     "w": 4,
@@ -343,7 +343,7 @@
   {
    "id": 7,
    "type": "stat",
-   "title": "Alter der Messung",
+   "title": "Messung vor",
    "gridPos": {
     "h": 4,
     "w": 4,
@@ -426,8 +426,8 @@
    "type": "table",
    "title": "Regeln je Prüfgrundlage",
    "gridPos": {
-    "h": 8,
-    "w": 12,
+    "h": 10,
+    "w": 24,
     "x": 0,
     "y": 6
    },
@@ -574,10 +574,10 @@
    "type": "barchart",
    "title": "Anteile",
    "gridPos": {
-    "h": 8,
-    "w": 12,
-    "x": 12,
-    "y": 6
+    "h": 9,
+    "w": 24,
+    "x": 0,
+    "y": 16
    },
    "datasource": {
     "type": "prometheus",
@@ -743,7 +743,7 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 14
+    "y": 25
    },
    "collapsed": false,
    "panels": []
@@ -756,7 +756,7 @@
     "h": 7,
     "w": 24,
     "x": 0,
-    "y": 15
+    "y": 26
    },
    "datasource": {
     "type": "prometheus",
@@ -920,7 +920,7 @@
     "h": 7,
     "w": 12,
     "x": 0,
-    "y": 22
+    "y": 33
    },
    "datasource": {
     "type": "prometheus",
@@ -1018,7 +1018,7 @@
     "h": 7,
     "w": 12,
     "x": 12,
-    "y": 22
+    "y": 33
    },
    "datasource": {
     "type": "prometheus",
@@ -1116,7 +1116,7 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 29
+    "y": 40
    },
    "collapsed": false,
    "panels": []
@@ -1129,7 +1129,7 @@
     "h": 11,
     "w": 24,
     "x": 0,
-    "y": 30
+    "y": 41
    },
    "datasource": {
     "type": "prometheus",
@@ -1301,7 +1301,7 @@
     "h": 11,
     "w": 24,
     "x": 0,
-    "y": 41
+    "y": 52
    },
    "datasource": {
     "type": "prometheus",
@@ -1459,7 +1459,7 @@
     "h": 1,
     "w": 24,
     "x": 0,
-    "y": 52
+    "y": 63
    },
    "collapsed": false,
    "panels": []
@@ -1472,7 +1472,7 @@
     "h": 8,
     "w": 16,
     "x": 0,
-    "y": 53
+    "y": 64
    },
    "datasource": {
     "type": "prometheus",
@@ -1608,7 +1608,7 @@
     "h": 8,
     "w": 8,
     "x": 16,
-    "y": 53
+    "y": 64
    },
    "datasource": {
     "type": "prometheus",
