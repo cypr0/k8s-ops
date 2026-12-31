@@ -162,6 +162,16 @@ spec:
                 drop_counter_reason = "dns_cluster_internal"
               }
             }
+            // Postgres logs every connection. The operator and its metrics
+            // exporter open several a minute through the local socket; only
+            // connections over the network are of interest.
+            stage.match {
+              selector = `{namespace="database"}`
+              stage.drop {
+                expression          = `"connection_from":"\[local\]".*"message":"(dis)?connection`
+                drop_counter_reason = "postgres_local_connection"
+              }
+            }
             forward_to = [loki.write.loki.receiver]
           }
 

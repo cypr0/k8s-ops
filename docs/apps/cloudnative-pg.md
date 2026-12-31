@@ -30,7 +30,6 @@ The `cloudnative-pg-cluster` Kustomization is deliberately `wait: false` (`ks.ya
 ## Secrets
 | ExternalSecret | 1Password source | Consumed by |
 | --- | --- | --- |
-| `cloudnative-pg-superuser` (`cluster/externalsecret.yaml`) | item `cloudnative-pg`, field `POSTGRES_SUPER_PASS` | `Cluster.spec.superuserSecret` — `enableSuperuserAccess: true` |
 | `authentik-db-role` (`databases/externalsecret-authentik.yaml`) | item `authentik`, field `AUTHENTIK_POSTGRESQL_PASSWORD` | managed role `authentikusr` → database `authentik` |
 | `paperless-db-role` (`databases/externalsecret-paperless.yaml`) | item `paperless`, field `PAPERLESS_DBPASS` | managed role `paperlessusr` → database `paperless` |
 | `open-webui-db-role` (`databases/externalsecret-open-webui.yaml`) | item `openwebui`, field `OPENWEBUI_DB_PASS` | managed role `openwebuiusr` → databases `openwebuidbapp` and `openwebuidbrag` |
