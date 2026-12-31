@@ -1147,7 +1147,7 @@
      "format": "table"
     }
    ],
-   "description": "Jede Ausnahme wird spätestens nach zwölf Monaten neu entschieden. Ist die Prüfung überfällig, gilt die Regel wieder als nicht erfüllt. Die Begründung steht in authoring/poam.csv in isms/assessment.",
+   "description": "Jede Ausnahme wird spätestens nach zwölf Monaten neu entschieden. Ist die Prüfung überfällig, gilt die Regel wieder als nicht erfüllt. Die Begründung steht in authoring/poam/ in isms/assessment.",
    "transformations": [
     {
      "id": "merge",

@@ -203,7 +203,7 @@ spec:
       rules:
         - alert: IsmsRuleFailed
           annotations:
-            description: '{{ $value }} rule(s) of {{ $labels.benchmark }} fail without an exception. The dashboard "ISMS: Stand der CIS Benchmarks" lists them; the finding is in the report of isms/assessment. Fix it, or decide on an exception in authoring/poam.csv.'
+            description: '{{ $value }} rule(s) of {{ $labels.benchmark }} fail without an exception. The dashboard "ISMS: Stand der CIS Benchmarks" lists them; the finding is in the report of isms/assessment. Fix it, or decide on an exception in authoring/poam/.'
             summary: A compliance rule fails.
           expr: sum by (benchmark) (isms_benchmark_status{verdict="fail"}) > 0
           for: 15m
@@ -228,7 +228,7 @@ spec:
             severity: warning
         - alert: IsmsExceptionReviewDue
           annotations:
-            description: 'The exception {{ $labels.id }} has to be reviewed within 14 days. After that date its rules count as failed again. Decide in authoring/poam.csv of isms/assessment.'
+            description: 'The exception {{ $labels.id }} has to be reviewed within 14 days. After that date its rules count as failed again. Decide in authoring/poam/ of isms/assessment.'
             summary: An ISMS exception is due for review.
           expr: max by (id) (isms_measure_review_due_timestamp_seconds) - time() < 1209600
           for: 1h
