@@ -115,6 +115,21 @@ rules:
     verbs:
       - "get"
       - "list"
+  # k8s-postgres: the database cluster's settings
+  - apiGroups:
+      - "postgresql.cnpg.io"
+    resources:
+      - "clusters"
+    verbs:
+      - "get"
+  # k8s-nginx: NGINX configurations that an ExternalSecret renders. Only the
+  # template is read, never the secret.
+  - apiGroups:
+      - "external-secrets.io"
+    resources:
+      - "externalsecrets"
+    verbs:
+      - "list"
   # k8s-authz: SubjectAccessReview (CIS 1.2.6-1.2.8), not persisted
   - apiGroups:
       - "authorization.k8s.io"

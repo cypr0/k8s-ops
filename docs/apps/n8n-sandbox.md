@@ -13,7 +13,7 @@ The n8n Assistant (Instance AI) can only build workflows with a code sandbox. Th
   - `sandbox-certs`: one-shot that creates the API↔runner mTLS material.
   - `sandbox-api`: HTTP on `127.0.0.1:8080` only.
   - `sandbox-runner-1`: privileged DinD, never published.
-- **TLS proxy:** nginx on the host (not in Docker, so ufw's INPUT rules apply) serves TLS 1.3 on `192.168.50.10:8443` and forwards to `127.0.0.1:8080`. Its certificate comes from a private CA on the VM (`/etc/n8n-sandbox/tls`). The CA key never leaves the VM.
+- **TLS proxy:** nginx on the host (not in Docker, so ufw's INPUT rules apply) serves TLS 1.3 on `192.168.50.10:8443` and forwards to `127.0.0.1:8080`. Its certificate comes from a private CA on the VM (`/etc/n8n-sandbox/tls`). The CA key never leaves the VM. Requests for any other host name are closed without an answer (`return 444`); the handshake itself cannot be refused, because n8n connects to the address, without SNI. Session tickets are off (ISMS exception, CVE-2026-97629).
 - **Depended on by:** n8n ([n8n.md](n8n.md)) via `N8N_SANDBOX_SERVICE_URL`.
 - **Depends on:**
   - OPNsense rules (outside the repo).

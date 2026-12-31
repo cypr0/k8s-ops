@@ -94,3 +94,87 @@ subjects:
   - kind: ServiceAccount
     name: isms-collector
     namespace: security
+---
+# k8s-nginx: the NGINX configuration that is mounted into the pods of these three
+# namespaces. No resourceNames: the names of generated ConfigMaps end in a hash.
+# No "list" either: the collector takes the names from the pods.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: isms-collector-configmaps
+  namespace: blog
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - "configmaps"
+    verbs:
+      - "get"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: isms-collector-configmaps
+  namespace: blog
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: isms-collector-configmaps
+subjects:
+  - kind: ServiceAccount
+    name: isms-collector
+    namespace: security
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: isms-collector-configmaps
+  namespace: mail
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - "configmaps"
+    verbs:
+      - "get"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: isms-collector-configmaps
+  namespace: mail
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: isms-collector-configmaps
+subjects:
+  - kind: ServiceAccount
+    name: isms-collector
+    namespace: security
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: isms-collector-configmaps
+  namespace: nextcloud
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - "configmaps"
+    verbs:
+      - "get"
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: isms-collector-configmaps
+  namespace: nextcloud
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: isms-collector-configmaps
+subjects:
+  - kind: ServiceAccount
+    name: isms-collector
+    namespace: security

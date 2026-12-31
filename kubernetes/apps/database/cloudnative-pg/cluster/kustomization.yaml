@@ -7,3 +7,14 @@ resources:
   - ./scheduledbackup.yaml
   - ./ciliumnetworkpolicy.yaml
   - ./podmonitor.yaml
+configMapGenerator:
+  - name: postgres-isms-queries
+    files:
+      - queries.yaml=isms-queries.yaml
+# The Cluster refers to it by name, and the operator reloads it by label.
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    cnpg.io/reload: ""
+  annotations:
+    kustomize.toolkit.fluxcd.io/substitute: disabled

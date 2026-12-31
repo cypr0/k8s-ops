@@ -136,6 +136,15 @@ spec:
         - ports:
             - port: "10443"
               protocol: TCP
+    # ISMS collector: TLS handshakes only (which versions and ciphers are allowed)
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": security
+            app.kubernetes.io/name: isms-collector
+      toPorts:
+        - ports:
+            - port: "10443"
+              protocol: TCP
     # Gatus: health check against id.${SECRET_DOMAIN} (Authentik SSO)
     - fromEndpoints:
         - matchLabels:

@@ -238,6 +238,10 @@ spec:
   # Scraped by podmonitor.yaml; enablePodMonitor is deprecated.
   monitoring:
     enablePodMonitor: false
+    # Read by the ISMS checks of the CIS PostgreSQL benchmark.
+    customQueriesConfigMap:
+      - name: postgres-isms-queries
+        key: queries.yaml
 
   plugins:
     - name: barman-cloud.cloudnative-pg.io
