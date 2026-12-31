@@ -320,6 +320,12 @@ spec:
     xForwardedFor:
       trustedCIDRs:
         - "10.42.0.0/16"
+  # GitLab puts file paths and project names into one URL segment (%2F), for
+  # example when its web editor loads a file from a folder. The default unescapes
+  # and redirects, and GitLab then answers 404. Safe here: no route on this
+  # gateway guards access by path. Check that before adding one that does.
+  path:
+    escapedSlashesAction: KeepUnchanged
   # No connectionLimit and no requestHeadersReceivedTimeout: both are
   # denial-of-service measures, and this gateway is reachable only from the
   # LAN and the site-to-site VPN. TLS floor and HTTP/2 framing stay, because
