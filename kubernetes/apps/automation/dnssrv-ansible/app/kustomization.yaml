@@ -18,6 +18,7 @@ configMapGenerator:
       - playbooks/cis_vars.yml
       - playbooks/pihole.yml
       - playbooks/pve_unlock.yml
+      - playbooks/sudo.yml
       - playbooks/sca_vars.yml
       - playbooks/site.yml
       - playbooks/vars.yml

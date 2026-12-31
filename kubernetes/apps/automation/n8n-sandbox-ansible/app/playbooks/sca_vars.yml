@@ -28,6 +28,9 @@ srv_baseline:
       # cloud-init reads its settings from a CD at every start
       - fs/isofs/*
       - net/bridge/*
+      # needed by the virtual network card; configfs belongs to systemd
+      - net/core/failover*
+      - fs/configfs/*
       - net/802/*
       - net/8021q/*
       - net/llc/*
@@ -35,6 +38,10 @@ srv_baseline:
     allow:
       - {proc: sshd, proto: tcp, ports: [22]}
       - {proc: nginx, proto: tcp, ports: [8443]}
+      # nginx forwards to it
+      - {proc: dockerd, proto: tcp, ports: [8080], bind: [loopback]}
+      # a new port at every start
+      - {proc: containerd, proto: tcp, ports: ["*"], bind: [loopback]}
       - {proc: systemd-resolve, ports: [53], proto: tcp, bind: [loopback]}
       - {proc: systemd-resolve, ports: [53], proto: udp, bind: [loopback]}
       - {proc: chronyd, proto: udp, ports: [323], bind: [loopback]}
@@ -66,7 +73,14 @@ srv_baseline:
       /usr/bin/umount: 4755 root root
       /usr/lib/dbus-1.0/dbus-daemon-launch-helper: 4754 root messagebus
       /usr/lib/openssh/ssh-keysign: 4755 root root
+      /usr/lib/polkit-1/polkit-agent-helper-1: 4755 root root
       /usr/sbin/unix_chkpwd: 2755 root shadow
   guest_paths:
     - /var/lib/docker
     - /var/lib/containerd
+# Host-to-VM sockets, loaded by systemd and used by nothing here.
+srv_unused_loaded:
+  - vsock_loopback
+  - vmw_vsock_virtio_transport_common
+  - vmw_vsock_vmci_transport
+  - vsock

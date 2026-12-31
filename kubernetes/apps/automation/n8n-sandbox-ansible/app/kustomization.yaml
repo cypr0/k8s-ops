@@ -13,6 +13,7 @@ configMapGenerator:
       - scripts/run.sh
       - scripts/fix_key.py
       - scripts/known_hosts
+      - playbooks/restart.yml
       - playbooks/sca_vars.yml
       - playbooks/site.yml
       - playbooks/prepare.yml

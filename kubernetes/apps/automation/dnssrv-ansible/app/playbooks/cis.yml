@@ -16,6 +16,21 @@
     - name: What the role leaves open
       ansible.builtin.include_tasks: /sca/harden.yml
 
+    # FAT has no owners: the mount option decides who reads the files.
+    - name: CIS 1.4.2 | Only root reads the boot configuration (from the next start)
+      ansible.builtin.replace:
+        path: /etc/fstab
+        regexp: '^(\S+\s+/boot/firmware\s+vfat\s+)defaults(\s)'
+        replace: '\1defaults,umask=0077\2'
+      register: dnssrv_fstab
+
+    - name: Mark the restart
+      when: dnssrv_fstab is changed
+      ansible.builtin.file:
+        path: /run/reboot-required
+        state: touch
+        mode: "0644"
+
     # The image mounts /tmp through systemd's tmp.mount, which the role skips.
     - name: Directory for the settings of /tmp
       ansible.builtin.file:

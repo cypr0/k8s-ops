@@ -103,9 +103,11 @@
       loop_control:
         label: "{{ item.path | basename }}"
 
-- name: CIS 5.3.1.4 | cracklib
+- name: CIS 5.3.1.4, 6.1.2.7 | cracklib and logrotate
   ansible.builtin.apt:
-    name: cracklib-runtime
+    name:
+      - cracklib-runtime
+      - logrotate
     state: present
 
 # systemd ships an unlimited hard limit that is read before the role's 0. A

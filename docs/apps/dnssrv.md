@@ -64,6 +64,6 @@ prints into `PVE_UNLOCK_PUBKEY` of `proxmox-ansible`.
 
 ## Known quirks
 - **In-place upgrades between Debian releases are not supported by Raspberry Pi.** Use a new card.
-- **Deviations from CIS** beyond those of the n8n sandbox: no separate partitions, no boot loader password (no GRUB), `usb-storage` stays (built into the kernel), root stays locked, a full audit log rotates instead of halting the host.
+- **Deviations from CIS** beyond those of the n8n sandbox: no separate partitions, no boot loader password (no GRUB), `usb-storage` stays (built into the kernel), root stays locked, sudo without a password for `ansible` only (`sudo.yml` takes it from the first user, who needs a password of their own), a full audit log rotates instead of halting the host.
 - **Audit rules on arm64:** the CIS role writes them for x86, and `auditd` then stays down after a restart. `run.sh` adapts the role's template after cloning it. Check that when the role is updated.
 - **Restarts:** automatic updates restart the Pi at 04:15 when needed; DNS is away for about a minute.
