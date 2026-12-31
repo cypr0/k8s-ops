@@ -57,6 +57,36 @@ spec:
         - ports:
             - port: "9200"
               protocol: TCP
+    # nginx-tls: TLS handshakes with both gateways (post-DNAT port) and with the
+    # mail front. No request and no login.
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": network
+            app.kubernetes.io/name: envoy
+      toPorts:
+        - ports:
+            - port: "10443"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": mail
+            app.kubernetes.io/name: mailu
+            app.kubernetes.io/component: front
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "465"
+              protocol: TCP
+            - port: "993"
+              protocol: TCP
+    # Newest PostgreSQL release (no credential).
+    - toFQDNs:
+        - matchName: "www.postgresql.org"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
     # Push to isms/evidence over SSH (gitlab-ssh Service, post-DNAT port 22).
     - toEndpoints:
         - matchLabels:

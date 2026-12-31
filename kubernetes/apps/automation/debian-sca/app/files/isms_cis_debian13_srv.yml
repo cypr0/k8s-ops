@@ -1483,3 +1483,292 @@ checks:
     condition: all
     rules:
       - 'c:/usr/local/lib/isms/srv-sca 6.1.2.3 -> r:^PASS'
+  # CIS NGINX Benchmark v3.1.0, for the TLS proxy of n8n-sandbox.
+  - id: 903200
+    title: "nginx is installed in a supported version"
+    compliance:
+      - isms_check:
+          - "nginx-1.1.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-1.1.1 -> r:^PASS'
+  - id: 903201
+    title: "nginx comes from the Debian repositories"
+    compliance:
+      - isms_check:
+          - "nginx-1.2.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-1.2.1 -> r:^PASS'
+  - id: 903202
+    title: "No newer nginx package is available"
+    compliance:
+      - isms_check:
+          - "nginx-1.2.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-1.2.2 -> r:^PASS'
+  - id: 903203
+    title: "nginx loads no dynamic module"
+    compliance:
+      - isms_check:
+          - "nginx-2.1.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.1.1 -> r:^PASS'
+  - id: 903204
+    title: "nginx workers do not run as root"
+    compliance:
+      - isms_check:
+          - "nginx-2.2.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.2.1 -> r:^PASS'
+  - id: 903205
+    title: "The nginx account is locked"
+    compliance:
+      - isms_check:
+          - "nginx-2.2.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.2.2 -> r:^PASS'
+  - id: 903206
+    title: "The nginx account has no shell"
+    compliance:
+      - isms_check:
+          - "nginx-2.2.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.2.3 -> r:^PASS'
+  - id: 903207
+    title: "root owns the nginx configuration"
+    compliance:
+      - isms_check:
+          - "nginx-2.3.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.3.1 -> r:^PASS'
+  - id: 903208
+    title: "Only root and its group read the nginx configuration"
+    compliance:
+      - isms_check:
+          - "nginx-2.3.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.3.2 -> r:^PASS'
+  - id: 903209
+    title: "Only root writes the nginx PID file"
+    compliance:
+      - isms_check:
+          - "nginx-2.3.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.3.3 -> r:^PASS'
+  - id: 903210
+    title: "nginx listens on the approved address and port only"
+    compliance:
+      - isms_check:
+          - "nginx-2.4.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.4.1 -> r:^PASS'
+  - id: 903211
+    title: "nginx refuses unknown host names"
+    compliance:
+      - isms_check:
+          - "nginx-2.4.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.4.2 -> r:^PASS'
+  - id: 903212
+    title: "nginx closes idle connections after 10 seconds"
+    compliance:
+      - isms_check:
+          - "nginx-2.4.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.4.3 -> r:^PASS'
+  - id: 903213
+    title: "nginx gives up sending after 10 seconds"
+    compliance:
+      - isms_check:
+          - "nginx-2.4.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.4.4 -> r:^PASS'
+  - id: 903214
+    title: "nginx does not show its version"
+    compliance:
+      - isms_check:
+          - "nginx-2.5.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.5.1 -> r:^PASS'
+  - id: 903215
+    title: "nginx uses its own error pages"
+    compliance:
+      - isms_check:
+          - "nginx-2.5.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.5.2 -> r:^PASS'
+  - id: 903216
+    title: "nginx serves no hidden files"
+    compliance:
+      - isms_check:
+          - "nginx-2.5.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.5.3 -> r:^PASS'
+  - id: 903217
+    title: "nginx removes headers that name the backend"
+    compliance:
+      - isms_check:
+          - "nginx-2.5.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-2.5.4 -> r:^PASS'
+  - id: 903218
+    title: "nginx logs time, client, request and status"
+    compliance:
+      - isms_check:
+          - "nginx-3.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-3.1 -> r:^PASS'
+  - id: 903219
+    title: "nginx logs every request"
+    compliance:
+      - isms_check:
+          - "nginx-3.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-3.2 -> r:^PASS'
+  - id: 903220
+    title: "nginx logs errors from level info"
+    compliance:
+      - isms_check:
+          - "nginx-3.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-3.3 -> r:^PASS'
+  - id: 903221
+    title: "nginx passes on the client address"
+    compliance:
+      - isms_check:
+          - "nginx-3.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-3.4 -> r:^PASS'
+  - id: 903222
+    title: "nginx has no listener without TLS"
+    compliance:
+      - isms_check:
+          - "nginx-4.1.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-4.1.1 -> r:^PASS'
+  - id: 903223
+    title: "The nginx certificate verifies against its CA"
+    compliance:
+      - isms_check:
+          - "nginx-4.1.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-4.1.2 -> r:^PASS'
+  - id: 903224
+    title: "Only root reads the nginx private key"
+    compliance:
+      - isms_check:
+          - "nginx-4.1.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-4.1.3 -> r:^PASS'
+  - id: 903225
+    title: "nginx offers no old TLS version"
+    compliance:
+      - isms_check:
+          - "nginx-4.1.4"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-4.1.4 -> r:^PASS'
+  - id: 903226
+    title: "nginx offers no weak cipher"
+    compliance:
+      - isms_check:
+          - "nginx-4.1.5"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-4.1.5 -> r:^PASS'
+  - id: 903227
+    title: "nginx sets no obsolete DH parameters"
+    compliance:
+      - isms_check:
+          - "nginx-4.1.6"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-4.1.6 -> r:^PASS'
+  - id: 903228
+    title: "nginx sends HSTS"
+    compliance:
+      - isms_check:
+          - "nginx-4.1.8"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-4.1.8 -> r:^PASS'
+  - id: 903229
+    title: "nginx proves its identity to the upstream"
+    compliance:
+      - isms_check:
+          - "nginx-4.1.9"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-4.1.9 -> r:^PASS'
+  - id: 903230
+    title: "nginx issues no session tickets"
+    compliance:
+      - isms_check:
+          - "nginx-4.1.11"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-4.1.11 -> r:^PASS'
+  - id: 903231
+    title: "nginx limits the HTTP methods"
+    compliance:
+      - isms_check:
+          - "nginx-5.1.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-5.1.2 -> r:^PASS'
+  - id: 903232
+    title: "nginx limits the time to receive a request"
+    compliance:
+      - isms_check:
+          - "nginx-5.2.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-5.2.1 -> r:^PASS'
+  - id: 903233
+    title: "nginx limits the request size"
+    compliance:
+      - isms_check:
+          - "nginx-5.2.2"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-5.2.2 -> r:^PASS'
+  - id: 903234
+    title: "nginx limits the header size"
+    compliance:
+      - isms_check:
+          - "nginx-5.2.3"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-5.2.3 -> r:^PASS'
+  - id: 903235
+    title: "nginx forbids content type guessing"
+    compliance:
+      - isms_check:
+          - "nginx-5.3.1"
+    condition: all
+    rules:
+      - 'c:/usr/local/lib/isms/srv-sca nginx-5.3.1 -> r:^PASS'

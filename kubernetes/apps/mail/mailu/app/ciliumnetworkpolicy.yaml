@@ -129,6 +129,19 @@ spec:
         - ports:
             - port: "443"
               protocol: TCP
+    # isms-collector: which TLS versions and ciphers the front accepts.
+    - fromEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": security
+            app.kubernetes.io/name: isms-collector
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
+            - port: "465"
+              protocol: TCP
+            - port: "993"
+              protocol: TCP
     # The mailu_full Open WebUI Tool (kubernetes/apps/open-webui/open-webui/
     # app/tools/mailu_full.py): IMAP (mailbox tools) + CalDAV/CardDAV
     # (front's /webdav/ path, proxying Radicale). Same in-cluster-via-

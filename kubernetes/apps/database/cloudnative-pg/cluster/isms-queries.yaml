@@ -1,0 +1,127 @@
+---
+# Metrics for the ISMS checks of the CIS PostgreSQL 18 Benchmark, read by
+# isms-collector from Prometheus. The operator's exporter runs them as
+# cnpg_metrics_exporter with pg_monitor, so no extra account is needed.
+# Settings that are numbers or switches are in cnpg_pg_settings_setting already;
+# only named, harmless text settings are added here. No query reads row data.
+cis_setting:
+  query: |
+    SELECT name, setting AS value, 1 AS info
+      FROM pg_catalog.pg_settings
+     WHERE name IN ('archive_mode', 'data_directory', 'dynamic_library_path', 'external_pid_file',
+                    'listen_addresses', 'local_preload_libraries', 'log_connections', 'log_destination',
+                    'log_directory', 'log_error_verbosity', 'log_filename', 'log_line_prefix',
+                    'log_min_error_statement', 'log_min_messages', 'log_statement', 'log_timezone',
+                    'password_encryption', 'pgaudit.log', 'pgaudit.log_parameter',
+                    'session_preload_libraries', 'shared_preload_libraries', 'ssl_ciphers',
+                    'ssl_max_protocol_version', 'ssl_min_protocol_version', 'ssl_tls13_ciphers',
+                    'syslog_facility', 'syslog_ident', 'wal_level')
+  metrics:
+    - name: {usage: LABEL, description: Setting}
+    - value: {usage: LABEL, description: Current value}
+    - info: {usage: GAUGE, description: Always 1}
+cis_setting_pending:
+  query: |
+    SELECT context, count(*) FILTER (WHERE pending_restart) AS count
+      FROM pg_catalog.pg_settings GROUP BY context
+  metrics:
+    - context: {usage: LABEL, description: When a change takes effect}
+    - count: {usage: GAUGE, description: Settings that differ from the configuration until a restart}
+cis_setting_override:
+  query: |
+    SELECT coalesce(r.rolname, '-') AS role, coalesce(d.datname, '-') AS database,
+           pg_catalog.split_part(o.entry, '=', 1) AS name, 1 AS info
+      FROM pg_catalog.pg_db_role_setting s
+      CROSS JOIN LATERAL pg_catalog.unnest(s.setconfig) AS o(entry)
+      LEFT JOIN pg_catalog.pg_roles r ON r.oid = s.setrole
+      LEFT JOIN pg_catalog.pg_database d ON d.oid = s.setdatabase
+  metrics:
+    - role: {usage: LABEL, description: Role the setting applies to}
+    - database: {usage: LABEL, description: Database the setting applies to}
+    - name: {usage: LABEL, description: Setting}
+    - info: {usage: GAUGE, description: Always 1}
+cis_role:
+  query: |
+    SELECT rolname AS role, rolcanlogin::text AS login, rolsuper::text AS superuser,
+           rolcreaterole::text AS createrole, rolcreatedb::text AS createdb,
+           rolreplication::text AS replication, rolbypassrls::text AS bypassrls,
+           rolconnlimit AS connection_limit
+      FROM pg_catalog.pg_roles WHERE rolname !~ '^pg_'
+  metrics:
+    - role: {usage: LABEL, description: Role}
+    - login: {usage: LABEL, description: May log in}
+    - superuser: {usage: LABEL, description: Is superuser}
+    - createrole: {usage: LABEL, description: May create roles}
+    - createdb: {usage: LABEL, description: May create databases}
+    - replication: {usage: LABEL, description: May replicate}
+    - bypassrls: {usage: LABEL, description: Bypasses row level security}
+    - connection_limit: {usage: GAUGE, description: "Connection limit, -1 for none"}
+cis_role_member:
+  query: |
+    SELECT m.rolname AS member, g.rolname AS granted, 1 AS info
+      FROM pg_catalog.pg_auth_members a
+      JOIN pg_catalog.pg_roles g ON g.oid = a.roleid
+      JOIN pg_catalog.pg_roles m ON m.oid = a.member
+     WHERE m.rolname !~ '^pg_'
+  metrics:
+    - member: {usage: LABEL, description: Role that received the membership}
+    - granted: {usage: LABEL, description: Granted role}
+    - info: {usage: GAUGE, description: Always 1}
+cis_connection:
+  query: |
+    SELECT a.usename AS role, CASE WHEN a.client_addr IS NULL THEN 'local' ELSE 'tcp' END AS via,
+           coalesce(s.version, '-') AS tls, coalesce(s.cipher, '-') AS cipher, count(*) AS count
+      FROM pg_catalog.pg_stat_activity a LEFT JOIN pg_catalog.pg_stat_ssl s USING (pid)
+     WHERE a.usename IS NOT NULL
+     GROUP BY 1, 2, 3, 4
+  metrics:
+    - role: {usage: LABEL, description: Role}
+    - via: {usage: LABEL, description: local socket or tcp}
+    - tls: {usage: LABEL, description: "TLS version, - for none"}
+    - cipher: {usage: LABEL, description: Cipher}
+    - count: {usage: GAUGE, description: Connections}
+cis_extension:
+  target_databases:
+    - "*"
+  query: |
+    SELECT pg_catalog.current_database() AS database, extname AS name, 1 AS info
+      FROM pg_catalog.pg_extension WHERE extname <> 'plpgsql'
+  metrics:
+    - database: {usage: LABEL, description: Database}
+    - name: {usage: LABEL, description: Extension}
+    - info: {usage: GAUGE, description: Always 1}
+cis_grant:
+  target_databases:
+    - "*"
+  query: |
+    WITH rel AS (
+      SELECT c.relowner, a.grantee
+        FROM pg_catalog.pg_class c
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        CROSS JOIN LATERAL pg_catalog.aclexplode(c.relacl) a
+       WHERE c.relkind IN ('r', 'p', 'v', 'm')
+         AND n.nspname NOT IN ('pg_catalog', 'information_schema'))
+    SELECT pg_catalog.current_database() AS database,
+           (SELECT count(*) FROM pg_catalog.pg_proc p
+              JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+             WHERE p.prosecdef AND p.proname NOT LIKE 'pgaudit%'
+               AND n.nspname NOT IN ('pg_catalog', 'information_schema')) AS security_definer,
+           (SELECT count(*) FROM rel WHERE grantee = 0) AS public_relations,
+           (SELECT count(DISTINCT grantee) FROM rel WHERE grantee NOT IN (0, relowner)) AS other_roles,
+           (SELECT count(*) FROM pg_catalog.pg_namespace n
+              CROSS JOIN LATERAL pg_catalog.aclexplode(n.nspacl) a
+             WHERE a.grantee = 0 AND a.privilege_type = 'CREATE') AS public_create
+  metrics:
+    - database: {usage: LABEL, description: Database}
+    - security_definer: {usage: GAUGE, description: Functions that run with their owner's rights}
+    - public_relations: {usage: GAUGE, description: Grants on tables and views to everyone}
+    - other_roles: {usage: GAUGE, description: Roles besides the owner with rights on tables}
+    - public_create: {usage: GAUGE, description: Schemas in which everyone may create objects}
+cis_fips:
+  # fips_mode() belongs to pgcrypto, which only this database has.
+  target_databases:
+    - firecrawl
+  query: |
+    SELECT CASE WHEN fips_mode() THEN 1 ELSE 0 END AS enabled
+  metrics:
+    - enabled: {usage: GAUGE, description: OpenSSL runs in FIPS mode}

@@ -54,6 +54,7 @@ data:
 
     # Radicale marks the collection as a download; subscribers want a feed.
     proxy_hide_header Content-Disposition;
+    proxy_hide_header X-Powered-By;
 
     # Radicale's export is not accepted by strict subscribers; feed.js
     # rewrites the few offending lines (see there).

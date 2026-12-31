@@ -1795,9 +1795,194 @@ chk_5_3_3_4_2() {
   [ "$bad" -eq 0 ] && pass "no remember on pam_unix" || fail "$bad pam_unix line(s) with remember"
 }
 
+# ---------------------------------------------------------------- nginx
+# CIS NGINX Benchmark v3.1.0 for the TLS proxy of n8n-sandbox (sandbox.yml),
+# keys "nginx-<recommendation>". Passes where nginx is not installed; the ISMS
+# reads these keys only for n8n-sandbox, where every check needs it.
+ngx_conf() { nginx -T 2>/dev/null | sed -E 's/^[[:space:]]+//; /^#/d; /^$/d'; }
+ngx_has() { ngx_conf | grep -Eq "$1"; }
+ngx_none() {
+  [ -d /etc/n8n-sandbox ] && return 1
+  command -v nginx >/dev/null && return 1
+  pass "nginx not installed"
+}
+# Value of a directive in seconds; the largest one if it is set more than once.
+ngx_secs() { ngx_conf | awk -v d="$1" '$1==d {v=$2; sub(/;$/,"",v); n=v+0; if (v ~ /m$/) n*=60; if (v ~ /h$/) n*=3600; if (n>m) m=n; f=1} END {if (f) print m}'; }
+# usage: ngx_time <max> <directive>...
+ngx_time() {
+  local max="$1" d v bad=(); shift
+  for d in "$@"; do
+    v=$(ngx_secs "$d")
+    if [ -z "$v" ]; then bad+=("$d not set"); elif [ "$v" -eq 0 ] || [ "$v" -gt "$max" ]; then bad+=("$d ${v}s"); fi
+  done
+  if [ ${#bad[@]} -eq 0 ]; then pass "$* at most ${max}s"; else fail "${bad[*]}"; fi
+}
+chk_nginx_1_1_1() {
+  ngx_none && return
+  local v; v=$(nginx -v 2>&1 | grep -oE '[0-9]+(\.[0-9]+)+')
+  [ -n "$v" ] || { fail "nginx not installed"; return; }
+  dpkg --compare-versions "$v" ge 1.28.0 && pass "nginx $v" || fail "nginx $v < 1.28.0"
+}
+chk_nginx_1_2_1() {
+  ngx_none && return
+  local v src; v=$(dpkg-query -W -f '${Version}' nginx 2>/dev/null)
+  src=$(apt-cache policy nginx | awk -v v="$v" '$0 ~ "^ (\\*\\*\\*|   ) " {i=($2==v)} i && $2 ~ /^https?:/ {print $2}' | grep -vE '^https?://[a-z0-9.-]*debian\.org/' | head -1)
+  if [ -z "$v" ]; then fail "package nginx not installed"; elif [ -n "$src" ]; then fail "from $src"; else pass "nginx $v from Debian"; fi
+}
+chk_nginx_1_2_2() {
+  ngx_none && return
+  local u; u=$(apt-get -s -qq upgrade 2>/dev/null | awk '$1=="Inst" && $2 ~ /^(lib)?nginx/ {print $2}' | tr '\n' ' ')
+  [ -z "$u" ] && pass "no newer package" || fail "newer: ${u% }"
+}
+chk_nginx_2_1_1() {
+  ngx_none && return
+  local m; m=$(ngx_conf | awk '$1=="load_module" {sub(/;$/,"",$2); sub(/.*\//,"",$2); print $2}' | tr '\n' ' ')
+  [ -z "$m" ] && pass "no dynamic module" || fail "loaded: ${m% }"
+}
+chk_nginx_2_2_1() {
+  ngx_none && return
+  local u; u=$(ps -C nginx -o user=,args= | awk '/worker process/ {print $1}' | sort -u | tr '\n' ' ')
+  case "${u% }" in "") fail "no worker process" ;; *root*) fail "worker runs as root" ;; *) pass "worker runs as ${u% }" ;; esac
+}
+chk_nginx_2_2_2() {
+  ngx_none && return
+  local s; s=$(passwd -S www-data | awk '{print $2}'); [ "$s" = L ] && pass "www-data locked" || fail "www-data status $s"
+}
+chk_nginx_2_2_3() {
+  ngx_none && return
+  local s; s=$(getent passwd www-data | cut -d: -f7)
+  case "$s" in */nologin|*/false) pass "$s" ;; *) fail "shell $s" ;; esac
+}
+chk_nginx_2_3_1() {
+  ngx_none && return
+  local n; n=$(find /etc/nginx \( ! -user root -o ! -group root \) | wc -l)
+  [ "$n" -eq 0 ] && pass "all root:root" || fail "$n not root:root"
+}
+chk_nginx_2_3_2() {
+  ngx_none && return
+  local n; n=$(find /etc/nginx \( -type d -perm /027 -o -type f -perm /137 \) | wc -l)
+  [ "$n" -eq 0 ] && pass "directories 0750, files 0640 or stricter" || fail "$n more permissive"
+}
+chk_nginx_2_3_3() {
+  ngx_none && return
+  local p why; p=$(ngx_conf | awk '$1=="pid" {sub(/;$/,"",$2); print $2; exit}')
+  why=$(perm_ok "${p:-/run/nginx.pid}" 644 root root) && pass "${p:-/run/nginx.pid}" || fail "$why"
+}
+chk_nginx_2_4_1() {
+  ngx_none && return
+  local l; l=$(ss -Hltnp | awk '/"nginx"/ {print $4}' | sort -u | tr '\n' ' ')
+  if [[ "${l% }" =~ ^[0-9.]+:8443$ && "$l" != 0.0.0.0:* ]]; then pass "one address, port 8443"; else fail "listens on ${l:-nothing}"; fi
+}
+chk_nginx_2_4_2() {
+  ngx_none && return
+  ngx_conf | awk '/^server \{/ {d=0} /^listen .*default_server/ {d=1} d && /^(return 4[0-9][0-9];|ssl_reject_handshake on;)/ {f=1} END {exit !f}' \
+    && pass "unknown names refused" || fail "no default server that refuses"
+}
+chk_nginx_2_4_3() { ngx_none || ngx_time 10 keepalive_timeout; }
+chk_nginx_2_4_4() { ngx_none || ngx_time 10 send_timeout; }
+chk_nginx_2_5_1() {
+  ngx_none && return
+  ngx_has '^server_tokens off;' && ! ngx_has '^server_tokens (on|build);' && pass "off" || fail "not off everywhere"
+}
+chk_nginx_2_5_2() {
+  ngx_none && return
+  ngx_has '^error_page .*404' && ngx_has '^error_page .*50' && pass "own error pages" || fail "default error pages"
+}
+chk_nginx_2_5_3() {
+  ngx_none && return
+  ngx_has '^(root|alias) ' && fail "serves files" || pass "serves no files, only forwards"
+}
+chk_nginx_2_5_4() {
+  ngx_none && return
+  ngx_has '^proxy_hide_header X-Powered-By;' && pass "X-Powered-By removed" || fail "X-Powered-By not removed"
+}
+# Without a log_format of its own, access_log uses "combined": time, address,
+# user, request, status, referrer, user agent.
+chk_nginx_3_1() {
+  ngx_none && return
+  ngx_has '^access_log /[^ ;]+( combined)?;' && pass "format combined" || fail "no access_log in format combined"
+}
+chk_nginx_3_2() {
+  ngx_none && return
+  ngx_has '^access_log /' && ! ngx_has '^access_log off' && pass "on" || fail "off or missing"
+}
+chk_nginx_3_3() {
+  ngx_none && return
+  ngx_has '^error_log /[^ ;]+ (info|debug);' && pass "level info" || fail "no error_log with level info"
+}
+chk_nginx_3_4() {
+  ngx_none && return
+  ngx_has '^proxy_set_header X-Forwarded-For \$(remote_addr|proxy_add_x_forwarded_for);' && ngx_has '^proxy_set_header X-Real-IP \$remote_addr;' \
+    && pass "client address passed on" || fail "client address not passed on"
+}
+chk_nginx_4_1_1() {
+  ngx_none && return
+  local n; n=$(ngx_conf | awk '$1=="listen"' | grep -vc ' ssl')
+  [ "$n" -eq 0 ] && pass "no listener without TLS" || fail "$n listener(s) without TLS"
+}
+chk_nginx_4_1_2() {
+  ngx_none && return
+  local d=/etc/n8n-sandbox/tls
+  openssl verify -CAfile "$d/ca.crt" "$d/server.crt" >/dev/null 2>&1 || { fail "chain does not verify"; return; }
+  openssl x509 -in "$d/server.crt" -noout -checkend 2592000 >/dev/null && pass "valid for 30 days or more" || fail "expires within 30 days"
+}
+chk_nginx_4_1_3() {
+  ngx_none && return
+  local k why=""; while read -r k; do why+=$(perm_ok "$k" 400 root root || true); done < <(ngx_conf | awk '$1=="ssl_certificate_key" {sub(/;$/,"",$2); print $2}')
+  [ -z "$why" ] && pass "0400 root" || fail "$why"
+}
+# The TLS versions of every server block; "default" for one without a setting.
+ngx_protocols() {
+  ngx_conf | awk '/^server \{/ {if (s) print p; s=1; p="default"} s && $1=="ssl_protocols" {p=$0; sub(/^[^ ]+ +/,"",p); sub(/;$/,"",p)} END {if (s) print p}' | sort -u | tr '\n' ' '
+}
+chk_nginx_4_1_4() {
+  ngx_none && return
+  local p; p=$(ngx_protocols); [ "$p" = "TLSv1.3 " ] && pass "only TLS 1.3" || fail "protocols: ${p:-none}"
+}
+chk_nginx_4_1_5() {
+  ngx_none && return
+  local p; p=$(ngx_protocols); [ "$p" = "TLSv1.3 " ] && pass "only the ciphers of TLS 1.3" || fail "protocols: ${p:-none}"
+}
+chk_nginx_4_1_6() {
+  ngx_none && return
+  ngx_has '^ssl_dhparam ' && fail "ssl_dhparam set" || pass "no ssl_dhparam"
+}
+chk_nginx_4_1_8() {
+  ngx_none && return
+  local h a; h=$(ngx_conf | grep '^add_header Strict-Transport-Security ' | sort -u); a=$(sed -nE 's/.*max-age=([0-9]+).*/\1/p' <<<"$h" | sort -n | head -1)
+  [ "${a:-0}" -ge 31536000 ] && ! grep -qv includeSubDomains <<<"$h" && pass "max-age $a, includeSubDomains" || fail "${h:-missing}"
+}
+chk_nginx_4_1_9() {
+  ngx_none && return
+  ngx_has '^proxy_ssl_certificate ' && pass "client certificate" || fail "no client certificate for the upstream"
+}
+chk_nginx_4_1_11() {
+  ngx_none && return
+  ngx_has '^ssl_session_tickets off;' && fail "session tickets are off" || pass "session tickets are on"
+}
+chk_nginx_5_1_2() {
+  ngx_none && return
+  ngx_has '^(if \(\$request_method|limit_except )' && pass "methods limited" || fail "every method"
+}
+chk_nginx_5_2_1() { ngx_none || ngx_time 20 client_header_timeout client_body_timeout send_timeout; }
+chk_nginx_5_2_2() {
+  ngx_none && return
+  local s; s=$(ngx_conf | awk '$1=="client_max_body_size" {sub(/;$/,"",$2); print $2}' | sort -u | tr '\n' ' ')
+  [ "${s% }" = 64m ] && pass "64m" || fail "client_max_body_size ${s:-not set}"
+}
+chk_nginx_5_2_3() {
+  ngx_none && return
+  local s; s=$(ngx_conf | awk '$1=="large_client_header_buffers" {print $2, $3}' | sort -u | tr -d ';')
+  case "$s" in ""|"4 8k") pass "4 8k" ;; *) fail "$s" ;; esac
+}
+chk_nginx_5_3_1() {
+  ngx_none && return
+  ngx_has '^add_header X-Content-Type-Options "?nosniff"? always;' && pass "nosniff" || fail "header missing"
+}
+
 # ---------------------------------------------------------------- dispatcher
 HELPER=/usr/local/lib/isms/isms_srv_sca.py
-KEYS=(1.3.1.2 1.4.1 1.4.2 6.1.2.3 1.6.1 2.3.3.2 5.3.3.4.2 6.2.1.3 6.2.1.4 6.2.3.1 6.2.3.3 6.2.3.4 6.2.3.11 6.2.3.12 6.2.3.13 6.2.3.14 6.2.3.15 6.2.3.16 6.2.3.17 6.2.3.18 6.2.3.19 6.2.3.20 6.2.3.21 6.2.3.22 6.2.3.23 6.2.3.24 6.2.3.25 1.1.1.1 1.1.1.2 1.1.1.3 1.1.1.4 1.1.1.5 1.1.1.8 1.1.1.9 1.1.1.10 1.2.1.10 1.2.1.11 1.2.1.12 1.2.1.13 1.2.1.14 1.2.1.15 1.3.1.4 1.5.1 1.5.3 1.5.4 1.5.5 1.5.6 1.5.7 1.5.8 1.5.9 1.5.10 1.5.11 1.5.12 1.6.4 1.6.9 1.6.11 1.6.12 2.1.16 2.1.22 2.4.1.7 2.4.1.9 2.4.2.1 3.1.2 3.2.1 3.2.2 3.2.3 3.2.4 3.2.5 3.2.6 3.3.1.4 3.3.1.5 3.3.1.6 3.3.1.7 3.3.1.8 3.3.1.9 3.3.1.10 3.3.1.11 3.3.1.12 3.3.1.13 3.3.1.14 3.3.1.15 3.3.1.16 3.3.1.17 3.3.1.18 3.3.1.19 3.3.2.3 3.3.2.4 3.3.2.5 3.3.2.6 3.3.2.7 3.3.2.8 4.1.5 5.1.3 5.1.4 5.4.1.6 5.4.2.5 5.4.2.6 5.4.2.7 5.4.2.8 5.4.3.2 5.4.3.3 6.1.2.6 6.1.3.1 6.2.3.6 6.2.3.10 6.2.3.34 6.3.3 7.1.11 7.1.12 7.2.3 7.2.4 7.2.5 7.2.6 7.2.7 7.2.8 7.2.9 7.2.10 7.2.11 1.5.2 5.1.14 6.1.1.1.4 6.1.1.1.5 6.1.2.4 6.1.2.5 6.1.2.7 5.3.3.2.1 5.3.3.2.2 5.3.3.2.4 5.3.3.2.5 5.3.3.3.1 5.3.3.3.2 5.3.3.3.3 5.4.1.4 5.4.2.4 6.1.1.1.3 6.1.1.1.6 6.1.1.1.7 6.2.3.2 6.2.3.5 6.2.3.7 6.2.3.8 6.2.3.26 6.2.3.27 6.2.3.28 6.2.3.29 6.2.3.30 6.2.3.31 6.2.3.32 6.2.3.33)
+KEYS=(1.3.1.2 1.4.1 1.4.2 6.1.2.3 1.6.1 2.3.3.2 5.3.3.4.2 6.2.1.3 6.2.1.4 6.2.3.1 6.2.3.3 6.2.3.4 6.2.3.11 6.2.3.12 6.2.3.13 6.2.3.14 6.2.3.15 6.2.3.16 6.2.3.17 6.2.3.18 6.2.3.19 6.2.3.20 6.2.3.21 6.2.3.22 6.2.3.23 6.2.3.24 6.2.3.25 1.1.1.1 1.1.1.2 1.1.1.3 1.1.1.4 1.1.1.5 1.1.1.8 1.1.1.9 1.1.1.10 1.2.1.10 1.2.1.11 1.2.1.12 1.2.1.13 1.2.1.14 1.2.1.15 1.3.1.4 1.5.1 1.5.3 1.5.4 1.5.5 1.5.6 1.5.7 1.5.8 1.5.9 1.5.10 1.5.11 1.5.12 1.6.4 1.6.9 1.6.11 1.6.12 2.1.16 2.1.22 2.4.1.7 2.4.1.9 2.4.2.1 3.1.2 3.2.1 3.2.2 3.2.3 3.2.4 3.2.5 3.2.6 3.3.1.4 3.3.1.5 3.3.1.6 3.3.1.7 3.3.1.8 3.3.1.9 3.3.1.10 3.3.1.11 3.3.1.12 3.3.1.13 3.3.1.14 3.3.1.15 3.3.1.16 3.3.1.17 3.3.1.18 3.3.1.19 3.3.2.3 3.3.2.4 3.3.2.5 3.3.2.6 3.3.2.7 3.3.2.8 4.1.5 5.1.3 5.1.4 5.4.1.6 5.4.2.5 5.4.2.6 5.4.2.7 5.4.2.8 5.4.3.2 5.4.3.3 6.1.2.6 6.1.3.1 6.2.3.6 6.2.3.10 6.2.3.34 6.3.3 7.1.11 7.1.12 7.2.3 7.2.4 7.2.5 7.2.6 7.2.7 7.2.8 7.2.9 7.2.10 7.2.11 1.5.2 5.1.14 6.1.1.1.4 6.1.1.1.5 6.1.2.4 6.1.2.5 6.1.2.7 5.3.3.2.1 5.3.3.2.2 5.3.3.2.4 5.3.3.2.5 5.3.3.3.1 5.3.3.3.2 5.3.3.3.3 5.4.1.4 5.4.2.4 6.1.1.1.3 6.1.1.1.6 6.1.1.1.7 6.2.3.2 6.2.3.5 6.2.3.7 6.2.3.8 6.2.3.26 6.2.3.27 6.2.3.28 6.2.3.29 6.2.3.30 6.2.3.31 6.2.3.32 6.2.3.33 nginx-1.1.1 nginx-1.2.1 nginx-1.2.2 nginx-2.1.1 nginx-2.2.1 nginx-2.2.2 nginx-2.2.3 nginx-2.3.1 nginx-2.3.2 nginx-2.3.3 nginx-2.4.1 nginx-2.4.2 nginx-2.4.3 nginx-2.4.4 nginx-2.5.1 nginx-2.5.2 nginx-2.5.3 nginx-2.5.4 nginx-3.1 nginx-3.2 nginx-3.3 nginx-3.4 nginx-4.1.1 nginx-4.1.2 nginx-4.1.3 nginx-4.1.4 nginx-4.1.5 nginx-4.1.6 nginx-4.1.8 nginx-4.1.9 nginx-4.1.11 nginx-5.1.2 nginx-5.2.1 nginx-5.2.2 nginx-5.2.3 nginx-5.3.1)
 
 run_one() {
   local fn="chk_${1//[.-]/_}" out

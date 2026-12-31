@@ -27,8 +27,8 @@ Collects compliance evidence once a day (04:30) and commits it to `isms/evidence
 - `isms-probe` is a ServiceAccount without any binding. The collector mints a 10-minute token of it for the http-probe checks (Role `isms-collector-probe-token`, `resourceNames: [isms-probe]`).
 - Trust is pinned in the ConfigMap `isms-collector-v2`: the public Wazuh CA, Let's Encrypt's roots for the OPNsense GUI (reached as `secsrv.${SECRET_DOMAIN}` through `hostAliases`) and GitLab's SSH host key.
 - Namespace `isms-psa-probe` measures the PodSecurity level the API server applies by default (`xns/psa-probe.yaml`): the collector sends dry-run pods and reads the answer. It must not get a PodSecurity label. Its quota allows 0 pods, so the create right there cannot start anything.
-- Roles in `kube-system`, `network` and `default` live in `xns/` with their own Flux Kustomization `isms-collector-xns`, because `targetNamespace` would move them into `security`.
-- Its egress on top of `app/ciliumnetworkpolicy.yaml` (`v2/ciliumnetworkpolicy.yaml`): Talos API and kubelet ports on the nodes, Loki, Wazuh API and indexer, GitLab SSH, the OPNsense API, the Hetzner Robot API and `github.com`.
+- Roles in `kube-system`, `network`, `default`, `blog`, `mail` and `nextcloud` live in `xns/` with their own Flux Kustomization `isms-collector-xns`, because `targetNamespace` would move them into `security`.
+- Its egress on top of `app/ciliumnetworkpolicy.yaml` (`v2/ciliumnetworkpolicy.yaml`): Talos API and kubelet ports on the nodes, Loki, Wazuh API and indexer, TLS handshakes with Envoy and the mail front, GitLab SSH, the OPNsense API, the Hetzner Robot API, `github.com` and `www.postgresql.org`.
 - The alert `EvidenceCollectorStale` fires when v2 has not succeeded for 36h (`kubernetes/apps/monitoring/kube-prometheus-stack/app/prometheusrule.yaml`).
 - To bump the collector code, change `ISMS_TOOLING_COMMIT` (one anchor in `v2/cronjob.yaml`) to a commit on tooling `main`.
 
