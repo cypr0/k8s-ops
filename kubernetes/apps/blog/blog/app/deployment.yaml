@@ -32,7 +32,7 @@ spec:
       containers:
         - name: nginx
           # "slim" ships without dynamic modules.
-          image: docker.io/nginxinc/nginx-unprivileged:1.31.7-alpine-slim@sha256:a8cb0f33d51fa107c96fd2bd3a71aaf564ec131e9d2bdf8700944f0ed8b170d7
+          image: docker.io/library/nginx:1.31.11-alpine-slim@sha256:16e1ee2677b0d3bd86f318c5d92e53e77fd84ee60a51313f712b805367059865
           # Skips the image's entrypoint scripts, which edit the configuration.
           command:
             - "nginx"

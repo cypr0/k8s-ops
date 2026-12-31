@@ -42,6 +42,30 @@ spec:
             patch: |
               - op: remove
                 path: /spec/template/spec/securityContext/fsGroup
+          # The official nginx image expects root. Its nginx.conf is replaced by
+          # one that keeps everything it writes in /tmp (nginx.conf here).
+          - target:
+              kind: Deployment
+              name: nextcloud
+            patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: nextcloud
+              spec:
+                template:
+                  spec:
+                    containers:
+                      - name: nextcloud-nginx
+                        volumeMounts:
+                          - name: nginx-main
+                            mountPath: /etc/nginx/nginx.conf
+                            subPath: nginx.conf
+                            readOnly: true
+                    volumes:
+                      - name: nginx-main
+                        configMap:
+                          name: nextcloud-nginx-main
   values:
     replicaCount: 1
     securityContext:
@@ -370,9 +394,11 @@ spec:
     nginx:
       enabled: true
       image:
-        repository: nginxinc/nginx-unprivileged
+        # Not nginxinc/nginx-unprivileged: it stopped at 1.31.7 in October 2026
+        # and misses the security fixes since.
+        repository: docker.io/library/nginx
         # The chart's default "alpine" never pulls again once a node has it.
-        tag: 1.31.7-alpine
+        tag: 1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
       config:
         default: true
         # The chart's defaults plus the header timeout. keepalive_timeout and

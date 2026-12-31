@@ -1,7 +1,7 @@
 # Calendar Public
 
 > **Namespace**  `mail`
-> **Source**     plain manifests (`kubernetes/apps/mail/calendar-public/`), image `nginxinc/nginx-unprivileged`
+> **Source**     plain manifests (`kubernetes/apps/mail/calendar-public/`), image `docker.io/library/nginx`
 > **Hostname**   `cal.${SECRET_DOMAIN}` — public, via `envoy-external` Gateway
 
 ## What it does here
