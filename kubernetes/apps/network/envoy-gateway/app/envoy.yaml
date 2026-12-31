@@ -282,6 +282,13 @@ spec:
     connectionLimit:
       value: 1024
       closeDelay: 1s
+  # HSTS for every host on this gateway: browsers never fall back to HTTP. Only
+  # added where the application does not send its own.
+  headers:
+    lateResponseHeaders:
+      addIfAbsent:
+        - name: Strict-Transport-Security
+          value: max-age=31536000
   http2:
     onInvalidMessage: TerminateStream
   http3: {}
@@ -330,6 +337,13 @@ spec:
   # denial-of-service measures, and this gateway is reachable only from the
   # LAN and the site-to-site VPN. TLS floor and HTTP/2 framing stay, because
   # those are correctness rather than flood protection.
+  # HSTS for every host on this gateway: browsers never fall back to HTTP. Only
+  # added where the application does not send its own.
+  headers:
+    lateResponseHeaders:
+      addIfAbsent:
+        - name: Strict-Transport-Security
+          value: max-age=31536000
   http2:
     onInvalidMessage: TerminateStream
   http3: {}
