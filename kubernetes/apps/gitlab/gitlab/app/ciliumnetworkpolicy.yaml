@@ -20,6 +20,9 @@ spec:
         - ports:
             - port: "8181"
               protocol: TCP
+            # GitLab Pages daemon
+            - port: "8090"
+              protocol: TCP
     # Runner manager (API polling) and job pods (git clone via the Service).
     - fromEndpoints:
         - matchLabels:
