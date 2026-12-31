@@ -20,6 +20,12 @@ spec:
     name: cloudnative-pg-superuser
 
   primaryUpdateStrategy: unsupervised
+  # Hand the primary role to the updated replica before the old primary restarts.
+  # The default (restart) keeps the role, and a pod start on NFS takes minutes:
+  # every database client was down for six minutes on 2026-12-31.
+  # Do not change imageName and postgresql.parameters in one commit; the operator
+  # rejects that with switchover.
+  primaryUpdateMethod: switchover
 
   # A full REPLACEMENT of the operator's default, not a merge -- so every field
   # below is the operator's own value, read off a live pod, and only
