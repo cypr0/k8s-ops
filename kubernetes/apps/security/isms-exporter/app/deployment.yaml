@@ -62,7 +62,7 @@ spec:
             - name: GITLAB_URL
               value: "http://gitlab.gitlab.svc.cluster.local"
             - name: GITLAB_PROJECT
-              value: "isms/compliance-as-code"
+              value: "isms/assessment"
             - name: TOKEN_FILE
               value: /secrets/token
           volumeMounts:
@@ -111,7 +111,7 @@ spec:
             defaultMode: 0555
         - name: token
           secret:
-            secretName: isms-exporter-git
+            secretName: isms-exporter-gitlab
             # Group-readable, not 0400: see fsGroup above.
             defaultMode: 0440
 ---
@@ -151,7 +151,7 @@ spec:
     # Scraping this often costs nothing upstream: the exporter answers from
     # its in-memory cache and only polls GitLab every REFRESH_SECONDS, so the
     # file is still read once every 5 minutes regardless of this interval.
-    # The body is ~38 kB of a few hundred series, measured at 1.8ms a scrape.
+    # The body is ~170 kB of about 1300 series, measured at 1.8ms a scrape.
     - port: metrics
       interval: 1m
       scrapeTimeout: 30s

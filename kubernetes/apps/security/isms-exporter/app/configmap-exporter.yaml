@@ -1,9 +1,9 @@
 ---
 # Prometheus exporter for the ISMS assessment.
 #
-# Serves the committed `assessment/metrics.prom` from the internal GitLab
-# repository `isms/compliance-as-code`, which the ISMS pipeline generates with
-# scripts/metrics.py on every assessment run.
+# Serves `report/metrics.prom` from the internal GitLab repository
+# `isms/assessment`: the artifact of the job `assess` in the newest successful
+# pipeline of main, which runs once a day and after every merge.
 #
 # It is a pass-through on purpose. The exporter parses nothing, decides
 # nothing and derives nothing -- it fetches a file and adds a handful of
@@ -29,7 +29,7 @@ metadata:
 data:
   exporter.py: |-
     #!/usr/bin/env python3
-    """Fetch assessment/metrics.prom from GitLab, serve it to Prometheus."""
+    """Fetch report/metrics.prom from GitLab, serve it to Prometheus."""
     import os
     import threading
     import time
@@ -41,12 +41,12 @@ data:
     BASE = os.environ["GITLAB_URL"].rstrip("/")
     PROJECT = os.environ["GITLAB_PROJECT"]
     REF = os.environ.get("GITLAB_REF", "main")
-    FILE = os.environ.get("METRICS_PATH", "assessment/metrics.prom")
+    JOB = os.environ.get("GITLAB_JOB", "assess")
+    FILE = os.environ.get("METRICS_PATH", "report/metrics.prom")
     PORT = int(os.environ.get("PORT", "9878"))
     TIMEOUT = float(os.environ.get("TIMEOUT_SECONDS", "15"))
-    # The file changes at most once a day: the collector commits evidence at
-    # 04:00 and the pipeline regenerates the metrics from it. Polling faster
-    # would only add load to GitLab for values that cannot have moved.
+    # The file changes about once a day: the collector commits evidence at
+    # 04:30 and the pipeline assesses it at 05:15.
     REFRESH = float(os.environ.get("REFRESH_SECONDS", "300"))
 
     # The token is mounted as a file rather than passed as an environment
@@ -58,8 +58,8 @@ data:
 
     URL = (
         f"{BASE}/api/v4/projects/{urllib.parse.quote(PROJECT, safe='')}"
-        f"/repository/files/{urllib.parse.quote(FILE, safe='')}/raw"
-        f"?ref={urllib.parse.quote(REF, safe='')}"
+        f"/jobs/artifacts/{urllib.parse.quote(REF, safe='')}/raw/{urllib.parse.quote(FILE)}"
+        f"?job={urllib.parse.quote(JOB, safe='')}"
     )
 
     _state = {

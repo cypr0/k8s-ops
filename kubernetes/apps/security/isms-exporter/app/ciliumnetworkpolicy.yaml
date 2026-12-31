@@ -44,7 +44,7 @@ spec:
           rules:
             dns:
               - matchPattern: "*"
-    # Reading assessment/metrics.prom. Port 8181 is Workhorse's container
+    # Reading report/metrics.prom. Port 8181 is Workhorse's container
     # port: GitLab's ingress is evaluated after DNAT, so the Service port 80
     # the exporter actually dials does not appear in a policy.
     - toEndpoints:

@@ -9,8 +9,9 @@ spec:
   commonMetadata:
     labels:
       app.kubernetes.io/name: *app
-  decryption:
-    provider: sops
+  dependsOn:
+    - name: external-secrets-stores
+      namespace: security
   interval: 1h
   path: ./kubernetes/apps/security/isms-exporter/app
   # No postBuild, same reason as isms-collector: nothing here needs
