@@ -12,3 +12,4 @@ spec:
   # pgvector for RAG embeddings (VECTOR_DB=pgvector in open-webui)
   extensions:
     - name: vector
+      version: "1.0.0"

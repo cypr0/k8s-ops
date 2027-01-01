@@ -15,4 +15,5 @@ spec:
   extensions:
     - name: pg_trgm
     - name: btree_gist
+      version: "1.9"
     - name: amcheck
