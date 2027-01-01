@@ -56,6 +56,17 @@
       ],
       datasourceTemplate: "docker",
     },
+    {
+      customType: "regex",
+      description: "GitLab Runner and its helper image. Their tags put the variant before the version (alpine-v19.7.0), which Renovate does not read as a version.",
+      managerFilePatterns: ["/gitlab-runner/app/helmrelease\\.yaml$/"],
+      matchStrings: [
+        "tag: alpine-(?<currentValue>v[\\d.]+)",
+        "gitlab-runner-helper:x86_64-(?<currentValue>v[\\d.]+)",
+      ],
+      depNameTemplate: "gitlab-org/gitlab-runner",
+      datasourceTemplate: "gitlab-tags",
+    },
   ],
   lockFileMaintenance: {
     enabled: true,
