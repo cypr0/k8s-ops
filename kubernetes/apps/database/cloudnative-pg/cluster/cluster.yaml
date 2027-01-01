@@ -85,6 +85,9 @@ spec:
       # alone: it covers TLS 1.2 and older, and with TLS 1.3 names in it, as the
       # benchmark suggests, Postgres does not start.
       ssl_tls13_ciphers: "TLS_AES_256_GCM_SHA384:TLS_AES_128_GCM_SHA256"
+      # Hybrid post-quantum key exchange first, the classic curves for clients
+      # with OpenSSL before 3.5.
+      ssl_groups: "X25519MLKEM768:X25519:prime256v1"
     # These come before the operator's last line, which would also accept
     # passwords over unencrypted connections.
     pg_hba:
