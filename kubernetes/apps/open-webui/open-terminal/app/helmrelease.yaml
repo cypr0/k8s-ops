@@ -34,7 +34,7 @@ spec:
             image:
               repository: ghcr.io/open-webui/open-terminal
               # renovate: datasource=docker depName=ghcr.io/open-webui/open-terminal
-              tag: latest@sha256:348666ae902584b3945156006965034d5e9007548d9f252a53c587c0a316457b
+              tag: latest@sha256:8bc97ba75744cd0b30496dbe79be27003e7ba162ffcfa21a7e0f391fdd755cc4
             env:
               # Per-user Linux accounts inside this single container. NOTE: this
               # is Unix-permission isolation, not hard kernel/network isolation
