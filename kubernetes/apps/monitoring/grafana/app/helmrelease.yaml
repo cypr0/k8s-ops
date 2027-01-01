@@ -9,10 +9,10 @@ spec:
   chart:
     spec:
       chart: grafana
-      version: "10.5.15"
+      version: "15.7.1"
       sourceRef:
         kind: HelmRepository
-        name: grafana
+        name: grafana-community
         namespace: monitoring
   # A new version migrates the database at its first start.
   timeout: 15m
@@ -57,7 +57,8 @@ spec:
       capabilities:
         drop:
           - "ALL"
-          # readOnlyRootFilesystem omitted: Grafana writes plugins/temp to disk
+      # Plugins are on the volume, /tmp is an emptyDir of the chart.
+      readOnlyRootFilesystem: true
 
     # ── Resources ─────────────────────────────────────────────────────────
     resources:
@@ -160,6 +161,10 @@ spec:
         reporting_enabled: "false"
         check_for_updates: "false"
         check_for_plugin_updates: "false"
+      plugins:
+        # The chart turns this off. The plugins are on the volume and would
+        # stay at their present version.
+        preinstall_auto_update: "true"
       unified_storage:
         # Default is 1 GB, more than the memory limit.
         migration_cache_size_kb: "65536"
@@ -332,6 +337,12 @@ spec:
       enabled: true
       securityContext:
         allowPrivilegeEscalation: false
+        # The chart also adds DAC_OVERRIDE, which is not needed here.
+        capabilities:
+          drop:
+            - "ALL"
+          add:
+            - "CHOWN"
       resources:
         requests:
           cpu: 10m

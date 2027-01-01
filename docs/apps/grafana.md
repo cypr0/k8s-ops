@@ -1,7 +1,7 @@
 # Grafana
 
 > **Namespace**  monitoring
-> **Source**     Helm chart `grafana` from the `grafana` HelmRepository (`https://grafana.github.io/helm-charts`; `kubernetes/apps/monitoring/grafana/app/helmrelease.yaml`, `helmrepository.yaml`); Grafana image `grafana/grafana`, pinned by digest
+> **Source**     Helm chart `grafana` from the `grafana-community` HelmRepository (`https://grafana-community.github.io/helm-charts`, where the chart moved in January 2026; `kubernetes/apps/monitoring/grafana/app/helmrelease.yaml`, `helmrepository.yaml`); Grafana image `grafana/grafana`, pinned by digest
 > **Hostname**   `grafana.${SECRET_DOMAIN}` — internal-only (VPN/split-DNS), not exposed via the Cloudflare tunnel
 
 ## What it does here
@@ -20,7 +20,7 @@ See **Dashboards** below for how they are wired and, more importantly, how to ch
 | --- | --- |
 | `kubernetes/apps/monitoring/grafana/app/helmrelease.yaml` | Chart version, image, single instance, datasources, dashboard providers, OIDC config, persistence |
 | `kubernetes/apps/monitoring/grafana/dashboards/` | The dashboards kept in this repo, one directory per folder, assembled into ConfigMaps by `configMapGenerator` |
-| `kubernetes/apps/monitoring/grafana/app/helmrepository.yaml` | Upstream chart source (`grafana.github.io/helm-charts`) |
+| `kubernetes/apps/monitoring/grafana/app/helmrepository.yaml` | Upstream chart source (`grafana-community.github.io/helm-charts`) |
 | `kubernetes/apps/monitoring/grafana/app/externalsecret.yaml` | Admin credentials + OIDC client id/secret, from 1Password |
 | `kubernetes/apps/monitoring/grafana/app/httproute.yaml` | Internal-only Gateway routing |
 | `kubernetes/apps/monitoring/grafana/app/ciliumnetworkpolicy.yaml` | Ingress (Envoy, kubelet, Gatus) and egress (datasources, DNS, OIDC, `world:443`) |
