@@ -28,9 +28,19 @@ spec:
     global:
       podSecurityContext:
         runAsNonRoot: true
+        # The volume holds two small files, so the recursive chown that NFS
+        # volumes get at every start costs nothing here.
+        fsGroup: 473
         seccompProfile:
           type: RuntimeDefault
     alloy:
+      # How far each log was read. In the container it was lost at every
+      # restart, and Alloy then sent over a million old lines again.
+      storagePath: /var/lib/alloy/data
+      mounts:
+        extra:
+          - name: data
+            mountPath: /var/lib/alloy/data
       securityContext:
         runAsUser: 473
         runAsGroup: 473
@@ -42,7 +52,7 @@ spec:
       # liest .Values.alloy.resources. Eine Ebene hoeher landeten die Werte
       # nirgends -- der laufende Container hatte resources: {} und damit kein
       # Limit. Gefunden durch den ISMS-Check container_memory_limits
-      #. Istverbrauch 226-389Mi je Knoten, daher 512Mi.
+      #. Istverbrauch 226-389Mi je Instanz, daher 512Mi.
       resources:
         requests:
           cpu: 50m
@@ -191,7 +201,21 @@ spec:
           }
 
     controller:
-      type: daemonset
+      # Logs come from the Kubernetes API, so one instance reads the whole
+      # cluster. Two of them, each reading everything, so that logs keep
+      # coming while one is down; Loki stores identical lines only once.
+      type: statefulset
+      replicas: 2
+      volumeClaimTemplates:
+        - metadata:
+            name: data
+          spec:
+            accessModes:
+              - "ReadWriteOnce"
+            storageClassName: zfs-nfs
+            resources:
+              requests:
+                storage: 100Mi
       tolerations: []
       affinity:
         nodeAffinity:
@@ -200,6 +224,12 @@ spec:
               - matchExpressions:
                   - key: node-role.kubernetes.io/control-plane
                     operator: DoesNotExist
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - topologyKey: kubernetes.io/hostname
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/name: alloy
 
     # configReloader ist der Sidecar des Charts; alloy.resources gilt fuer den
     # Hauptcontainer. Beide muessen gesetzt sein, sonst bleibt je einer ohne
