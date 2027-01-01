@@ -190,6 +190,9 @@ minute:
 - One message per rule and agent when the first finding appears, then at most
   one reminder a day while findings keep coming.
 - After 6 hours without a finding the group closes and the next one alerts again.
+- This holds for up to 300 open groups per monitor (`MAX_GROUPS` in `alerts.py`).
+  Above that OpenSearch ignores the limit per group and sends one message a minute.
+- Server-side dry runs (`kubectl apply --dry-run=server`) do not count as changes.
 - Medium and lower findings only show up in the dashboard.
 - Not reported: "Firewall rule deleted" caused by the user `ansible`; ufw rebuilds
   its chains in every nightly run.

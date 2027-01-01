@@ -156,6 +156,10 @@ DECODERS = {
              {"check": "exists($_tmp_json.objectRef.subresource)",
               "map": [{"orchestrator.resource.type":
                        "concat($_tmp_json.objectRef.resource, '/', $_tmp_json.objectRef.subresource)"}]},
+             # Exactly this query parameter. The bare text could also stand in
+             # another one (fieldManager) and hide a real change.
+             {"check": "regex_match($_tmp_json.requestURI, '[?&]dryRun=All(&|$)')",
+              "map": [{"event.reason": "dry-run"}]},
              CLEANUP]},
     ]},
     # Evidence lines the ISMS collector reads (event.original); no rule needed.
@@ -193,6 +197,10 @@ OPERATORS = {
     "operator_envoy": {"user.name": SA + "network:envoy-gateway-gateway-helm-certgen",
                        "orchestrator.resource.name|startswith": "envoy-gateway-"},
 }
+
+# A server-side dry run changes nothing. Testing chart updates this way gave one
+# finding per RBAC object, 56 at once (2027-01-01).
+DRY_RUN = {"dry_run": {"event.reason": "dry-run"}}
 
 FALCO = "{{rule.name}} in {{orchestrator.namespace}}"
 RULES = {
@@ -241,7 +249,7 @@ RULES = {
              {"selection": {"event.dataset": "kubernetes.audit", "event.action": WRITES,
                             "orchestrator.resource.type": ["clusterroles", "clusterrolebindings", "roles", "rolebindings",
                                                            "mutatingwebhookconfigurations", "validatingwebhookconfigurations"]},
-              **OPERATORS, "condition": "selection and not 1 of operator_*"}, "T1098"),
+              **OPERATORS, **DRY_RUN, "condition": "selection and not dry_run and not 1 of operator_*"}, "T1098"),
         rule("K8s: {{user.name}} opened {{orchestrator.resource.type}} in {{orchestrator.namespace}}", "medium",
              {"selection": {"event.dataset": "kubernetes.audit",
                             "orchestrator.resource.type": ["pods/exec", "pods/attach", "pods/portforward", "nodes/proxy"]},
@@ -251,7 +259,8 @@ RULES = {
               "system": {"user.name|startswith": "system:"}, "condition": "selection and not system"}, "T1552.007"),
         rule("K8s: {{user.name}} changed {{orchestrator.resource.type}} in {{orchestrator.namespace}}", "low",
              {"selection": {"event.dataset": "kubernetes.audit", "event.action": WRITES},
-              "system": {"user.name|startswith": "system:"}, "condition": "selection and not system"}),
+              "system": {"user.name|startswith": "system:"}, **DRY_RUN,
+              "condition": "selection and not system and not dry_run"}),
         rule("K8s: {{user.name}} was denied access to {{orchestrator.resource.type}}", "low",
              {"selection": {"event.dataset": "kubernetes.audit", "http.response.status_code": 403}, "condition": "selection"}),
         rule("K8s: unauthenticated request from {{source.ip}}", "medium",

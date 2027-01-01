@@ -4,9 +4,9 @@ import json
 FW = "Dec 28 15:05:31 fw.example.com filterlog[71883]: "
 
 
-def kube(verb, resource, user, code=200, **ref):
+def kube(verb, resource, user, code=200, uri="/api", **ref):
     return json.dumps({"kind": "Event", "apiVersion": "audit.k8s.io/v1", "auditID": "1", "verb": verb,
-                       "stage": "ResponseComplete", "requestURI": "/api", "userAgent": "kubectl",
+                       "stage": "ResponseComplete", "requestURI": uri, "userAgent": "kubectl",
                        "user": {"username": user}, "sourceIPs": ["192.168.1.5"],
                        "objectRef": {"resource": resource, "namespace": "demo", "name": "x", **ref},
                        "responseStatus": {"code": code}})
@@ -91,6 +91,17 @@ SAMPLES = [
      "fields": {"destination.ip": "203.0.113.9", "destination.port": 443}, "rules": ["Falco warning: {{rule.name}} in {{orchestrator.namespace}}"]},
     {"name": "rbac change by a person", "integration": "kube-audit", "event": kube("patch", "clusterroles", "admin"),
      "fields": {"user.name": "admin", "event.action": "patch", "orchestrator.resource.type": "clusterroles"},
+     "rules": ["K8s: {{user.name}} changed {{orchestrator.resource.type}} {{orchestrator.resource.name}}, not Flux",
+               "K8s: {{user.name}} changed {{orchestrator.resource.type}} in {{orchestrator.namespace}}"]},
+    {"name": "dry run of an rbac change", "integration": "kube-audit",
+     "event": kube("patch", "clusterroles", "admin", uri="/api?dryRun=All&fieldManager=x"),
+     "fields": {"event.action": "patch", "event.reason": "dry-run"}, "rules": []},
+    {"name": "dry run as the last parameter", "integration": "kube-audit",
+     "event": kube("patch", "clusterroles", "admin", uri="/api?fieldManager=x&dryRun=All"),
+     "fields": {"event.reason": "dry-run"}, "rules": []},
+    {"name": "rbac change that only looks like a dry run", "integration": "kube-audit",
+     "event": kube("patch", "clusterroles", "admin", uri="/api?fieldManager=dryRun=All"),
+     "fields": {"event.reason": None},
      "rules": ["K8s: {{user.name}} changed {{orchestrator.resource.type}} {{orchestrator.resource.name}}, not Flux",
                "K8s: {{user.name}} changed {{orchestrator.resource.type}} in {{orchestrator.namespace}}"]},
     {"name": "rbac change by flux", "integration": "kube-audit",

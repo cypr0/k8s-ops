@@ -279,6 +279,7 @@ data:
 
     Replaces v4's custom-pushover integration. Converges in the indexer, on every run:
       notification channel  pushover (webhook; holds token and user key in its URL)
+      cluster setting       plugins.alerting.max_actionable_alert_count
       monitors              pushover-critical, pushover-high, and one per entry in COUNTS
 
     A monitor groups the findings of the last WINDOW by rule and agent. A group sends
@@ -310,6 +311,11 @@ data:
     AUTH = "Basic " + base64.b64encode(f"admin:{secret('INDEXER_PASSWORD')}".encode()).decode()
     CHANNEL = "pushover"
     WINDOW = "6h"
+    # Above this many active groups OpenSearch sends one message for all of them and
+    # ignores the throttle: one a minute until the groups close. The default of 50 was
+    # exceeded on 2027-01-01. At 300, one message per group stays below the 360 that
+    # a flood over WINDOW would send.
+    MAX_GROUPS = 300
     # rule level -> Pushover priority (1 = bypasses the quiet hours)
     LEVELS = {"critical": 1, "high": 0}
     # Expected findings that must not page; they stay visible in the dashboard.
@@ -351,6 +357,11 @@ data:
         else:
             call("POST", base, {"config_id": CHANNEL, "config": config})
         print("channel pushover ok")
+
+    def group_limit():
+        call("PUT", "/_cluster/settings",
+             {"persistent": {"plugins.alerting.max_actionable_alert_count": MAX_GROUPS}})
+        print(f"alert limit {MAX_GROUPS} ok")
 
     def monitor(name, head, priority, index, window, query, fields, threshold):
         group = "{{bucket_keys}}"
@@ -401,4 +412,5 @@ data:
 
     if __name__ == "__main__":
         channel()
+        group_limit()
         monitors()
