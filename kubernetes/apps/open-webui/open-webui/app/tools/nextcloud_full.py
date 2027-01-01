@@ -52,8 +52,7 @@ description: >
   WebUI pod -- see externalsecret-nextcloud-token.yaml, which reads the
   SAME admin credentials the nextcloud-credentials Secret already has).
   This was a deliberate choice over provisioning a separate dedicated
-  account (like the read-only "openclaw-reader" user post-install-job.yaml
-  creates): it means every OCS Provisioning endpoint genuinely works (no
+  account: it means every OCS Provisioning endpoint genuinely works (no
   non-staff-style 403s, unlike the paperless_full tool), but it also means
   this tool wields the SAME real super-admin credential as the human admin
   login -- there is no separate revoke path for just this tool. Because the
