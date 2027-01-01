@@ -9,11 +9,10 @@ spec:
   chart:
     spec:
       chart: kube-prometheus-stack
-      version: "86.1.0"
+      version: "97.3.1"
       sourceRef:
         kind: HelmRepository
         name: prometheus-community
-        namespace: monitoring
   maxHistory: 2
   install:
     crds: CreateReplace
@@ -25,57 +24,6 @@ spec:
     remediation:
       retries: 3
       strategy: rollback
-  # The chart gives the operator the verb "*" on its own CRDs, StatefulSets, ConfigMaps
-  # and Secrets (CIS 5.1.3). The same rights written out.
-  postRenderers:
-    - kustomize:
-        patches:
-          - target:
-              kind: ClusterRole
-              name: kube-prometheus-stack-operator
-            patch: |
-              - op: test
-                path: /rules/0/verbs
-                value: ["*"]
-              - op: replace
-                path: /rules/0/verbs
-                value:
-                  - create
-                  - delete
-                  - deletecollection
-                  - get
-                  - list
-                  - patch
-                  - update
-                  - watch
-              - op: test
-                path: /rules/1/verbs
-                value: ["*"]
-              - op: replace
-                path: /rules/1/verbs
-                value:
-                  - create
-                  - delete
-                  - deletecollection
-                  - get
-                  - list
-                  - patch
-                  - update
-                  - watch
-              - op: test
-                path: /rules/2/verbs
-                value: ["*"]
-              - op: replace
-                path: /rules/2/verbs
-                value:
-                  - create
-                  - delete
-                  - deletecollection
-                  - get
-                  - list
-                  - patch
-                  - update
-                  - watch
   values:
     crds:
       enabled: true
@@ -130,6 +78,13 @@ spec:
 
     # Prometheus
     prometheus:
+      # Since chart 90 the control plane is scraped with a token from a Secret
+      # that never expires (CIS 3.1.2). The scrape class reads the short-lived
+      # token of the pod instead.
+      serviceAccount:
+        createTokenSecret: false
+      controlPlaneScrapeClass:
+        enabled: true
       prometheusSpec:
         # Accepts the OTLP-derived metrics Alloy forwards on behalf of Open
         # WebUI, which cannot be scraped at all. Nothing else writes here.
@@ -147,7 +102,8 @@ spec:
             cpu: 200m
             memory: 1Gi
           limits:
-            memory: 3Gi
+            # Peak in two days: 2.7 GiB (2027-01-01).
+            memory: 4Gi
         # "securityContext", NOT "podSecurityContext": the operator CRs carry a
         # PodSecurityContext under spec.securityContext, and the chart has no
         # podSecurityContext key at all. Helm drops unknown values without a
