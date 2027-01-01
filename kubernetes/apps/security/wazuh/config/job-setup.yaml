@@ -49,7 +49,8 @@ spec:
         # ruleset/ needs no bump: the ConfigMap's name changes with it.
         # 13: isms-collector may read the workstation inventory.
         # 14: isms-collector may read the Kubernetes audit events.
-        setup-version: "15"
+        # 16: higher alert limit, so that the throttle holds in a burst.
+        setup-version: "16"
       labels:
         # Lets the manager's CiliumNetworkPolicy admit this Job on 55000
         # without opening the port to every Job in the namespace.
