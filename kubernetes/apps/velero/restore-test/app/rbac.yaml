@@ -93,7 +93,6 @@ rules:
       - nextcloud-restore-test
       - paperless-restore-test
       - open-webui-restore-test
-      - hermes-agent-restore-test
       - immich-restore-test
       - mail-restore-test
       - gitlab-restore-test

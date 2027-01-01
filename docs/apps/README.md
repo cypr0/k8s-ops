@@ -46,7 +46,6 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | GitLab Runner | gitlab-runner | [gitlab-runner.md](gitlab-runner.md) |
 | Gotenberg | paperless | [gotenberg.md](gotenberg.md) |
 | Grafana | monitoring | [grafana.md](grafana.md) |
-| hermes-agent | hermes-agent | [hermes-agent.md](hermes-agent.md) |
 | Immich | immich | [immich.md](immich.md) |
 | isms-collector | security | [isms-collector.md](isms-collector.md) |
 | isms-exporter | security | [isms-exporter.md](isms-exporter.md) |

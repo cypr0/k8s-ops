@@ -30,7 +30,7 @@ Originally scaffolded from [onedr0p/cluster-template](https://github.com/onedr0p
 | Area | Apps |
 | --- | --- |
 | Files and documents | [Nextcloud](docs/apps/nextcloud.md) with Collabora and Whiteboard, [Paperless-ngx](docs/apps/paperless-ngx.md), [Immich](docs/apps/immich.md) |
-| AI and automation | [Open WebUI](docs/apps/open-webui.md), [Hermes Agent](docs/apps/hermes-agent.md) with Firecrawl, [n8n](docs/apps/n8n.md) |
+| AI and automation | [Open WebUI](docs/apps/open-webui.md) with [Firecrawl](docs/apps/firecrawl.md), [n8n](docs/apps/n8n.md) |
 | Website | [Blog](docs/apps/blog.md), public |
 | Development | [GitLab](docs/apps/gitlab.md) with its [runner](docs/apps/gitlab-runner.md), internal only |
 | Mail and calendar | [Mailu](docs/apps/mailu.md), [public calendar feeds](docs/apps/calendar-public.md), [PGP keys](docs/apps/wkd.md), [DMARC reports](docs/apps/dmarc-exporter.md) |

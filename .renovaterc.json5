@@ -165,12 +165,6 @@
       addLabels: ["renovate/container"],
     },
     {
-      description: "hermes-agent switched from CalVer (v2026.8.16.2) to SemVer (v0.23.3) in autumn 2026; numerically the old CalVer tags look newer, so pin Renovate to the 0.x line or it proposes a downgrade",
-      matchDatasources: ["docker"],
-      matchPackageNames: ["nousresearch/hermes-agent"],
-      allowedVersions: "/^v0\\.\\d+\\.\\d+$/",
-    },
-    {
       description: "gotenberg: hold on 8.x until Paperless supports Gotenberg 9 (9 renamed the `pdfa` form field to `nativePdfa`; Paperless 3.5.1 still sends `pdfa`, so Office conversions fail with 400)",
       matchDatasources: ["docker"],
       matchPackageNames: ["docker.io/gotenberg/gotenberg"],

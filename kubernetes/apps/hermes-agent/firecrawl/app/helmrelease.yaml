@@ -1,9 +1,7 @@
 ---
 # yaml-language-server: $schema=https://raw.githubusercontent.com/fluxcd-community/flux2-schemas/main/helmrelease-helm-v2.json
 #
-# Self-hosted Firecrawl (web-search/scrape/extract backend for hermes-agent,
-# see kubernetes/apps/hermes-agent/hermes-agent/app/configmap.yaml's
-# mcp_servers/web section) via bjw-s app-template, matching the pattern the
+# Self-hosted Firecrawl (web-search/scrape backend for open-webui) via bjw-s app-template, matching the pattern the
 # rest of this repo already uses for multi-container apps (e.g. open-webui's
 # app+searxng) instead of hand-rolled Deployments. Follows the official
 # Kubernetes reference architecture at
