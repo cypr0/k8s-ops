@@ -9,11 +9,10 @@ spec:
   chart:
     spec:
       chart: trivy-operator
-      version: "0.32.1"
+      version: "0.39.0"
       sourceRef:
         kind: HelmRepository
         name: aqua
-        namespace: trivy-system
   maxHistory: 2
   install:
     crds: CreateReplace
