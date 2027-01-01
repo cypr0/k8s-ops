@@ -58,7 +58,7 @@ configMapGenerator:
     files:
       - observability/alertmanager.json
       - observability/gatus.json
-      - observability/grafana.json
+      - observability/grafana-internals.json
       - observability/prometheus.json
   - name: grafana-repo-dashboards-apps
     files:
