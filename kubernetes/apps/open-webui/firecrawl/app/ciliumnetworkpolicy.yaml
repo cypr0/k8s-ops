@@ -1,8 +1,8 @@
 ---
 # Firecrawl is fully internal: no HTTPRoute, USE_DB_AUTHENTICATION=false on
 # the API itself, so network isolation via CNP is the actual access control
-# here -- only hermes-agent and open-webui (kubernetes/apps/open-webui/
-# open-webui/, its web search backend) may reach the api service on :3002.
+# here -- only open-webui (kubernetes/apps/open-webui/open-webui/) may reach the
+# api service on :3002.
 #
 # One combined policy for all four app-template controllers (api/worker/
 # nuq-worker/playwright-service), matched by the shared
@@ -15,22 +15,12 @@ apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
   name: firecrawl
-  namespace: hermes-agent
+  namespace: open-webui
 spec:
   endpointSelector:
     matchLabels:
       app.kubernetes.io/instance: firecrawl
   ingress:
-    - fromEndpoints:
-        - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": hermes-agent
-            app.kubernetes.io/name: hermes-agent
-      toPorts:
-        - ports:
-            - port: "3002"
-              protocol: TCP
-    # open-webui's web search backend (kubernetes/apps/open-webui/open-webui/) --
-    # same target label set hermes-agent's own CNP already relies on.
     - fromEndpoints:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": open-webui
@@ -41,7 +31,7 @@ spec:
               protocol: TCP
     - fromEndpoints:
         - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": hermes-agent
+            "k8s:io.kubernetes.pod.namespace": open-webui
             app.kubernetes.io/instance: firecrawl
     # Gatus health check (api service, :3002 -- see helmrelease.yaml's
     # apiPort anchor)
@@ -66,7 +56,7 @@ spec:
               protocol: TCP
     - toEndpoints:
         - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": hermes-agent
+            "k8s:io.kubernetes.pod.namespace": open-webui
             app.kubernetes.io/instance: firecrawl
     # Dragonfly (Redis-compatible) and the shared CNPG Postgres cluster,
     # both in the "database" namespace, shared with every other app on this
@@ -104,12 +94,12 @@ apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
 metadata:
   name: firecrawl-nuq-maintenance
-  namespace: hermes-agent
+  namespace: open-webui
 spec:
   endpointSelector:
-    matchExpressions:
-      - key: batch.kubernetes.io/job-name
-        operator: Exists
+    # A label of its own: open-webui has other Jobs in this namespace.
+    matchLabels:
+      app.kubernetes.io/component: firecrawl-nuq-maintenance
   ingress:
     - {}
   egress:

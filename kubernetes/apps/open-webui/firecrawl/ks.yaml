@@ -15,13 +15,13 @@ spec:
     - name: external-secrets-stores
       namespace: security
   interval: 1h
-  path: ./kubernetes/apps/hermes-agent/firecrawl/app
+  path: ./kubernetes/apps/open-webui/firecrawl/app
   prune: true
   retryInterval: 2m
   sourceRef:
     kind: GitRepository
     name: flux-system
     namespace: flux-system
-  targetNamespace: hermes-agent
+  targetNamespace: open-webui
   timeout: 5m
   wait: true

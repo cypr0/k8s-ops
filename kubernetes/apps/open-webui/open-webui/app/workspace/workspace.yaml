@@ -20,6 +20,17 @@
 # permissions from git, because Open WebUI applies its instance-wide
 # defaults to any group IT creates first.
 
+# Settings rows of Open WebUI. Once a database exists, its rows win over the
+# environment variables in ../helmrelease.yaml, so a change has to go here.
+config:
+  web.search.enable: true
+  web.search.engine: tavily
+  web.loader.engine: firecrawl
+  web.loader.firecrawl_api_url: http://firecrawl-api.open-webui.svc.cluster.local:3002
+# Same, with the value taken from a variable (a key of open-webui-secret).
+config_from_env:
+  web.search.tavily_api_key: TAVILY_API_KEY
+
 groups:
   # Adults. Referenced by tools/sync_tools.py's ADULTS_GROUP as the sole
   # principal for all five full-access Tools -- keep the two names in sync.

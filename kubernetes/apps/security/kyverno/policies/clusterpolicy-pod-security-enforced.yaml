@@ -116,15 +116,6 @@ spec:
                       - gitlab
           - resources:
               namespaces:
-                - hermes-agent
-              selector:
-                matchExpressions:
-                  - key: app.kubernetes.io/name
-                    operator: In
-                    values:
-                      - hermes-agent
-          - resources:
-              namespaces:
                 - immich
               selector:
                 matchExpressions:

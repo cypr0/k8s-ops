@@ -22,7 +22,7 @@ Every PR/Issue this bot opens carries the `docs-bot` label (`.github/labels.yaml
 
 Before this workflow can run successfully:
 
-1. **Add a repo secret `OPENROUTER_API_KEY`.** Reuses the same OpenRouter account already used by several apps in the cluster (see `docs/apps/hermes-agent.md`, `docs/apps/paperless-ngx.md`, `docs/apps/open-webui.md`) — pull the value from the 1Password `openrouter` item and set it via:
+1. **Add a repo secret `OPENROUTER_API_KEY`.** Reuses the same OpenRouter account already used by several apps in the cluster (see `docs/apps/paperless-ngx.md`, `docs/apps/open-webui.md`) — pull the value from the 1Password `openrouter` item and set it via:
    ```
    gh secret set OPENROUTER_API_KEY --repo cypr0/k8s-ops
    ```

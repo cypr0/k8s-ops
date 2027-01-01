@@ -32,7 +32,7 @@ Synthetic uptime/health-check monitor for this cluster: polls a fixed list of in
 ## Routing & access
 - Exposed only via `envoy-internal` (`network` namespace, `https` section) at `status.${SECRET_DOMAIN}` — no public attachment (`httproute.yaml`). No SSO/OIDC in front of it; the internal-only network path is the sole access control.
 - `ciliumnetworkpolicy.yaml` ingress: Envoy (`network` ns) for the status page, Prometheus (`monitoring` ns) for `/metrics` scraping, and `fromEntities: host` for kubelet probes.
-- Egress is one rule block per namespace of checked targets (`monitoring`, `database`, `nextcloud`, `open-webui`, `paperless`, `immich`, `gitlab`, `mail`, `n8n`, `hermes-agent`, `wazuh`, `security`), plus a Cilium L7 DNS rule, a `toEntities: world` catch-all on port 443 for the genuinely external checks and a rule to `1.1.1.1:53` for the public DNS check. A dedicated egress rule sends `id.${SECRET_DOMAIN}` traffic to `envoy-internal:10443` instead of the internet, because CoreDNS rewrites that hostname in-cluster.
+- Egress is one rule block per namespace of checked targets (`monitoring`, `database`, `nextcloud`, `open-webui`, `paperless`, `immich`, `gitlab`, `mail`, `n8n`, `wazuh`, `security`), plus a Cilium L7 DNS rule, a `toEntities: world` catch-all on port 443 for the genuinely external checks and a rule to `1.1.1.1:53` for the public DNS check. A dedicated egress rule sends `id.${SECRET_DOMAIN}` traffic to `envoy-internal:10443` instead of the internet, because CoreDNS rewrites that hostname in-cluster.
 
 ## What it monitors
 Grounded in `kubernetes/apps/monitoring/gatus/app/configmap.yaml`, grouped as it is in that file:

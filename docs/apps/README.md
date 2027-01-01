@@ -36,7 +36,7 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | Envoy Gateway | network | [envoy-gateway.md](envoy-gateway.md) |
 | external-secrets | security | [external-secrets.md](external-secrets.md) |
 | Falco & Falcosidekick | falco | [falco.md](falco.md) |
-| firecrawl | hermes-agent | [firecrawl.md](firecrawl.md) |
+| firecrawl | open-webui | [firecrawl.md](firecrawl.md) |
 | Fluent Bit | monitoring | [fluent-bit.md](fluent-bit.md) |
 | Flux Instance | flux-system | [flux-instance.md](flux-instance.md) |
 | flux-operator | flux-system | [flux-operator.md](flux-operator.md) |
@@ -46,7 +46,6 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | GitLab Runner | gitlab-runner | [gitlab-runner.md](gitlab-runner.md) |
 | Gotenberg | paperless | [gotenberg.md](gotenberg.md) |
 | Grafana | monitoring | [grafana.md](grafana.md) |
-| hermes-agent | hermes-agent | [hermes-agent.md](hermes-agent.md) |
 | Immich | immich | [immich.md](immich.md) |
 | isms-collector | security | [isms-collector.md](isms-collector.md) |
 | isms-exporter | security | [isms-exporter.md](isms-exporter.md) |

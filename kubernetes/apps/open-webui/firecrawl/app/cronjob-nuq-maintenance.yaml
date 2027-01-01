@@ -34,6 +34,7 @@ spec:
         metadata:
           labels:
             # Gone before Velero can read its /tmp, which fails the whole backup.
+            app.kubernetes.io/component: firecrawl-nuq-maintenance
             velero.io/exclude-from-backup: "true"
         spec:
           restartPolicy: OnFailure
@@ -135,6 +136,7 @@ spec:
       template:
         metadata:
           labels:
+            app.kubernetes.io/component: firecrawl-nuq-maintenance
             velero.io/exclude-from-backup: "true"
         spec:
           restartPolicy: OnFailure

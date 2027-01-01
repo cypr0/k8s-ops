@@ -13,7 +13,7 @@ Flux Kustomizations under one logical app (`kubernetes/apps/velero/ks.yaml`, cha
 
 The first restore test (daily, removed on 2026-09-20 with OpenSearch) waited for restored apps to become Ready and failed on side issues in more than half of its runs (`paperless` 0/15, `hermes-agent` 0/6, `mail` 0/2). Its replacement, added on 2026-12-21, checks the data instead of the app.
 
-Together this is the cluster's only backup/disaster-recovery path for application PVC data (`nextcloud`, `paperless`, `open-webui`, `hermes-agent`, `immich`, `mail`, `gitlab`); Postgres has its own separate, non-overlapping path via `plugin-barman-cloud` (see `docs/apps/plugin-barman-cloud.md`) and is deliberately **not** in Velero's scope.
+Together this is the cluster's only backup/disaster-recovery path for application PVC data (`nextcloud`, `paperless`, `open-webui`, `immich`, `mail`, `gitlab`); Postgres has its own separate, non-overlapping path via `plugin-barman-cloud` (see `docs/apps/plugin-barman-cloud.md`) and is deliberately **not** in Velero's scope.
 
 ## Architecture at a glance
 - **Depends on:** `ExternalSecret` `velero-credentials` → 1Password item `intercolo` (same item as `plugin-barman-cloud`, see Secrets); `external-secrets-stores` (namespace `security`), per `kubernetes/apps/velero/ks.yaml`'s `dependsOn`.
@@ -47,7 +47,7 @@ The restore test's own policy (`kubernetes/apps/velero/restore-test/app/ciliumne
 - The Velero server/node-agent own no PVC of their own — they read/write to the existing PVCs of the namespaces they back up, plus the S3 destination.
 - Destination bucket: `k8s-volume-backup` (`app/helmrelease.yaml`), a **separate** bucket from Postgres's own `k8s-postgres-backup` (`plugin-barman-cloud`).
 - `snapshotsEnabled: false` — this cluster's NFS-backed storage class has no CSI snapshot support, so `defaultVolumesToFsBackup: true` makes kopia filesystem backup (via the node-agent DaemonSet) the only path (`app/helmrelease.yaml`).
-- **Coverage — GFS schedule, three `Schedule` CRs, all with identical `includedNamespaces`:** `nextcloud`, `paperless`, `open-webui`, `hermes-agent`, `immich`, `mail`, `gitlab` (`kubernetes/apps/velero/schedules/schedule-{daily,weekly,monthly}.yaml`). `mail`'s `mailu-redis` pod excludes its `tmp` emptyDir (`backup.velero.io/backup-volumes-excludes`, `kubernetes/apps/mail/mailu/app/helmrelease-redis.yaml`) — disposable greylisting/quota counters, not worth backing up; the chart's own Maildir/DB PVC (`persistence.single_pvc`) is still covered.
+- **Coverage — GFS schedule, three `Schedule` CRs, all with identical `includedNamespaces`:** `nextcloud`, `paperless`, `open-webui`, `immich`, `mail`, `gitlab` (`kubernetes/apps/velero/schedules/schedule-{daily,weekly,monthly}.yaml`). `mail`'s `mailu-redis` pod excludes its `tmp` emptyDir (`backup.velero.io/backup-volumes-excludes`, `kubernetes/apps/mail/mailu/app/helmrelease-redis.yaml`) — disposable greylisting/quota counters, not worth backing up; the chart's own Maildir/DB PVC (`persistence.single_pvc`) is still covered.
   - `daily`: `02:00`, `ttl: 336h0m0s` (14d)
   - `weekly`: Sundays `02:00`, `ttl: 2160h0m0s` (90d)
   - `monthly`: 1st of month `02:00`, `ttl: 8760h0m0s` (365d)
