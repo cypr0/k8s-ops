@@ -97,6 +97,8 @@ spec:
 #   node-agent, and the pods     hostPath: they read the volume through the
 #   Velero starts per volume     kubelet's directory. Without them here every
 #                                volume backup fails (2026-12-30).
+# No scan: Kyverno cannot scan pods/ephemeralcontainers, and such a policy never
+# becomes ready.
 apiVersion: policies.kyverno.io/v1
 kind: ValidatingPolicy
 metadata:
@@ -111,7 +113,7 @@ spec:
   failurePolicy: Ignore
   evaluation:
     background:
-      enabled: true
+      enabled: false
   matchConstraints:
     namespaceSelector:
       matchExpressions:

@@ -35,7 +35,6 @@ spec:
         resources:
           - configmaps
           - pods
-          - secrets
           - services
       - apiGroups:
           - apps
@@ -58,6 +57,43 @@ spec:
         resources:
           - cronjobs
           - jobs
+  validations:
+    - expression: "false"
+      message: "CIS 5.6.3: the default namespace should not be used for application resources."
+---
+# Secrets are checked only when they are written. For a scan, Kyverno's reports
+# controller would need to read every Secret in the cluster, and a policy whose
+# objects it may not read never becomes ready.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: restrict-default-namespace-secrets
+  annotations:
+    k8s-ops/report-as: restrict-default-namespace/no-secrets-in-default
+spec:
+  validationActions:
+    - Audit
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+            - default
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - secrets
   validations:
     - expression: "false"
       message: "CIS 5.6.3: the default namespace should not be used for application resources."
