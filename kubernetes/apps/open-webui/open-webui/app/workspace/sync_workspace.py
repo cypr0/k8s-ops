@@ -138,7 +138,7 @@ def main() -> None:
         db.commit()
 
     _sync_openai_connections(spec.get("openai_connections") or [])
-    _sync_config(spec.get("config") or {}, spec.get("config_from_secret") or {})
+    _sync_config(spec.get("config") or {}, spec.get("config_from_env") or {})
 
     log.info("Workspace sync OK")
 
@@ -328,11 +328,12 @@ def _reconcile_model_grants(
         )
 
 
-def _sync_config(values: dict, from_secret: dict) -> None:
+def _sync_config(values: dict, from_env: dict) -> None:
     """Write the settings rows listed in workspace.yaml. Rows that are not
-    listed stay as they are. Logs key names only, never a value.
+    listed stay as they are. `from_env` maps a row to the name of the variable
+    that holds its value. Logs names only, never a value.
     """
-    wanted = {**values, **{key: _env(name) for key, name in from_secret.items()}}
+    wanted = {**values, **{key: _env(name) for key, name in from_env.items()}}
     if not wanted:
         return
     import asyncio

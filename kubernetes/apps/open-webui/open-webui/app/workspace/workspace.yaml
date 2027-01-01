@@ -27,8 +27,8 @@ config:
   web.search.engine: tavily
   web.loader.engine: firecrawl
   web.loader.firecrawl_api_url: http://firecrawl-api.open-webui.svc.cluster.local:3002
-# Same, with the value taken from a key of open-webui-secret.
-config_from_secret:
+# Same, with the value taken from a variable (a key of open-webui-secret).
+config_from_env:
   web.search.tavily_api_key: TAVILY_API_KEY
 
 groups:
