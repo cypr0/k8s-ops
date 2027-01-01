@@ -13,3 +13,4 @@ resources:
   - ./tika/ks.yaml
   - ./open-terminal/ks.yaml
   - ./firecrawl/ks.yaml
+  - ./tavily-search/ks.yaml

@@ -1,8 +1,8 @@
 ---
 # Firecrawl is fully internal: no HTTPRoute, USE_DB_AUTHENTICATION=false on
 # the API itself, so network isolation via CNP is the actual access control
-# here -- only open-webui (kubernetes/apps/open-webui/open-webui/) may reach the
-# api service on :3002.
+# here -- only open-webui (kubernetes/apps/open-webui/open-webui/) and n8n
+# workflows (kubernetes/apps/n8n/n8n/) may reach the api service on :3002.
 #
 # One combined policy for all four app-template controllers (api/worker/
 # nuq-worker/playwright-service), matched by the shared
@@ -25,6 +25,9 @@ spec:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": open-webui
             app.kubernetes.io/name: open-webui
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": n8n
+            app.kubernetes.io/name: n8n
       toPorts:
         - ports:
             - port: "3002"
@@ -58,6 +61,15 @@ spec:
         - matchLabels:
             "k8s:io.kubernetes.pod.namespace": open-webui
             app.kubernetes.io/instance: firecrawl
+    # Web search (../../tavily-search/)
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": open-webui
+            app.kubernetes.io/name: tavily-search
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
     # Dragonfly (Redis-compatible) and the shared CNPG Postgres cluster,
     # both in the "database" namespace, shared with every other app on this
     # cluster. Their own CNPs already allow ingress from any cluster pod

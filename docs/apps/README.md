@@ -74,6 +74,7 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | Reloader | kube-system | [reloader.md](reloader.md) |
 | retry | velero | [retry.md](retry.md) |
 | Spegel | kube-system | [spegel.md](spegel.md) |
+| tavily-search | open-webui | [tavily-search.md](tavily-search.md) |
 | Tika (open-webui) | open-webui | [open-webui-tika.md](open-webui-tika.md) |
 | Tika (Paperless) | paperless | [paperless-tika.md](paperless-tika.md) |
 | Trivy Operator | trivy-system | [trivy.md](trivy.md) |

@@ -117,6 +117,24 @@ spec:
         - ports:
             - port: "80"
               protocol: TCP
+    # Web search of the Assistant (Tavily behind a SearXNG-shaped adapter), and
+    # Firecrawl for workflows that search or read web pages.
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": open-webui
+            app.kubernetes.io/name: tavily-search
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": open-webui
+            app.kubernetes.io/instance: firecrawl
+      toPorts:
+        - ports:
+            - port: "3002"
+              protocol: TCP
     # External APIs used by workflows (OpenRouter, ...), templates and
     # community-node installs. In-cluster targets (Paperless, Mailu,
     # Gotenberg, Nextcloud) get their own rules with the workflows that need them.

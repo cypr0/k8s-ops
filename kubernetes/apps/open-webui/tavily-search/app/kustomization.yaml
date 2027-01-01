@@ -1,0 +1,17 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/kustomization
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: open-webui
+resources:
+  - ./externalsecret.yaml
+  - ./deployment.yaml
+  - ./ciliumnetworkpolicy.yaml
+# The name hash makes every change to the script roll the pod.
+configMapGenerator:
+  - name: tavily-search-script
+    files:
+      - adapter.py=./scripts/adapter.py
+    options:
+      annotations:
+        kustomize.toolkit.fluxcd.io/substitute: disabled

@@ -9,7 +9,7 @@ Reads the web pages that `open-webui`'s search finds (`WEB_LOADER_ENGINE: firecr
 
 ## Architecture at a glance
 - **Depends on:** Dragonfly (Redis-compatible, shared cluster instance, db index `/4`) for queue/rate-limit state; the shared CNPG `postgres` cluster's `firecrawl` database for the "nuq" job queue (`kubernetes/apps/database/cloudnative-pg/databases/database-firecrawl.yaml`); its own `playwright-service` controller for headless-browser rendering; open, unrestricted egress to the public internet (the actual pages being scraped).
-- **Depended on by:** `open-webui` (page loader) — in-cluster only, reaches it via the `firecrawl-api` Service on port 3002.
+- **Depended on by:** `open-webui` (page loader) and n8n workflows — in-cluster only, via the `firecrawl-api` Service on port 3002.
 
 ## Repo layout
 | File | Purpose |
@@ -34,7 +34,7 @@ A second ExternalSecret, `firecrawl-db-role` (`kubernetes/apps/database/cloudnat
 
 ## Routing & access
 - No HTTPRoute — fully internal. `USE_DB_AUTHENTICATION` is `false` on the API itself (`kubernetes/apps/open-webui/firecrawl/app/configmap.yaml`), so the CiliumNetworkPolicy is the only real access control.
-- `ciliumnetworkpolicy.yaml`'s first policy allows ingress to port 3002 only from pods labeled `app.kubernetes.io/name: open-webui` (namespace `open-webui`) plus Gatus for health checks. It also allows unrestricted intra-release traffic (any `app.kubernetes.io/instance: firecrawl` pod to any other), DNS egress, egress to the shared `database` namespace on 6379/5432, and unrestricted egress to `world` on 80/443 (fetching arbitrary scraped URLs is inherently open-ended).
+- `ciliumnetworkpolicy.yaml`'s first policy allows ingress to port 3002 only from Open WebUI and n8n (`app.kubernetes.io/name: n8n`, namespace `n8n`) plus Gatus for health checks. It also allows unrestricted intra-release traffic (any `app.kubernetes.io/instance: firecrawl` pod to any other), DNS egress, egress to the shared `database` namespace on 6379/5432, and unrestricted egress to `world` on 80/443 (fetching arbitrary scraped URLs is inherently open-ended).
 - The second policy in the same file (`firecrawl-nuq-maintenance`) covers the schema Job and both CronJobs, which aren't part of the HelmRelease release/instance and so aren't matched by the first policy's selector — DNS + Postgres egress only, no ingress.
 - No SSO — no user-facing UI.
 
@@ -42,7 +42,7 @@ A second ExternalSecret, `firecrawl-db-role` (`kubernetes/apps/database/cloudnat
 No PVCs. All `persistence` entries in `helmrelease.yaml` are `emptyDir` (`/tmp` for `api`/`worker`/`nuq-worker`, plus `playwright-service`'s cache/tmp and a memory-backed `/dev/shm` sized to 512Mi, against Chromium crashes under load). All durable state is the `firecrawl` database on the shared CNPG `postgres` cluster, covered by that cluster's own scheduled backups (`kubernetes/apps/database/cloudnative-pg/cluster/scheduledbackup.yaml`) rather than any firecrawl-specific mechanism. The `hermes-agent` namespace is included in Velero's daily/weekly/monthly schedules (`kubernetes/apps/velero/schedules/schedule-daily.yaml`) with `defaultVolumesToFsBackup: true`, which would otherwise attempt fs-backup on every one of these `emptyDir`s — each controller's `pod.annotations` explicitly opts its scratch volume(s) out via `backup.velero.io/backup-volumes-excludes` (`api-tmp`, `worker-tmp`, `nuq-worker-tmp`, and `playwright-cache,playwright-tmp,playwright-dshm` respectively, `helmrelease.yaml`) since none of it is worth keeping.
 
 ## Known quirks
-- **`/v2/search` returns nothing (measured 2027-01-01).** A self-hosted Firecrawl has no search index: without `SEARXNG_ENDPOINT` it scrapes DuckDuckGo, which blocks the cluster (`DuckDuckGo: Blocked by anti-bot measures` in the api log). The API still answers 200 with empty data, so nothing alerts. Fetching single pages (`/v2/scrape`) works.
+- **`/v2/search` needs `SEARXNG_ENDPOINT`.** A self-hosted Firecrawl has no search index. Without the setting it scrapes DuckDuckGo, which blocks the cluster, and still answers 200 with empty data (measured 2027-01-01). It now points to [tavily-search](tavily-search.md), which answers from Tavily; empty results mean a look at that pod's log.
 - **Moved from the namespace `hermes-agent` on 2027-01-01**, when the Hermes agent was removed.
 - **The Job network policy selects `app.kubernetes.io/component: firecrawl-nuq-maintenance`**, not every Job pod: Open WebUI's sync Jobs run in the same namespace.
 - **Health probes moved to `/health/liveness` and `/health/readiness`.** Upstream removed the `/v0/health/*` aliases in 2.11.880 (commit `edd2574`, 2026-11-25). With the old paths the api container failed liveness about 2 minutes after start, so every Renovate bump from 2.11.880 to 2.11.948 timed out and was rolled back, and 2.11.813 kept running unnoticed from 2026-11-29 to 2026-12-13. The HelmRelease only showed `Stalled`.
