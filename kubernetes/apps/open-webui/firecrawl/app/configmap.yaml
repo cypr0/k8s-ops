@@ -21,6 +21,9 @@ data:
   # open-webui/firecrawl cutover; likely silently broke JS-rendered scraping
   # since this was first deployed.
   PLAYWRIGHT_MICROSERVICE_URL: "http://firecrawl-playwright-service:3000"
+  # /v2/search asks Tavily through the SearXNG-shaped adapter (../../tavily-search/).
+  # Without this Firecrawl scrapes DuckDuckGo, which blocks the cluster.
+  SEARXNG_ENDPOINT: "http://tavily-search.open-webui.svc.cluster.local:8080"
   USE_DB_AUTHENTICATION: "false"
   ENV: "production"
   LOGGING_LEVEL: "INFO"

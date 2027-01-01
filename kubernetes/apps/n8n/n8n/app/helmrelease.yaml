@@ -87,6 +87,9 @@ spec:
               N8N_SANDBOX_SERVICE_URL: https://192.168.50.10:8443
               # Delete sandboxes once idle instead of keeping them for 24 h.
               N8N_INSTANCE_AI_SANDBOX_EPHEMERAL: "true"
+              # Web search: Tavily behind a SearXNG-shaped adapter
+              # (kubernetes/apps/open-webui/tavily-search/).
+              N8N_INSTANCE_AI_SEARXNG_URL: http://tavily-search.open-webui.svc.cluster.local:8080
               NODE_EXTRA_CA_CERTS: /etc/n8n-sandbox/ca.crt
             envFrom:
               # N8N_ENCRYPTION_KEY, DB_POSTGRESDB_PASSWORD
