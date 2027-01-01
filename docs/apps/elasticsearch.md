@@ -45,7 +45,7 @@ One PVC via `persistence.data` in `helmrelease.yaml`: 30Gi, `zfs-nfs` StorageCla
 - Upgrade Elasticsearch image tag: edit `image.tag` in `helmrelease.yaml`, commit, push. **Do not jump major versions directly** if the data volume already has data on it — see Known quirks; step through the latest patch of the current major first.
 - Force reconcile: `flux reconcile helmrelease elasticsearch -n nextcloud`.
 - Pause reconciliation: `flux suspend helmrelease elasticsearch -n nextcloud` / `flux suspend kustomization elasticsearch -n flux-system`.
-- Re-trigger a Nextcloud full-text search reindex after any Elasticsearch downtime/data loss: rerun the `occ` commands in `kubernetes/apps/nextcloud/nextcloud/app/post-install-job.yaml`, or trigger via `kubectl exec -n nextcloud deploy/nextcloud -c nextcloud -- php occ fulltextsearch:live-index` (not yet confirmed against this specific chart version — validate before relying on this exact subcommand).
+- Rebuild the index after data loss: Nextcloud remembers in its database what it has indexed, so a normal run skips files that are missing here. Run `php occ fulltextsearch:reset` in the Nextcloud pod first (it asks for confirmation and empties the index), then start the CronJob `nextcloud-fulltext-index`.
 
 ## TODOs / unknowns
 - No incident under `docs/incidents/` currently references this app — no history to draw "known quirks" from beyond commit messages.

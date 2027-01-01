@@ -21,6 +21,7 @@ File sync/share and groupware (calendar, contacts, mail) for personal/household 
 | `kubernetes/apps/nextcloud/nextcloud/app/post-install-job.yaml` | Setup Job: enables apps and writes OIDC, Collabora, ClamAV, Whiteboard and full-text-search settings; re-run regularly (see Known quirks) |
 | `kubernetes/apps/nextcloud/nextcloud/app/configure-assistant.php` | Connects Nextcloud Assistant to OpenRouter; run by the setup Job |
 | `kubernetes/apps/nextcloud/nextcloud/app/assistant-worker.yaml` | Deployment with the workers that run the AI tasks |
+| `kubernetes/apps/nextcloud/nextcloud/app/fulltext-index.yaml` | Nightly run of the full-text index |
 | `kubernetes/apps/nextcloud/nextcloud/app/pvc.yaml` | `nextcloud-pvc` (app/config) + `nextcloud-data-pvc` (user data) |
 
 ## Secrets
@@ -48,6 +49,13 @@ Two PVCs (`persistence.existingClaim`/`nextcloudData.existingClaim` in `helmrele
 - A worker knows only the apps and settings it started with and is replaced every minute, so a change needs up to that long.
 - The image in `assistant-worker.yaml` has to match the one in `helmrelease.yaml`.
 - Look at tasks: `php occ taskprocessing:task:list` (status 1 = waiting, 3 = done, 4 = failed) and `php occ taskprocessing:task:get <id>`.
+
+## Full-text search
+- Apps `fulltextsearch`, `fulltextsearch_elasticsearch` and `files_fulltextsearch`; the index is in [Elasticsearch](elasticsearch.md). PDF, Office and text files up to 20 MB are searched by content. Scans without a text layer are not (no OCR).
+- Changed files are indexed by the Nextcloud cron job every 12 minutes, and all files are checked every night by `fulltext-index.yaml`.
+- **Was off from the upgrade to 34 or 35 until 2027-01-01:** the upgrade switched off the apps, because they were still at 33, and the setup Job could only enable or install, not update. It updates them now.
+- Test the connection: `php occ fulltextsearch:test`. Search as a user: `php occ fulltextsearch:search <user> <word>`.
+- The image in `fulltext-index.yaml` has to match the one in `helmrelease.yaml`.
 
 ## Known quirks
 - **Two ownership-fixing init containers, for different reasons.** `validate-subpaths` (best-effort `chown`/`chmod`, `|| echo WARN` — never fatal) checks all the chart's various subPath mounts exist and are owned correctly; `fix-data-permissions` does the same specifically for the data PVC, but **without** the best-effort guard (`chown`/`chmod` run unguarded). Given this session's own hermes-agent incident (`docs/incidents/2026-08-16-hermes-agent-restore-pvc-chown-permission-denied.md`) confirmed that a long-lived NFS-backed mount can reject `chown` outright even under `CAP_CHOWN`, `fix-data-permissions` here carries the same latent risk if `nextcloud-data-pvc` is ever restored from backup or otherwise becomes a long-lived mount past its first provisioning — worth hardening the same way if it's ever hit.

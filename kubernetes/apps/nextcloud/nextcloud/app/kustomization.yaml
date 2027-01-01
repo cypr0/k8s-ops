@@ -10,6 +10,7 @@ resources:
   - ./pvc.yaml
   - ./post-install-job.yaml
   - ./assistant-worker.yaml
+  - ./fulltext-index.yaml
   - ./ciliumnetworkpolicy.yaml
 configMapGenerator:
   - name: nextcloud-nginx-main
