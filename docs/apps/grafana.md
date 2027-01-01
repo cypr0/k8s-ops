@@ -88,6 +88,18 @@ Removal is not just a delete. Where one query among several is dead, only that q
 - **Egress dual-port DNAT quirk** (443+10443, see Routing above) — the same Cilium egress-before-DNAT gotcha recurs for other apps that reach Authentik via `envoy-internal`.
 
 ## Common operations
+- **Check which version really runs:** `/api/health` or the first log line, not the image tag. Until 2027-01 the tag said 13.4.1 while a stale digest kept 12.3.1 running. Tag and digest are one value now.
+- **Go back to version 12:** the init container `backup-database` keeps the last database of version 12 as `grafana.db.before-13`. Revert the image in git, wait for the rollout, then put the copy back and restart:
+
+  ```bash
+  kubectl exec -n monitoring deploy/grafana -c grafana -- sh -c 'cd /var/lib/grafana && cp grafana.db.before-13 grafana.db.new && mv grafana.db.new grafana.db'
+  ```
+
+  ```bash
+  kubectl rollout restart -n monitoring deploy/grafana
+  ```
+
+  Dashboards come from git either way. Lost is only what was changed in the browser since the upgrade.
 - Upgrade chart version: edit `helmrelease.yaml`, commit, push, Flux reconciles within the 1h `interval` (or force with `flux reconcile helmrelease grafana -n monitoring`).
 - Rotate a secret: update the `grafana` 1Password item, then `kubectl annotate externalsecret grafana-secret -n monitoring force-sync=$(date +%s)` — the `stakater.com/reload` annotation restarts the pod automatically once the Secret content changes. Remember to also update Authentik's `authentik-grafana-oidc` ExternalSecret consumer if rotating the OIDC client secret specifically, since both sides read the same 1Password item independently.
 - Pause reconciliation: `flux suspend kustomization grafana -n monitoring` / `flux suspend helmrelease grafana -n monitoring`. Note there is a second Kustomization, `grafana-dashboards`, which must be suspended separately.

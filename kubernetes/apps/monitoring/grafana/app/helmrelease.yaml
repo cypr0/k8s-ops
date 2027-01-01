@@ -14,6 +14,8 @@ spec:
         kind: HelmRepository
         name: grafana
         namespace: monitoring
+  # A new version migrates the database at its first start.
+  timeout: 15m
   maxHistory: 2
   install:
     remediation:
@@ -26,8 +28,9 @@ spec:
   values:
     image:
       repository: grafana/grafana
-      tag: 13.4.1
-      sha: 2175aaa91c96733d86d31cf270d5310b278654b03f5718c59de12a865380a31f
+      # Tag and digest in one value, so that Renovate updates both. With the
+      # chart's separate `sha` only the tag moved and 12.3.1 kept running.
+      tag: 13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
 
     # Exactly one instance: sessions and settings are in a SQLite file on NFS,
     # which two Grafana processes must not open at the same time.
@@ -62,7 +65,11 @@ spec:
         cpu: 100m
         memory: 256Mi
       limits:
-        memory: 512Mi
+        memory: 1Gi
+
+    # Migrations run before the health check answers.
+    livenessProbe:
+      failureThreshold: 60
 
     # ── Credentials from ExternalSecret ───────────────────────────────────
     admin:
@@ -99,6 +106,52 @@ spec:
       storageClassName: zfs-nfs
       size: 5Gi
 
+    # ── Copy of the database before the migration to version 13 ───────────
+    # Grafana 13 moves dashboards and folders to new tables, there is no way
+    # back without this copy. Runs once, a damaged database stops the start.
+    extraInitContainers:
+      - name: backup-database
+        image: python:3.15-alpine
+        command:
+          - "python3"
+          - "-I"
+          - "-c"
+        args:
+          - |
+            import os, sqlite3
+            src = "/var/lib/grafana/grafana.db"
+            dst = "/var/lib/grafana/grafana.db.before-13"
+            if os.path.exists(dst) or not os.path.exists(src):
+                print("nothing to copy")
+                raise SystemExit
+            tmp = dst + ".tmp"
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            old = sqlite3.connect(f"file:{src}?mode=ro", uri=True, timeout=60)
+            new = sqlite3.connect(tmp)
+            old.backup(new)
+            result = new.execute("PRAGMA integrity_check").fetchone()[0]
+            new.close()
+            if result != "ok":
+                raise SystemExit("database is damaged: " + result)
+            os.replace(tmp, dst)
+            print("copied", os.path.getsize(dst), "bytes, integrity ok")
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+              - "ALL"
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+        volumeMounts:
+          - name: storage
+            mountPath: /var/lib/grafana
+
     # ── Grafana config ────────────────────────────────────────────────────
     grafana.ini:
       server:
@@ -107,6 +160,9 @@ spec:
         reporting_enabled: "false"
         check_for_updates: "false"
         check_for_plugin_updates: "false"
+      unified_storage:
+        # Default is 1 GB, more than the memory limit.
+        migration_cache_size_kb: "65536"
       security:
         disable_gravatar: "false"
         cookie_secure: "true"
