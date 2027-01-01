@@ -7,7 +7,7 @@
 ## What it does here
 Flux Kustomizations under one logical app (`kubernetes/apps/velero/ks.yaml`, chained `velero` → `velero-schedules`, plus `retry/ks.yaml` and `restore-test/ks.yaml`, each `dependsOn: velero`):
 - **`app/`** — the Velero controller + node-agent DaemonSet, doing filesystem (kopia) backup of PVC data to Intercolo S3-compatible storage. No CSI snapshot support exists on this cluster's NFS-backed storage class, so this is the only backup path for volume data (`kubernetes/apps/velero/app/helmrelease.yaml`).
-- **`schedules/`** — three GFS (Grandfather-Father-Son) `Schedule` CRs (daily/14d, weekly/90d, monthly/365d) that actually define what gets backed up and how long it's kept.
+- **`schedules/`** — three GFS (Grandfather-Father-Son) `Schedule` CRs (daily/14d, weekly/90d, monthly/365d) and `interim` (during the day/3d) that actually define what gets backed up and how long it's kept.
 
 - **`restore-test/`** — a weekly CronJob (Sundays 04:00 UTC) that proves the backups can be read back, Velero and Postgres alike (`kubernetes/apps/velero/restore-test/app/restore-test.sh`). See **Restore test** below.
 
@@ -26,7 +26,7 @@ Together this is the cluster's only backup/disaster-recovery path for applicatio
 | `kubernetes/apps/velero/app/helmrelease.yaml` | Velero chart values: pinned AWS plugin image, `backupStorageLocation`, node-agent config, resource limits |
 | `kubernetes/apps/velero/app/externalsecret.yaml` | S3 credentials + endpoint/region for the `ObjectStore`/HelmRelease (see Secrets) |
 | `kubernetes/apps/velero/app/ciliumnetworkpolicy.yaml` | Egress-only policy for the Velero server + node-agent DaemonSet |
-| `kubernetes/apps/velero/schedules/schedule-{daily,weekly,monthly}.yaml` | The three GFS `Schedule` CRs — actual namespaces covered, retention, resource exclusions |
+| `kubernetes/apps/velero/schedules/schedule-{daily,interim,weekly,monthly}.yaml` | The three GFS `Schedule` CRs and the one during the day — actual namespaces covered, retention, resource exclusions |
 | `kubernetes/apps/velero/restore-test/app/` | Weekly restore test: CronJob, script, verifier, scratch Postgres cluster template, RBAC, network policies |
 
 ## Secrets
@@ -47,8 +47,9 @@ The restore test's own policy (`kubernetes/apps/velero/restore-test/app/ciliumne
 - The Velero server/node-agent own no PVC of their own — they read/write to the existing PVCs of the namespaces they back up, plus the S3 destination.
 - Destination bucket: `k8s-volume-backup` (`app/helmrelease.yaml`), a **separate** bucket from Postgres's own `k8s-postgres-backup` (`plugin-barman-cloud`).
 - `snapshotsEnabled: false` — this cluster's NFS-backed storage class has no CSI snapshot support, so `defaultVolumesToFsBackup: true` makes kopia filesystem backup (via the node-agent DaemonSet) the only path (`app/helmrelease.yaml`).
-- **Coverage — GFS schedule, three `Schedule` CRs, all with identical `includedNamespaces`:** `nextcloud`, `paperless`, `open-webui`, `immich`, `mail`, `gitlab` (`kubernetes/apps/velero/schedules/schedule-{daily,weekly,monthly}.yaml`). `mail`'s `mailu-redis` pod excludes its `tmp` emptyDir (`backup.velero.io/backup-volumes-excludes`, `kubernetes/apps/mail/mailu/app/helmrelease-redis.yaml`) — disposable greylisting/quota counters, not worth backing up; the chart's own Maildir/DB PVC (`persistence.single_pvc`) is still covered.
+- **Coverage — GFS schedule, three `Schedule` CRs plus `interim`, all with identical `includedNamespaces`:** `nextcloud`, `paperless`, `open-webui`, `immich`, `mail`, `gitlab` (`kubernetes/apps/velero/schedules/schedule-{daily,weekly,monthly}.yaml`). `mail`'s `mailu-redis` pod excludes its `tmp` emptyDir (`backup.velero.io/backup-volumes-excludes`, `kubernetes/apps/mail/mailu/app/helmrelease-redis.yaml`) — disposable greylisting/quota counters, not worth backing up; the chart's own Maildir/DB PVC (`persistence.single_pvc`) is still covered.
   - `daily`: `02:00`, `ttl: 336h0m0s` (14d)
+  - `interim`: `08:00`, `14:00` and `20:00`, `ttl: 72h0m0s` (3d). Together with `daily` that is a backup every 6 hours. Not retried, because the next run follows soon
   - `weekly`: Sundays `02:00`, `ttl: 2160h0m0s` (90d)
   - `monthly`: 1st of month `02:00`, `ttl: 8760h0m0s` (365d)
   - Every Schedule sets the same long `excludedResources` list (Flux Helm/Kustomize/Source-controller resources, ExternalSecrets, monitoring/Trivy/policy-report CRDs, HTTPRoutes, CiliumNetworkPolicies) — restricting backups to real application data (Deployments, Services, ConfigMaps, Secrets, PVCs), since everything else is already git-managed via Flux and, per `git show 7134f21`, actively dangerous to restore (a restored HelmRelease/Kustomization is picked up cluster-wide regardless of namespace; a restored HTTPRoute can conflict with the live one). Kubescape's CRD types were removed from this list when Kubescape was decommissioned.
@@ -80,7 +81,7 @@ The restore test's own policy (`kubernetes/apps/velero/restore-test/app/ciliumne
 `kubernetes/apps/velero/restore-test/app/restore-test.sh`, weekly, one job:
 - **Postgres:** a scratch `Cluster` `pg-restore-test` (`pg-cluster.yaml`, no WAL archiver) recovers from the `postgres-backup` ObjectStore. Pass: healthy within 1h, every `Database` resource of the `postgres` cluster present with tables (`PG_SKIP_DATABASES`, empty by default, can exclude names), `pg_amcheck --all` clean, last replayed transaction at most 6h before the run. CNPG 1.31 replays the WAL in the init container `bootstrap-instance` and then replaces the pod, so the script follows that log while it runs to catch PostgreSQL's "last completed transaction" line.
 - **Velero:** one namespace per run, rotating through the `daily` schedule's list without repeats (state in ConfigMap `restore-test-state`), restored into `<ns>-restore-test`. A resource modifier replaces every container with a verifier and keeps only restore-wait as init container, so no app code runs with the restored secrets; the CiliumClusterwideNetworkPolicy `velero-restore-test-scratch` denies all traffic in namespaces labelled `k8s-ops.io/restore-test-scratch`. Pass: every backed-up volume has a completed PodVolumeRestore, and its verifier counts exactly the backup's bytes (with or without symlink targets) and reads 25 random files without error.
-- The schedules themselves are alerted on by `VeleroBackupFailed` and `VeleroBackupStaleDaily`/`Weekly`/`Monthly` (same file).
+- The schedules themselves are alerted on by `VeleroBackupFailed` and `VeleroBackupStaleDaily`/`Interim`/`Weekly`/`Monthly` (same file).
 - Scratch resources are always removed. Failures page via `BackupRestoreTestFailed`; `BackupRestoreTestStale` fires after 9 days without a pass (`kubernetes/apps/monitoring/kube-prometheus-stack/app/prometheusrule.yaml`).
 - A new namespace in the schedule also needs its `<ns>-restore-test` name in the ClusterRole (`restore-test/app/rbac.yaml`); without it the run fails with that message.
 - First manual runs on 2026-12-21: `hermes-agent` (92s), `mail` (6.2 GB, 15 min), `nextcloud` (4.4 GB, 25 min), `gitlab` (3.5 min), `immich` (58 GB, 67 min) and Postgres (15 databases, 13 min, last transaction minutes old) passed; `paperless` needs the next backup after the inbox exclusion.
