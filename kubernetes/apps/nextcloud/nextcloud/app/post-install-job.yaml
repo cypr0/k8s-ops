@@ -68,6 +68,12 @@ spec:
                 if php /var/www/html/occ app:enable --no-interaction "$${app}" 2>/dev/null; then
                   echo "  enabled: $${app}"; continue
                 fi
+                # A Nextcloud upgrade switches off apps that are too old for it. They
+                # count as installed, so only an update brings them back.
+                if php /var/www/html/occ app:update --no-interaction "$${app}" 2>/dev/null \
+                  && php /var/www/html/occ app:enable --no-interaction "$${app}" 2>/dev/null; then
+                  echo "  updated+enabled: $${app}"; continue
+                fi
                 if php /var/www/html/occ app:install --no-interaction "$${app}" 2>/dev/null; then
                   php /var/www/html/occ app:enable --no-interaction "$${app}" 2>/dev/null && echo "  installed+enabled: $${app}" || echo "  installed, enable failed: $${app}"
                 else
@@ -111,7 +117,7 @@ spec:
               php /var/www/html/occ config:app:set fulltextsearch search_platform --value="OCA\\FullTextSearch_Elasticsearch\\Platform\\ElasticSearchPlatform"
               php /var/www/html/occ config:app:set fulltextsearch_elasticsearch elastic_host --value="http://elasticsearch.nextcloud.svc.cluster.local:9200"
               php /var/www/html/occ config:app:set fulltextsearch_elasticsearch elastic_index --value="nextcloud"
-              php /var/www/html/occ fulltextsearch:index < /dev/null || echo "  initial index skipped/failed (will run via cron)"
+              # fulltext-index.yaml builds the index.
 
               echo "Configuring Assistant (OpenRouter)..."
               php /scripts/configure-assistant.php

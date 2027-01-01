@@ -1,0 +1,106 @@
+---
+# Goes through all files every night and indexes what is new or changed. During
+# the day the cron job of Nextcloud does that for changed files every 12 minutes;
+# this run builds the first index and catches what the cron job missed.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: nextcloud-fulltext-index
+  namespace: nextcloud
+spec:
+  # After the backup at 02:00 UTC and the base backup at 02:30 UTC.
+  schedule: "30 4 * * *"
+  timeZone: Europe/Berlin
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 7200
+      template:
+        metadata:
+          labels:
+            # Selected by the CiliumNetworkPolicy `nextcloud`.
+            app.kubernetes.io/name: nextcloud
+            app.kubernetes.io/component: fulltext-index
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          # No fsGroup: see helmrelease.yaml.
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: index
+              # Same image as in helmrelease.yaml.
+              image: docker.io/library/nextcloud:35.0.4-fpm-alpine@sha256:7482c7fdea7301b0b48b52a954a9bde5c88870118a6d7ac83993c23af8671cec
+              command:
+                - sh
+                - -c
+              args:
+                - |
+                  set -eu
+                  export NEXTCLOUD_REDIS_PASSWORD="$(cat /secrets/DRAGONFLY_PASSWORD)"
+                  # Quiet: the normal output names every file, and logs go to Loki.
+                  exec php /var/www/html/occ fulltextsearch:index --quiet --no-readline --no-interaction < /dev/null
+              env:
+                - name: NEXTCLOUD_REDIS_HOST
+                  value: dragonfly.database.svc.cluster.local
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 1Gi
+              securityContext:
+                runAsUser: 82
+                runAsGroup: 82
+                runAsNonRoot: true
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: false
+                capabilities:
+                  drop:
+                    - "ALL"
+              volumeMounts:
+                - name: secrets
+                  mountPath: /secrets
+                  readOnly: true
+                - name: nextcloud-main
+                  mountPath: /var/www
+                  subPath: root
+                - name: nextcloud-main
+                  mountPath: /var/www/html
+                  subPath: html
+                - name: nextcloud-main
+                  mountPath: /var/www/html/config
+                  subPath: config
+                - name: nextcloud-config
+                  mountPath: /var/www/html/config/local.config.php
+                  subPath: local.config.php
+                  readOnly: true
+                - name: nextcloud-main
+                  mountPath: /var/www/html/custom_apps
+                  subPath: custom_apps
+                - name: nextcloud-data
+                  mountPath: /var/www/html/data
+                  subPath: data
+          volumes:
+            - name: secrets
+              secret:
+                secretName: nextcloud-credentials
+                # Root owns the file and uid 82 reads it, as in post-install-job.yaml.
+                defaultMode: 0444
+                items:
+                  - key: DRAGONFLY_PASSWORD
+                    path: DRAGONFLY_PASSWORD
+            - name: nextcloud-config
+              configMap:
+                name: nextcloud-config
+            - name: nextcloud-main
+              persistentVolumeClaim:
+                claimName: nextcloud-pvc
+            - name: nextcloud-data
+              persistentVolumeClaim:
+                claimName: nextcloud-data-pvc
