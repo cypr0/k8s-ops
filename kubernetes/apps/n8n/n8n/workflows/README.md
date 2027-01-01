@@ -364,6 +364,41 @@ matched no rule, and the securities account by region against a world index.
 - Credentials: Paperless as in paperless-classify, the Nextcloud API one of
   datev-ablage, the webhook header one and "Pushover (n8n)".
 
+## pflege-quittung.json
+
+Monthly receipts for substitute care (Verhinderungspflege, § 39 SGB XI), one
+PDF per child, built from events in the two household calendars.
+
+- Triggers: 06:40 on days 2 to 14 for the previous month, and
+  `POST /webhook/pflege-quittung` (`X-Webhook-Token` header) with an optional
+  body `{"monat": "2027-01", "neu": true}`. The daily runs pick up events that
+  are added or corrected late; an unchanged month writes and sends nothing.
+- Input: both calendars, read whole with a `GET` on the CalDAV collection (the
+  HTTP Request node has no `REPORT`). Series, moved and cancelled occurrences,
+  time zones and folded lines are handled in the Code node. Calendar data
+  never goes to an LLM and successful executions are not saved.
+- Titles follow no fixed scheme. An event counts when it names a child and care
+  ("Pflege Mia", "Oma passt auf Mia auf", one typo per long word is fine) or
+  says the child is with the carer. Known places add the trip with its
+  kilometres, except after "nach der ...". All-day events take the time from
+  the title ("14-18 Uhr"). Paperwork ("Antrag", "Pflegekasse") is ignored.
+- It asks instead of guessing. Missing child, missing time, overlapping
+  entries, an unknown trip target and both children at the same time block
+  that child's receipt until the event is changed. Child plus carer without a
+  care word is only listed as "not counted". The same entry in both calendars
+  counts once.
+- Output in Nextcloud under `<ordner>`: `<Kind>/<Jahr>/Verhinderungspflege
+  <YYYY-MM> <Kind>.pdf` and `Stand <Jahr>.md` with open questions, monthly
+  totals and the rest up to the yearly limit. The data table
+  `pflege_quittungen` holds only a hash and the names of the receipts.
+- Settings are in Nextcloud, `<ordner>/einstellungen.json` (children, carer,
+  rate, payment, yearly limit, places with kilometres), because they are
+  personal. The Code node "Konfiguration" holds the Nextcloud user and the
+  calendar URLs; placeholders here, fill them in before importing.
+- Pushover: dates and counts only, no names and no amounts.
+- Credentials: those of mail-triage (CalDAV), datev-ablage (Nextcloud), the
+  webhook header one and "Pushover (n8n)".
+
 ## Gotchas
 
 - claude-haiku-5.5 rejects `temperature`; with `provider.require_parameters`
