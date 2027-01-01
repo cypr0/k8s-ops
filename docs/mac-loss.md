@@ -44,7 +44,7 @@ These are files. They work for whoever has a copy, and signing out does not touc
 
 ## 4. Replace the key material of the cluster
 
-The admin kubeconfig, the talosconfig and the age key are on the Mac. The two configs are certificates and cannot be revoked one by one.
+The talosconfig and the age key are on the Mac. The admin kubeconfig is only in 1Password, but older Time Machine backups can still hold a copy. Both configs are certificates and cannot be revoked one by one.
 
 **A new age key alone does not help.** This repository is public and keeps its history, so the old key opens every old version forever. The values have to change too.
 

@@ -2,10 +2,12 @@
 
 > **Namespace**  security
 > **Source**     plain manifests (no HelmRelease) — `kubernetes/apps/security/oidc-rbac/app/`
-> **Hostname**   n/a — this app is a single RBAC object, not a workload
+> **Hostname**   n/a — this app is RBAC objects, not a workload
 
 ## What it does here
-Binds Authentik's `k8s-admins` OIDC group to Kubernetes' built-in `cluster-admin` ClusterRole via one `ClusterRoleBinding` (`kubernetes/apps/security/oidc-rbac/app/clusterrolebinding.yaml`). It's the RBAC-side half of human SSO login to the Kubernetes API server — the other half is the apiserver's own OIDC flags and the Authentik OAuth2 provider that issues the tokens. This is the only `ClusterRoleBinding` in the whole repo whose subject is a `kind: Group` (confirmed via repo-wide grep), so it's currently the sole gate standing between "member of an Authentik group" and full cluster-admin.
+Binds Authentik's `k8s-admins` OIDC group to Kubernetes' built-in `cluster-admin` ClusterRole via one `ClusterRoleBinding` (`kubernetes/apps/security/oidc-rbac/app/clusterrolebinding.yaml`). It's the RBAC-side half of human SSO login to the Kubernetes API server — the other half is the apiserver's own OIDC flags and the Authentik OAuth2 provider that issues the tokens. It is the only gate between "member of an Authentik group" and full cluster-admin.
+
+A second, read-only tier (`agent-readonly.yaml`) is for AI agents: the group `agents:readonly` gets the built-in `view` role plus the cluster-wide and custom resources `view` leaves out. No secrets, no `exec`, no port-forward, no writes.
 
 ## Architecture at a glance
 - **Depends on:**
@@ -16,8 +18,9 @@ Binds Authentik's `k8s-admins` OIDC group to Kubernetes' built-in `cluster-admin
 ## Repo layout
 | File | Purpose |
 | --- | --- |
-| `kubernetes/apps/security/oidc-rbac/app/clusterrolebinding.yaml` | The entire app: one `ClusterRoleBinding` named `oidc-k8s-admins` |
-| `kubernetes/apps/security/oidc-rbac/app/kustomization.yaml` | Kustomize resource list (single entry) |
+| `kubernetes/apps/security/oidc-rbac/app/clusterrolebinding.yaml` | `ClusterRoleBinding` `oidc-k8s-admins` |
+| `kubernetes/apps/security/oidc-rbac/app/agent-readonly.yaml` | `ClusterRole` `agent-readonly` and two bindings (this role and `view`) for the group `agents:readonly` |
+| `kubernetes/apps/security/oidc-rbac/app/kustomization.yaml` | Kustomize resource list |
 | `kubernetes/apps/security/oidc-rbac/ks.yaml` | Flux `Kustomization`, `interval: 1h`, `prune: true` |
 
 ## Secrets
@@ -32,25 +35,25 @@ No `HTTPRoute` or `CiliumNetworkPolicy` — this app exposes nothing over the ne
 
 This is explicitly **additive**, not a replacement: the comment in `talos/patches/control-plane/10-cluster.yaml.tpl` (above `KubeAuthenticationConfig`) states the Talos-generated client-cert admin kubeconfig keeps working as a break-glass fallback.
 
-Only admin identities (username ending in `-cmd`) can sign in to the `kubernetes` application at all (`blueprints/12-cisotop-family.yaml`). Membership in the `k8s-admins` Authentik group is **not managed by this app or by GitOps at all** — the blueprint's own comment says membership is added manually via the Authentik UI (Directory > Groups > k8s-admins > Users) after the blueprint reconciles. Anyone added there gets full `cluster-admin` the next time they authenticate — this repo has no lower-privileged tier to fall back to.
+Only admin identities (username ending in `-cmd`) can sign in to the `kubernetes` application at all (`blueprints/12-cisotop-family.yaml`). Membership in the `k8s-admins` Authentik group is **not managed by this app or by GitOps at all** — the blueprint's own comment says membership is added manually via the Authentik UI (Directory > Groups > k8s-admins > Users) after the blueprint reconciles. Anyone added there gets full `cluster-admin` the next time they authenticate.
 
 ## Storage
 None.
 
 ## Known quirks
-- **Only one privilege tier exists.** This is the only `Group`-subject `ClusterRoleBinding` in the repo, and it binds straight to `cluster-admin` — there's no intermediate role (e.g., a `view`/`edit`-bound group for less-trusted accounts) wired up anywhere yet.
+- **The read-only tier is a guard rail, not a wall.** Nobody is a member of `agents:readonly`. An admin login impersonates it, so whoever can use that login can also drop the impersonation. It prevents accidental changes and shows agent requests separately in the audit log (`impersonatedUser`). A hard boundary would need an identity of its own.
 - **Access grant lives outside git.** Because Authentik group membership is UI-managed, reviewing "who currently has cluster-admin via OIDC" requires checking Authentik directly — it's invisible to `git log` or `flux diff`.
 - **Short-lived tokens.** The `kubernetes-oidc-provider` in the blueprint sets `access_token_validity: minutes=10` / `refresh_token_validity: days=30` — an interactive `kubectl` session will exercise the OIDC refresh flow frequently.
 
 ## Common operations
 - **Log in with kubectl or k9s:** the `oidc@kubernetes` context in `~/.kube/config` runs `kubectl oidc-login get-token` with `--listen-address=127.0.0.1:18000` and a self-signed certificate for `localhost` (`--local-server-cert`, `--local-server-key`), which the Mac has to trust. Address and port must match `redirect_uris` in the blueprint. Test: `kubectl --context oidc@kubernetes auth whoami`.
-- **Emergency login without authentik:** `ADMIN_KUBECONFIG=$PWD/kubeconfig kubectl …` in the main checkout uses the generated admin certificate. Bootstrap and `talos/upgrade.sh` always use it.
+- **Emergency login without authentik:** the admin certificate is kept in 1Password, not on the Mac. Put it back as `kubeconfig` in the main checkout, run `ADMIN_KUBECONFIG=$PWD/kubeconfig kubectl …`, delete it afterwards. `talos/upgrade.sh` needs it too; bootstrap creates a new one.
+- **Work read-only (agents):** `kubectl --as=agent --as-group=agents:readonly …`, or a context whose user entry has `as: agent` and `as-groups: ["agents:readonly"]`. Test: `kubectl --as=agent --as-group=agents:readonly auth can-i get secrets -A` must answer `no`.
 - **Grant/revoke cluster-admin:** add or remove the user from Authentik's `k8s-admins` group (Directory > Groups > k8s-admins > Users in the Authentik UI) — no change to this repo required.
-- **Add a lower-privileged tier:** would require a second Authentik group (added to the `08-kubernetes-oidc.yaml` blueprint or a new one) plus a second `ClusterRoleBinding` here bound to a less powerful `ClusterRole` — neither exists today.
+- **A new CRD is not readable for agents:** add its group and resources to `agent-readonly.yaml`. Wildcards are not used, so nothing becomes readable by accident.
 - **Force reconcile:** `flux reconcile kustomization oidc-rbac -n security` (`interval: 1h` per `ks.yaml`).
 
 ## TODOs / unknowns
-- Whether a lower-privileged (non-cluster-admin) RBAC tier is planned is unknown — flagged above as a gap, not confirmed as a plan.
 - Single commit in this app's history (`fef017b`, 2026-07-04) — no evidence yet of this binding being exercised against a live login or touched by any incident.
 
 ---
