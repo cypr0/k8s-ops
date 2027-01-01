@@ -142,18 +142,14 @@ pve_zfs:
 # Who may do what in Proxmox VE. The groups come from authentik at login, so
 # only the members of groups that hold a permission are compared.
 pve_users:
-  - hermes@pam
   - phiros-cmd@authentik
   - root@pam
-pve_tokens:
-  - hermes@pam!hermes
+pve_tokens: []
 pve_group_members:
   Proxmox-authentik:
     - phiros-cmd@authentik
 pve_acl:
-  - {path: /, who: "@Proxmox-authentik", role: Administrator, propagate: "1"}
-  - {path: /, who: hermes@pam, role: PVEAuditor, propagate: "1"}
-  - {path: /, who: hermes@pam!hermes, role: PVEAuditor, propagate: "1",}
+  - {path: /, who: "@Proxmox-authentik", role: Administrator, propagate: "1",}
 
 # rpool is a stripe of three disks without redundancy: one dead disk loses the
 # pool. Hence the wear limit well before the end of a disk's life.
