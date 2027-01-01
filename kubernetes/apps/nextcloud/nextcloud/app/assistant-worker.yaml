@@ -55,6 +55,15 @@ spec:
                 child=$!
                 wait "$child" || { echo "worker failed, next try in 15s"; sleep 15; }
               done
+          lifecycle:
+            preStop:
+              exec:
+                # The image asks to be stopped with QUIT (meant for php-fpm),
+                # which the shell ignores. It reacts to TERM.
+                command:
+                  - "sh"
+                  - "-c"
+                  - "kill -TERM 1"
           env:
             - name: NEXTCLOUD_REDIS_HOST
               value: dragonfly.database.svc.cluster.local
