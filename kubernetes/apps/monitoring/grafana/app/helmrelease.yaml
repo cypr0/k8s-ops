@@ -29,14 +29,11 @@ spec:
       tag: 13.4.1
       sha: 2175aaa91c96733d86d31cf270d5310b278654b03f5718c59de12a865380a31f
 
+    # Exactly one instance: sessions and settings are in a SQLite file on NFS,
+    # which two Grafana processes must not open at the same time.
     replicas: 1
-
-    # ── Autoscaling ────────────────────────────────────────────────────────
     autoscaling:
-      enabled: true
-      minReplicas: 1
-      maxReplicas: 3
-      targetCPU: "70"
+      enabled: false
 
     # ── Availability ───────────────────────────────────────────────────────
     podDisruptionBudget:
@@ -85,8 +82,13 @@ spec:
         mountPath: /etc/secrets/grafana
         readOnly: true
 
+    # Stop the old pod before the new one starts. "Recreate" is refused on a
+    # Deployment that already has rollingUpdate defaults (server-side apply).
     deploymentStrategy:
       type: RollingUpdate
+      rollingUpdate:
+        maxSurge: 0
+        maxUnavailable: 1
 
     annotations:
       secret.reloader.stakater.com/reload: grafana-secret
