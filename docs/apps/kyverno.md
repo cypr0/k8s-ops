@@ -44,7 +44,7 @@ None. Stateless; findings live as `PolicyReport`/`ClusterPolicyReport` custom re
 | `pod-security-restricted` | `clusterpolicy-pod-security.yaml` | 5.2.6–5.2.12 | Audit | Native `podSecurity`, PSS `restricted` profile |
 | `pod-security-baseline-enforced` | `clusterpolicy-pod-security-enforced.yaml` | 5.2 | **Enforce** | Refuses pods below `baseline` |
 | `pod-security-restricted-enforced` | `clusterpolicy-pod-security-enforced.yaml` | 5.2 | **Enforce** | Refuses pods below `restricted`, except the listed workloads (ISMS POAM-064, 065, 070) |
-| `add-default-seccomp` | `clusterpolicy-seccomp-default.yaml` | 5.6.2 / 4.2.14 | **Mutate** | Patches in `seccompProfile: RuntimeDefault` only where the pod doesn't already set one |
+| `add-default-seccomp` (MutatingPolicy) | `mutatingpolicy-seccomp-default.yaml` | 5.6.2 / 4.2.14 | **Mutate** | Sets `seccompProfile: RuntimeDefault` on pods that are created without a profile |
 | `restrict-cluster-admin-binding` | `clusterpolicy-rbac-cluster-admin.yaml` | 5.1.1 | Audit | Denies any `ClusterRoleBinding` to `cluster-admin` whose subjects aren't `kustomize-controller`/`helm-controller`/`flux-operator` |
 | `restrict-rbac-least-privilege` | `clusterpolicy-rbac-least-privilege.yaml` | 5.1.2–5.1.4, 5.1.8–5.1.13 | Audit | No wildcard resources/verbs/apiGroups; no `bind`/`impersonate`/`escalate`; no sensitive resource+verb combos |
 | `restrict-default-serviceaccount` | `clusterpolicy-default-serviceaccount.yaml` | 5.1.5 / 5.1.6 | Audit | Flags a Pod using the `default` ServiceAccount that has its token mounted (looks for the `kube-api-access-*` volume) |

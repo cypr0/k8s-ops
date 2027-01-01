@@ -28,7 +28,7 @@ metadata:
     k8s-ops/report-as: pod-security-baseline-enforced/baseline-enforced
 spec:
   validationActions:
-    - Audit
+    - Deny
   failurePolicy: Ignore
   evaluation:
     background:
@@ -109,7 +109,7 @@ metadata:
     k8s-ops/report-as: pod-security-baseline/host-agents-enforced
 spec:
   validationActions:
-    - Audit
+    - Deny
   failurePolicy: Ignore
   evaluation:
     background:
@@ -170,7 +170,7 @@ metadata:
     k8s-ops/report-as: pod-security-restricted-enforced/restricted-enforced
 spec:
   validationActions:
-    - Audit
+    - Deny
   failurePolicy: Ignore
   evaluation:
     background:
