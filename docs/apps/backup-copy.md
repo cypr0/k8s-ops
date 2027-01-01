@@ -9,7 +9,7 @@ Keeps a second copy of all backups that the cluster cannot delete.
 
 Velero, barman-cloud and config-backup share one S3 key. It may delete, because their retention needs that. So whoever gets that key can delete every backup. The provider (Intercolo) has no object lock and no versioning, but its API keys can be denied overwriting and deleting per bucket. This job uses such a key.
 
-Every Saturday at 12:00 it copies the buckets `k8s-volume-backup`, `k8s-postgres-backup` and `k8s-config-backup` to `k8s-backup-copy/<year-month>/<bucket>/`. The first run of a month makes a full copy, the later ones add what is new. The data stays inside the provider and never passes the pod.
+Every day at 12:00 it copies the buckets `k8s-volume-backup`, `k8s-postgres-backup` and `k8s-config-backup` to `k8s-backup-copy/<year-month>/<bucket>/`. The first run of a month makes a full copy, the later ones add what is new. The data stays inside the provider and never passes the pod.
 
 After that the job tries to overwrite and delete an object it has just written, and to write to the backups. All three have to be refused, otherwise the run fails.
 
@@ -18,7 +18,7 @@ After that the job tries to overwrite and delete an object it has just written, 
 ## Repo layout
 | File | Purpose |
 | --- | --- |
-| `kubernetes/apps/automation/backup-copy/app/cronjob.yaml` | The weekly job |
+| `kubernetes/apps/automation/backup-copy/app/cronjob.yaml` | The daily job |
 | `kubernetes/apps/automation/backup-copy/app/scripts/copy.sh` | Copy, comparison, proof of the missing rights |
 | `kubernetes/apps/automation/backup-copy/app/externalsecret.yaml` | S3 key |
 | `kubernetes/apps/automation/backup-copy/app/ciliumnetworkpolicy.yaml` | Egress to DNS and S3 only |
@@ -38,7 +38,7 @@ The key in `intercolo` must have no rights on `k8s-backup-copy`.
 
 ## Common operations
 - **Run now:** `kubectl create job -n automation --from=cronjob/backup-copy backup-copy-manual`
-- **Alerts:** `KubeJobFailed` for a failed run, `BackupCopyStale` after 9 days without a success.
+- **Alerts:** `KubeJobFailed` for a failed run, `BackupCopyStale` after 3 days without a success.
 - **Restore from the copy:**
   - Velero: a second `BackupStorageLocation` with bucket `k8s-backup-copy`, prefix `<year-month>/k8s-volume-backup` and `accessMode: ReadOnly`.
   - Postgres: an `ObjectStore` with `destinationPath: s3://k8s-backup-copy/<year-month>/k8s-postgres-backup/`.
