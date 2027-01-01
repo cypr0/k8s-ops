@@ -25,6 +25,13 @@ spec:
     spec:
       serviceAccountName: tavily-search
       automountServiceAccountToken: false
+      # CoreDNS autopath answers the first search-domain query, so Cilium never
+      # sees the bare name and the toFQDNs rule does not match. ndots:1 asks for
+      # the bare name first.
+      dnsConfig:
+        options:
+          - name: ndots
+            value: "1"
       securityContext:
         runAsNonRoot: true
         runAsUser: 65534
