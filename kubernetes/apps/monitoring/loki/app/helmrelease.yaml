@@ -9,11 +9,10 @@ spec:
   chart:
     spec:
       chart: loki
-      version: "7.0.0"
+      version: "7.8.0"
       sourceRef:
         kind: HelmRepository
         name: grafana
-        namespace: monitoring
   maxHistory: 2
   # Rueckfallschutz, kein Dauerzustand. Mit dem statischen PV aus pv.yaml
   # (mountPermissions 2775) gelingt der fsGroup-Abgleich des Kubelets sofort
