@@ -41,9 +41,11 @@ Two PVCs (`persistence.existingClaim`/`nextcloudData.existingClaim` in `helmrele
 
 ## Assistant (AI)
 - Apps `assistant` (interface) and `integration_openai` (connector), installed by the setup Job. The connector talks to OpenRouter with a key of its own, which has a monthly limit there.
-- **Text only, one model** (`text_models` in `configure-assistant.php`). Every request demands a provider that neither stores nor trains on the data. Requests, including attached files, still leave the cluster.
+- **Models** are set in `configure-assistant.php`: one each for text, images, dictation and reading aloud. Requests, including attached files, leave the cluster.
+- **No data retention:** text requests demand a provider that neither stores nor trains on the data. The connector cannot demand that for images and speech, so those models are ones that OpenRouter offers only through providers without retention. Check this again when a model changes (the two URLs are in the file).
+- **Limits:** changing an image failed for files of 1.5 MB and more and worked at 0.7 MB (2027-01-01, two different models), so shrink photos first. Subtitles are switched off, because OpenRouter returns none.
 - **Workers:** a task waits in the database until a worker takes it. The cron job would do that only every five minutes, so `assistant-worker.yaml` runs `occ taskprocessing:worker` (not `background-job:worker`, which the manual named before 32.0.7). Each pod handles one task at a time; raise `replicas` if tasks queue up.
-- A worker keeps the settings it started with and is replaced every five minutes, so a changed setting needs up to that long.
+- A worker knows only the apps and settings it started with and is replaced every minute, so a change needs up to that long.
 - The image in `assistant-worker.yaml` has to match the one in `helmrelease.yaml`.
 - Look at tasks: `php occ taskprocessing:task:list` (status 1 = waiting, 3 = done, 4 = failed) and `php occ taskprocessing:task:get <id>`.
 
