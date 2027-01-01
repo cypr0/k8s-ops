@@ -1,0 +1,248 @@
+---
+# Pod Security Standards (CIS 5.2.2–5.2.13), reports only, for the daily ISMS
+# measurement. The policies that block are in
+# validatingpolicy-pod-security-enforced.yaml.
+#
+# CEL has no built-in podSecurity check, so the variables below spell out every
+# control of k8s.io/pod-security-admission v1.35+. This is their only copy:
+# kustomization.yaml puts them into all policies that carry the label
+# k8s-ops/pod-security-variables. A Kubernetes release that changes a control
+# needs a change here; the API server's own PodSecurity admission follows on
+# its own.
+#
+# The ISMS collector reads the controls out of the message ("Forbidden reason:
+# <name>, field error list: [...]"). The names and this form must stay.
+#
+# Namespace exemptions mirror the ones in talos/patches/control-plane/10-cluster.yaml.tpl:
+# these namespaces run privileged, hostNetwork or hostPath workloads (Cilium,
+# csi-driver-nfs, Falco, node-exporter, fluent-bit, spegel).
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: pod-security-baseline
+  annotations:
+    k8s-ops/report-as: pod-security-baseline/baseline
+spec:
+  validationActions:
+    - Audit
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: true
+  # Pods only, no Deployments or CronJobs: the label selectors of the old
+  # ClusterPolicy had the same effect.
+  autogen:
+    podControllers:
+      controllers: []
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - kube-system
+            - falco
+            - monitoring
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - pods
+  variables:
+    # The pod or pod template under review; on an update the old one follows.
+    - name: pods
+      expression: >-
+        ([object] + (request.operation == 'UPDATE' ? [oldObject] : []))
+        .map(o, o.kind == 'Pod' ? o : o.kind == 'CronJob' ? o.spec.jobTemplate.spec.template : o.spec.template)
+        .map(t, {
+          'spec': t.spec,
+          'annotations': t.?metadata.?annotations.orValue({}),
+          'containers': t.spec.?initContainers.orValue([]) + t.spec.containers + t.spec.?ephemeralContainers.orValue([])
+        })
+    # Name of the control -> where it is violated
+    - name: baseline
+      expression: >-
+        variables.pods.map(p, {
+          'host namespaces':
+            ['hostNetwork', 'hostPID', 'hostIPC'].filter(f, p.spec[?f].orValue(false)).map(f, 'spec.' + f),
+          'privileged':
+            p.containers.filter(c, c.?securityContext.?privileged.orValue(false)).map(c, string(c.name)),
+          'non-default capabilities':
+            p.containers.filter(c, c.?securityContext.?capabilities.?add.orValue([]).exists(a, !(a in [
+              'AUDIT_WRITE', 'CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'FSETID', 'KILL', 'MKNOD', 'NET_BIND_SERVICE',
+              'SETFCAP', 'SETGID', 'SETPCAP', 'SETUID', 'SYS_CHROOT'
+            ]))).map(c, string(c.name)),
+          'hostPath volumes':
+            p.spec.?volumes.orValue([]).filter(v, has(v.hostPath)).map(v, string(v.name)),
+          'hostPort':
+            p.containers.filter(c, c.?ports.orValue([]).exists(x, x.?hostPort.orValue(0) != 0)).map(c, string(c.name)),
+          'probe or lifecycle host':
+            p.containers.filter(c,
+              [c.?livenessProbe, c.?readinessProbe, c.?startupProbe, c.?lifecycle.?postStart, c.?lifecycle.?preStop]
+              .exists(h, h.?httpGet.?host.orValue('') != '' || h.?tcpSocket.?host.orValue('') != '')
+            ).map(c, string(c.name)),
+          'forbidden AppArmor profile':
+            (p.spec.?securityContext.?appArmorProfile.?type.orValue('RuntimeDefault') in ['RuntimeDefault', 'Localhost'] ? [] : ['pod'])
+            + p.containers.filter(c, !(c.?securityContext.?appArmorProfile.?type.orValue('RuntimeDefault') in ['RuntimeDefault', 'Localhost']))
+              .map(c, string(c.name))
+            + p.annotations.filter(k, k.startsWith('container.apparmor.security.beta.kubernetes.io/')
+                && !(p.annotations[k] in ['', 'runtime/default']) && !p.annotations[k].startsWith('localhost/'))
+              .map(k, string(k)),
+          'seLinuxOptions':
+            (p.spec.?securityContext.?seLinuxOptions.?type.orValue('') in ['', 'container_t', 'container_init_t', 'container_kvm_t', 'container_engine_t']
+              && p.spec.?securityContext.?seLinuxOptions.?user.orValue('') == ''
+              && p.spec.?securityContext.?seLinuxOptions.?role.orValue('') == '' ? [] : ['pod'])
+            + p.containers.filter(c,
+                !(c.?securityContext.?seLinuxOptions.?type.orValue('') in ['', 'container_t', 'container_init_t', 'container_kvm_t', 'container_engine_t'])
+                || c.?securityContext.?seLinuxOptions.?user.orValue('') != ''
+                || c.?securityContext.?seLinuxOptions.?role.orValue('') != ''
+              ).map(c, string(c.name)),
+          'procMount':
+            p.spec.?hostUsers.orValue(true) ?
+            p.containers.filter(c, c.?securityContext.?procMount.orValue('Default') != 'Default').map(c, string(c.name)) : [],
+          'seccompProfile':
+            (p.spec.?securityContext.?seccompProfile.?type.orValue('RuntimeDefault') in ['RuntimeDefault', 'Localhost'] ? [] : ['pod'])
+            + p.containers.filter(c, !(c.?securityContext.?seccompProfile.?type.orValue('RuntimeDefault') in ['RuntimeDefault', 'Localhost']))
+              .map(c, string(c.name)),
+          'forbidden sysctls':
+            p.spec.?securityContext.?sysctls.orValue([]).filter(s, !(s.name in [
+              'kernel.shm_rmid_forced', 'net.ipv4.ip_local_port_range', 'net.ipv4.tcp_syncookies',
+              'net.ipv4.ping_group_range', 'net.ipv4.ip_unprivileged_port_start', 'net.ipv4.ip_local_reserved_ports',
+              'net.ipv4.tcp_keepalive_time', 'net.ipv4.tcp_fin_timeout', 'net.ipv4.tcp_keepalive_intvl',
+              'net.ipv4.tcp_keepalive_probes', 'net.ipv4.tcp_rmem', 'net.ipv4.tcp_wmem'
+            ])).map(s, string(s.name)),
+          'hostProcess':
+            (p.spec.?securityContext.?windowsOptions.?hostProcess.orValue(false) ? ['pod'] : [])
+            + p.containers.filter(c, c.?securityContext.?windowsOptions.?hostProcess.orValue(false)).map(c, string(c.name))
+        })
+    # What the restricted profile adds to or tightens in the baseline
+    - name: restricted
+      expression: >-
+        variables.pods.map(p, {
+          'procMount':
+            p.containers.filter(c, c.?securityContext.?procMount.orValue('Default') != 'Default').map(c, string(c.name)),
+          'restricted volume types':
+            p.spec.?volumes.orValue([]).filter(v, ![
+              'configMap', 'csi', 'downwardAPI', 'emptyDir', 'ephemeral', 'image', 'persistentVolumeClaim', 'projected', 'secret'
+            ].exists(t, t in v)).map(v, string(v.name)),
+          'allowPrivilegeEscalation != false':
+            p.spec.?os.?name.orValue('') == 'windows' ? [] :
+            p.containers.filter(c, c.?securityContext.?allowPrivilegeEscalation.orValue(true)).map(c, string(c.name)),
+          'runAsNonRoot != true':
+            !p.spec.?hostUsers.orValue(true) ? [] :
+            (p.spec.?securityContext.?runAsNonRoot.orValue(true) ? [] : ['pod'])
+            + p.containers.filter(c, !c.?securityContext.?runAsNonRoot.orValue(
+                p.spec.?securityContext.?runAsNonRoot.orValue(false))).map(c, string(c.name)),
+          'runAsUser=0':
+            !p.spec.?hostUsers.orValue(true) ? [] :
+            (p.spec.?securityContext.?runAsUser.orValue(1) == 0 ? ['pod'] : [])
+            + p.containers.filter(c, c.?securityContext.?runAsUser.orValue(1) == 0).map(c, string(c.name)),
+          'unrestricted capabilities':
+            p.spec.?os.?name.orValue('') == 'windows' ? [] :
+            p.containers.filter(c,
+              !('ALL' in c.?securityContext.?capabilities.?drop.orValue([]))
+              || c.?securityContext.?capabilities.?add.orValue([]).exists(a, a != 'NET_BIND_SERVICE')
+            ).map(c, string(c.name)),
+          'seccompProfile':
+            p.spec.?os.?name.orValue('') == 'windows' ? [] :
+            (p.spec.?securityContext.?seccompProfile.?type.orValue('RuntimeDefault') in ['RuntimeDefault', 'Localhost'] ? [] : ['pod'])
+            + p.containers.filter(c, !(c.?securityContext.?seccompProfile.?type.orValue(
+                p.spec.?securityContext.?seccompProfile.?type.orValue('')) in ['RuntimeDefault', 'Localhost'])).map(c, string(c.name))
+        })
+    - name: controls
+      expression: >-
+        ['host namespaces', 'privileged', 'non-default capabilities', 'hostPath volumes', 'hostPort',
+        'probe or lifecycle host', 'forbidden AppArmor profile', 'seLinuxOptions', 'procMount', 'seccompProfile',
+        'forbidden sysctls', 'hostProcess', 'restricted volume types', 'allowPrivilegeEscalation != false',
+        'runAsNonRoot != true', 'runAsUser=0', 'unrestricted capabilities']
+    # Violated controls, new pod first, then the old one
+    - name: baselineViolations
+      expression: >-
+        variables.baseline.map(b, variables.controls.filter(k, k in b && b[k].size() > 0))
+    - name: restrictedViolations
+      expression: >-
+        variables.pods.size() == 1 ?
+        [variables.controls.filter(k,
+          (k in variables.baseline[0] && variables.baseline[0][k].size() > 0)
+          || (k in variables.restricted[0] && variables.restricted[0][k].size() > 0))] :
+        [0, 1].map(i, variables.controls.filter(k,
+          (k in variables.baseline[i] && variables.baseline[i][k].size() > 0)
+          || (k in variables.restricted[i] && variables.restricted[i][k].size() > 0)))
+  validations:
+    - expression: variables.baselineViolations[0].size() == 0
+      messageExpression: >-
+        'It violates PodSecurity "baseline:latest": ' + variables.baselineViolations[0].map(k,
+        '(Forbidden reason: ' + k + ', field error list: [' + variables.baseline[0][k].join(', ') + '])').join('')
+---
+# Restricted is the CIS Level 2 target (root containers,
+# allowPrivilegeEscalation, capabilities: CIS 5.2.6–5.2.9, 5.6.2). Kept separate
+# from baseline so that reports tell "must fix" from "aspirational".
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: pod-security-restricted
+  labels:
+    k8s-ops/pod-security-variables: "true"
+  annotations:
+    k8s-ops/report-as: pod-security-restricted/restricted
+spec:
+  validationActions:
+    - Audit
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - kube-system
+            - falco
+            - monitoring
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - pods
+      - apiGroups:
+          - apps
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - daemonsets
+          - deployments
+          - replicasets
+          - statefulsets
+      - apiGroups:
+          - batch
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - cronjobs
+          - jobs
+  variables: []
+  validations:
+    - expression: variables.restrictedViolations[0].size() == 0
+      messageExpression: >-
+        'It violates PodSecurity "restricted:latest": ' + variables.restrictedViolations[0].map(k,
+        '(Forbidden reason: ' + k + ', field error list: ['
+        + (k in variables.restricted[0] && variables.restricted[0][k].size() > 0 ? variables.restricted[0][k] : variables.baseline[0][k]).join(', ')
+        + '])').join('')

@@ -17,3 +17,26 @@ resources:
   - ./clusterpolicy-image-provenance.yaml
   - ./clusterpolicy-default-namespace.yaml
   - ./clusterpolicy-security-context-required.yaml
+  - ./validatingpolicy-pod-security.yaml
+  - ./validatingpolicy-pod-security-enforced.yaml
+  - ./validatingpolicy-rbac-cluster-admin.yaml
+  - ./validatingpolicy-rbac-least-privilege.yaml
+  - ./validatingpolicy-default-serviceaccount.yaml
+  - ./validatingpolicy-token-automount.yaml
+  - ./validatingpolicy-network-policy-required.yaml
+  - ./validatingpolicy-secrets-as-files.yaml
+  - ./validatingpolicy-image-provenance.yaml
+  - ./validatingpolicy-default-namespace.yaml
+  - ./validatingpolicy-security-context-required.yaml
+# The Pod Security controls are written once, in pod-security-baseline.
+replacements:
+  - source:
+      kind: ValidatingPolicy
+      name: pod-security-baseline
+      fieldPath: spec.variables
+    targets:
+      - select:
+          kind: ValidatingPolicy
+          labelSelector: k8s-ops/pod-security-variables=true
+        fieldPaths:
+          - spec.variables

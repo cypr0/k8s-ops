@@ -89,6 +89,13 @@ rules:
       - "get"
       - "list"
   - apiGroups:
+      - "policies.kyverno.io"
+    resources:
+      - "validatingpolicies"
+    verbs:
+      - "get"
+      - "list"
+  - apiGroups:
       - "wgpolicyk8s.io"
     resources:
       - "policyreports"

@@ -1,0 +1,48 @@
+---
+# CIS 5.5.1 — Configure Image Provenance using ImagePolicyWebhook admission
+# controller (or equivalent). Talos doesn't expose ImagePolicyWebhook
+# config, so this uses Kyverno as the substitute admission gate: audits any
+# container image pulled from a registry outside a known allow-list, as a
+# first step before real signature verification.
+#
+# Full image signing (Kyverno verifyImages + cosign) is a bigger follow-on
+# item requiring a signing/attestation pipeline — not in scope here, see
+# project memory project_cis_benchmark_review item 11-15.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: restrict-image-registries
+  annotations:
+    k8s-ops/report-as: restrict-image-registries/allowed-registries
+spec:
+  validationActions:
+    - Audit
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - pods
+  validations:
+    # Heuristic: an image with no "/" (e.g. "nginx:1.25") or whose first
+    # segment has no "." or ":" (e.g. "bitnami/postgresql") is an implicit
+    # Docker Hub reference and allowed. Anything else must come from one of the
+    # listed registries: public ones, Google's mirror of Docker Hub, and four
+    # vendors who publish the image their chart uses there.
+    - expression: >-
+        (object.spec.containers + object.spec.?initContainers.orValue([]) + object.spec.?ephemeralContainers.orValue([])).all(c,
+          !c.image.contains('/')
+          || !(c.image.split('/')[0].contains('.') || c.image.split('/')[0].contains(':'))
+          || c.image.split('/')[0] in [
+            'docker.io', 'ghcr.io', 'quay.io', 'registry.k8s.io', 'gcr.io', 'mirror.gcr.io', 'lscr.io',
+            'reg.kyverno.io', 'docker.elastic.co', 'docker.dragonflydb.io', 'cr.fluentbit.io'])
+      message: "CIS 5.5.1: container image is pulled from a registry outside the allow-list (Docker Hub, ghcr.io, quay.io, registry.k8s.io, gcr.io, mirror.gcr.io, lscr.io and the vendor registries of Kyverno, Elastic, Dragonfly and Fluent Bit)."

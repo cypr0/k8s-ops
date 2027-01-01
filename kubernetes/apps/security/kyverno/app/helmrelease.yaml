@@ -30,6 +30,12 @@ spec:
     features:
       forceFailurePolicyIgnore:
         enabled: true
+      # A ValidatingPolicy is compiled again for every object in a scan: about
+      # 15 CPU minutes for the whole cluster. Changed objects are scanned at
+      # once anyway. Keep this below 3h, the age at which the ISMS measurement
+      # treats the reports as stale.
+      backgroundScan:
+        backgroundScanInterval: 2h
 
     # Control-plane nodes here run kube-apiserver + etcd + controller-manager
     # + scheduler on 4GB of RAM each, with basically no headroom (confirmed

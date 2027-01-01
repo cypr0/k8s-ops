@@ -1,0 +1,45 @@
+---
+# CIS 5.1.1 — Ensure that the cluster-admin role is only used where required.
+# Audit-only: flags any new ClusterRoleBinding to cluster-admin whose subject
+# isn't already known-good, without blocking anything yet.
+#
+# Allow-list verified via live RBAC audit (2026-07-04, see project memory
+# project_cis_benchmark_review): the Talos break-glass admin cert
+# (system:masters, not a real Subject Kyverno can match) plus the three Flux
+# controller ServiceAccounts, which legitimately need cluster-admin to
+# reconcile arbitrary cluster-scoped resources across all app-groups.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: restrict-cluster-admin-binding
+  annotations:
+    k8s-ops/report-as: restrict-cluster-admin-binding/cluster-admin-subject-allowlist
+spec:
+  validationActions:
+    - Audit
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - rbac.authorization.k8s.io
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - clusterrolebindings
+  matchConditions:
+    - name: binds-cluster-admin
+      expression: object.roleRef.name == 'cluster-admin'
+  validations:
+    - expression: >-
+        !has(object.subjects) || object.subjects == null || object.subjects.all(s,
+        s.kind == 'ServiceAccount' && s.name in ['kustomize-controller', 'helm-controller', 'flux-operator'])
+      message: >-
+        ClusterRoleBinding to cluster-admin is restricted to the Flux
+        controller ServiceAccounts (CIS 5.1.1). If this is intentional,
+        confirm with the cluster owner before merging.
