@@ -9,11 +9,15 @@ resources:
   - ./httproute.yaml
   - ./pvc.yaml
   - ./post-install-job.yaml
+  - ./assistant-worker.yaml
   - ./ciliumnetworkpolicy.yaml
 configMapGenerator:
   - name: nextcloud-nginx-main
     files:
       - nginx.conf
+  - name: nextcloud-assistant-config
+    files:
+      - configure-assistant.php
 # The HelmRelease refers to it by name. Restart the pod after a change.
 generatorOptions:
   disableNameSuffixHash: true

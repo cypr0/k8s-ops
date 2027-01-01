@@ -19,6 +19,8 @@ File sync/share and groupware (calendar, contacts, mail) for personal/household 
 | `kubernetes/apps/nextcloud/nextcloud/app/httproute.yaml` | Dual-gateway routing (see Routing) |
 | `kubernetes/apps/nextcloud/nextcloud/app/ciliumnetworkpolicy.yaml` | Ingress allow-list: envoy, same-namespace siblings, Gatus, Open WebUI, n8n |
 | `kubernetes/apps/nextcloud/nextcloud/app/post-install-job.yaml` | Setup Job: enables apps and writes OIDC, Collabora, ClamAV, Whiteboard and full-text-search settings; re-run regularly (see Known quirks) |
+| `kubernetes/apps/nextcloud/nextcloud/app/configure-assistant.php` | Connects Nextcloud Assistant to OpenRouter; run by the setup Job |
+| `kubernetes/apps/nextcloud/nextcloud/app/assistant-worker.yaml` | Deployment with the workers that run the AI tasks |
 | `kubernetes/apps/nextcloud/nextcloud/app/pvc.yaml` | `nextcloud-pvc` (app/config) + `nextcloud-data-pvc` (user data) |
 
 ## Secrets
@@ -26,6 +28,7 @@ File sync/share and groupware (calendar, contacts, mail) for personal/household 
 | --- | --- | --- |
 | `nextcloud-env` → `nextcloud-credentials` | `nextcloud` + `dragonfly` + `mailu` items — admin creds, SMTP login, Dragonfly password, OIDC client id/secret | Nextcloud container env, `existingSecret` admin bootstrap |
 | `nextcloud-postgres` → `nextcloud-postgres-credentials` | postgres host/db/user/password | `externalDatabase` block |
+| `nextcloud-openrouter` | `openrouter` item, field `OPENROUTER_NEXTCLOUD_API_KEY` | Setup Job (`configure-assistant.php`) |
 
 ## Routing & access
 - **Dual-gateway HTTPRoute**, same pattern as Authentik: `cloud.${SECRET_DOMAIN}` is attached to both `envoy-external` (public) and `envoy-internal`. The internal attachment exists specifically for Collabora's WOPI `CheckFileInfo` server-to-server callback — over the public Cloudflare hairpin, Nextcloud saw the connection arrive from Cloudflare's edge IP, which `richdocuments`' `wopi_allowlist` (RFC1918-only) rejected with a 403 ("Unauthorised WOPI host"). CoreDNS's split-horizon `hosts` rule resolves `cloud.${SECRET_DOMAIN}` in-cluster to the internal gateway ClusterIP so the connection lands inside the pod CIDR instead.
@@ -35,6 +38,14 @@ File sync/share and groupware (calendar, contacts, mail) for personal/household 
 
 ## Storage
 Two PVCs (`persistence.existingClaim`/`nextcloudData.existingClaim` in `helmrelease.yaml`): `nextcloud-pvc` (app root/config/custom_apps) and `nextcloud-data-pvc` (user files). The pod has no `fsGroup` (removed after rendering, see `helmrelease.yaml`): on zfs-nfs it made the kubelet chown all ~49k files on every start, 5.5 minutes before the containers could start; every writing container runs as uid/gid 82 and the files belong to 82. Both are backed up: the `nextcloud` namespace is in the Velero schedules (`kubernetes/apps/velero/schedules/`) and in the weekly restore test (`docs/apps/velero.md`).
+
+## Assistant (AI)
+- Apps `assistant` (interface) and `integration_openai` (connector), installed by the setup Job. The connector talks to OpenRouter with a key of its own, which has a monthly limit there.
+- **Text only, one model** (`text_models` in `configure-assistant.php`). Every request demands a provider that neither stores nor trains on the data. Requests, including attached files, still leave the cluster.
+- **Workers:** a task waits in the database until a worker takes it. The cron job would do that only every five minutes, so `assistant-worker.yaml` runs `occ taskprocessing:worker` (not `background-job:worker`, which the manual named before 32.0.7). Each pod handles one task at a time; raise `replicas` if tasks queue up.
+- A worker keeps the settings it started with and is replaced every five minutes, so a changed setting needs up to that long.
+- The image in `assistant-worker.yaml` has to match the one in `helmrelease.yaml`.
+- Look at tasks: `php occ taskprocessing:task:list` (status 1 = waiting, 3 = done, 4 = failed) and `php occ taskprocessing:task:get <id>`.
 
 ## Known quirks
 - **Two ownership-fixing init containers, for different reasons.** `validate-subpaths` (best-effort `chown`/`chmod`, `|| echo WARN` — never fatal) checks all the chart's various subPath mounts exist and are owned correctly; `fix-data-permissions` does the same specifically for the data PVC, but **without** the best-effort guard (`chown`/`chmod` run unguarded). Given this session's own hermes-agent incident (`docs/incidents/2026-08-16-hermes-agent-restore-pvc-chown-permission-denied.md`) confirmed that a long-lived NFS-backed mount can reject `chown` outright even under `CAP_CHOWN`, `fix-data-permissions` here carries the same latent risk if `nextcloud-data-pvc` is ever restored from backup or otherwise becomes a long-lived mount past its first provisioning — worth hardening the same way if it's ever hit.

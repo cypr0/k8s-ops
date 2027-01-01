@@ -4,6 +4,9 @@ kind: Job
 metadata:
   name: nextcloud-post-install
   namespace: nextcloud
+  annotations:
+    # A Job cannot be changed: without this an edit fails until the TTL is over.
+    kustomize.toolkit.fluxcd.io/force: enabled
 spec:
   ttlSecondsAfterFinished: 600
   backoffLimit: 5
@@ -60,7 +63,8 @@ spec:
 
               for app in user_oidc richdocuments whiteboard files_antivirus \
                          deck tables forms groupfolders \
-                         fulltextsearch fulltextsearch_elasticsearch files_fulltextsearch; do
+                         fulltextsearch fulltextsearch_elasticsearch files_fulltextsearch \
+                         assistant integration_openai; do
                 if php /var/www/html/occ app:enable --no-interaction "$${app}" 2>/dev/null; then
                   echo "  enabled: $${app}"; continue
                 fi
@@ -109,10 +113,16 @@ spec:
               php /var/www/html/occ config:app:set fulltextsearch_elasticsearch elastic_index --value="nextcloud"
               php /var/www/html/occ fulltextsearch:index < /dev/null || echo "  initial index skipped/failed (will run via cron)"
 
+              echo "Configuring Assistant (OpenRouter)..."
+              php /scripts/configure-assistant.php
+
               echo "Post-install configuration complete."
           volumeMounts:
             - name: secrets
               mountPath: /secrets
+              readOnly: true
+            - name: scripts
+              mountPath: /scripts
               readOnly: true
             - name: nextcloud-main
               mountPath: /var/www
@@ -148,6 +158,14 @@ spec:
                   items:
                     - key: WHITEBOARD_JWT_SECRET_KEY
                       path: WHITEBOARD_JWT_SECRET_KEY
+              - secret:
+                  name: nextcloud-openrouter
+                  items:
+                    - key: OPENROUTER_API_KEY
+                      path: OPENROUTER_API_KEY
+        - name: scripts
+          configMap:
+            name: nextcloud-assistant-config
         - name: nextcloud-main
           persistentVolumeClaim:
             claimName: nextcloud-pvc
