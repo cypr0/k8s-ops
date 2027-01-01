@@ -1,0 +1,59 @@
+---
+# CIS 5.6.2 / 4.2.14: every pod names the RuntimeDefault seccomp profile. Only
+# fills in the field if it is missing: pods that set their own profile are left
+# alone.
+#
+# The ClusterPolicy of this name never did that. Its anchor asked for a missing
+# securityContext, but the API server puts an empty one into every pod first.
+#
+# Same namespace exemptions as the pod-security policies: Falco needs
+# unrestricted syscall access for its eBPF probe, Cilium/csi-driver-nfs need
+# host-level access.
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
+metadata:
+  name: add-default-seccomp
+spec:
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: false
+  # Pods only and only when they are created: a pod's spec and a Job's template
+  # cannot change later, and a change in a Deployment would fight with Flux.
+  autogen:
+    podControllers:
+      controllers: []
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - kube-system
+            - falco
+            - monitoring
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+        resources:
+          - pods
+  matchConditions:
+    - name: has-no-seccomp-profile
+      expression: "!object.spec.?securityContext.?seccompProfile.hasValue()"
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >-
+          Object{
+            spec: Object.spec{
+              securityContext: Object.spec.securityContext{
+                seccompProfile: Object.spec.securityContext.seccompProfile{
+                  type: "RuntimeDefault"
+                }
+              }
+            }
+          }

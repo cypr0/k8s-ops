@@ -19,7 +19,7 @@ metadata:
     k8s-ops/report-as: require-security-context/container-security-context-present
 spec:
   validationActions:
-    - Audit
+    - Deny
   failurePolicy: Ignore
   evaluation:
     background:
