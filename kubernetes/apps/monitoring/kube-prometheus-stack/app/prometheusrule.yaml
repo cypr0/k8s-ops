@@ -89,6 +89,16 @@ spec:
           for: 15m
           labels:
             severity: critical
+        # The longest regular gap is 12h (20:00 to 08:00, the daily backup is in
+        # between). One lost run is at most 18h, so this fires from two in a row.
+        - alert: VeleroBackupStaleInterim
+          annotations:
+            description: 'No successful backup from the interim Velero schedule for over 20h. It runs at 08:00, 14:00 and 20:00 UTC and is not retried. The daily backup may still be fine, so files are at most a day old.'
+            summary: The Velero backups during the day are overdue.
+          expr: time() - velero_backup_last_successful_timestamp{schedule="interim"} > 72000
+          for: 15m
+          labels:
+            severity: warning
         - alert: VeleroBackupStaleWeekly
           annotations:
             description: 'No successful backup from the weekly Velero schedule for over 9d. Expected interval is 7d.'
