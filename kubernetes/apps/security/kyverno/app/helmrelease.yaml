@@ -9,11 +9,10 @@ spec:
   chart:
     spec:
       chart: kyverno
-      version: "3.8.1"
+      version: "3.9.2"
       sourceRef:
         kind: HelmRepository
         name: kyverno
-        namespace: kyverno
   maxHistory: 2
   install:
     remediation:
