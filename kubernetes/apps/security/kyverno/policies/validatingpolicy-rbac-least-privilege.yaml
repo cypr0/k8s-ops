@@ -1,0 +1,129 @@
+---
+# CIS 5.1.2, 5.1.3, 5.1.4, 5.1.8, 5.1.9, 5.1.10, 5.1.11, 5.1.12, 5.1.13.
+# Audit-only: flags new/changed Role and ClusterRole objects that grant
+# wildcard access, or specific sensitive resource/verb combinations the
+# benchmark calls out individually. Heuristic per-rule check (each condition
+# is evaluated against a single `rules[]` entry, not across the whole
+# Role/ClusterRole), so a legitimate role split across multiple narrow rules
+# won't false-positive just because the role as a whole touches several
+# sensitive areas.
+#
+# 5.1.7 (avoid system:masters) is intentionally not covered here — that
+# group is only ever bound via the Talos break-glass admin client
+# certificate, not a Kubernetes object Kyverno can see. Already live-audited,
+# see project memory project_cis_benchmark_review.
+#
+# One policy per check: a ValidatingPolicy reports only its first failure.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: restrict-rbac-wildcards
+  annotations:
+    k8s-ops/report-as: restrict-rbac-least-privilege/no-wildcards
+spec:
+  validationActions:
+    - Audit
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - rbac.authorization.k8s.io
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - clusterroles
+          - roles
+  variables:
+    # An aggregated ClusterRole can have no rules at all.
+    - name: rules
+      expression: "has(object.rules) && object.rules != null ? object.rules : []"
+  validations:
+    - expression: >-
+        !variables.rules.exists(r, '*' in r.?resources.orValue([]) || '*' in r.?verbs.orValue([]) || '*' in r.?apiGroups.orValue([]))
+      message: "CIS 5.1.3: Role/ClusterRole should not use wildcards in resources, verbs or apiGroups."
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: restrict-rbac-escalation
+  annotations:
+    k8s-ops/report-as: restrict-rbac-least-privilege/no-bind-impersonate-escalate
+spec:
+  validationActions:
+    - Audit
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - rbac.authorization.k8s.io
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - clusterroles
+          - roles
+  variables:
+    # An aggregated ClusterRole can have no rules at all.
+    - name: rules
+      expression: "has(object.rules) && object.rules != null ? object.rules : []"
+  validations:
+    - expression: >-
+        !variables.rules.exists(r, r.?verbs.orValue([]).exists(v, v in ['bind', 'impersonate', 'escalate']))
+      message: "CIS 5.1.8: Role/ClusterRole should not grant bind, impersonate or escalate verbs."
+---
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: restrict-rbac-sensitive-resources
+  annotations:
+    k8s-ops/report-as: restrict-rbac-least-privilege/no-sensitive-resource-access
+spec:
+  validationActions:
+    - Audit
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - rbac.authorization.k8s.io
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - clusterroles
+          - roles
+  variables:
+    # An aggregated ClusterRole can have no rules at all.
+    - name: rules
+      expression: "has(object.rules) && object.rules != null ? object.rules : []"
+  validations:
+    - expression: >-
+        !variables.rules.exists(r,
+          ('secrets' in r.?resources.orValue([]) && r.?verbs.orValue([]).exists(v, v in ['get', 'list', 'watch']))
+          || ('pods' in r.?resources.orValue([]) && 'create' in r.?verbs.orValue([]))
+          || ('persistentvolumes' in r.?resources.orValue([]) && 'create' in r.?verbs.orValue([]))
+          || 'nodes/proxy' in r.?resources.orValue([])
+          || ('certificatesigningrequests/approval' in r.?resources.orValue([]) && 'update' in r.?verbs.orValue([]))
+          || (r.?resources.orValue([]).exists(x, x in ['validatingwebhookconfigurations', 'mutatingwebhookconfigurations'])
+            && r.?verbs.orValue([]).exists(v, v in ['create', 'update', 'patch', 'delete']))
+          || ('serviceaccounts/token' in r.?resources.orValue([]) && 'create' in r.?verbs.orValue([])))
+      message: >-
+        CIS 5.1.2/5.1.4/5.1.9/5.1.10/5.1.11/5.1.12/5.1.13: Role/ClusterRole
+        grants access to a sensitive resource/verb combination (secrets
+        read, pod/persistentvolume create, nodes/proxy, CSR approval,
+        webhook config mutation, or serviceaccount token creation).

@@ -59,6 +59,15 @@ None. Stateless; findings live as `PolicyReport`/`ClusterPolicyReport` custom re
 
 **`falco` and `velero` (CIS 5.2.1):** four extra rules in `pod-security-baseline` (`*-enforced`) apply the baseline to both namespaces, although their namespace label is `privileged`. Only `falco` (host paths, capabilities), `node-agent` and the short-lived pods Velero starts per volume (labels `velero.io/pod-volume-backup` and `velero.io/pod-volume-restore`; host paths) are excused, and only from those controls. The per-volume pods were missing at first, and all volume backups of 2026-12-30 failed: such pods exist only while a backup or restore runs, so clean reports do not cover them. These four rules block (`failureAction: Enforce`); everything else in the policy only reports.
 
+## Move to ValidatingPolicy
+Kyverno 1.20 no longer enforces `ClusterPolicy`, and its chart refuses the upgrade while such objects exist. The `validatingpolicy-*.yaml` files hold the same rules as `policies.kyverno.io` objects, and replace the old ones in three steps, so that blocking never lapses:
+
+1. The new policies report next to the old ones (`validationActions: [Audit]`).
+2. The new policies that block get `[Deny]`. The old ones still block too.
+3. The old policies go, once the ISMS collector reads the new ones.
+
+Checked on 2027-01-01 with the Kyverno CLI 1.19.2: old and new policies give the same result, and the same Pod Security reasons, for all 727 live objects and 596 test objects.
+
 ## Known quirks
 - **Fails open cluster-wide by design.** `features.forceFailurePolicyIgnore.enabled: true` means an unreachable webhook never blocks resource creation.
 - **Kept off control-plane nodes entirely.** All four controllers use `nodeAffinity` excluding `node-role.kubernetes.io/control-plane`. The inline comment states this is because CP nodes have "basically no headroom (confirmed live: the Talos OOM controller was killing cgroups on a CP node during rollout)" — fixed in commit `99800b4`, same pattern as Falco.

@@ -1,0 +1,234 @@
+---
+# The blocking half of the pod checks (CIS Kubernetes 5.2, 5.6.2, 5.6.3).
+# validatingpolicy-pod-security.yaml reports on every pod, deviations included,
+# and the daily ISMS measurement reads those reports. These policies refuse any
+# pod that is not a listed deviation. Their variables come from there, through
+# kustomization.yaml.
+#
+# An update of something that already violated the rule before passes: a pod
+# from before the policy can still lose a finalizer and end.
+#
+# A refused pod shows up as an event of its ReplicaSet or Job and raises the
+# alert KyvernoPodBlocked. Kyverno's webhook fails open, so an outage of Kyverno
+# does not stop pods.
+#
+# Namespaces without a check here:
+#   kube-system, falco, monitoring   need the host, as in the reporting policies;
+#                                    falco has its own blocking policy below
+#   velero                           (baseline) has its own blocking policy below
+#   *-restore-test, *-rt-probe       copies of live apps, deleted after the test
+#   isms-psa-probe                   the measurement tries bad pods there
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: pod-security-baseline-enforced
+  labels:
+    k8s-ops/pod-security-variables: "true"
+  annotations:
+    k8s-ops/report-as: pod-security-baseline-enforced/baseline-enforced
+spec:
+  validationActions:
+    - Audit
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - kube-system
+            - falco
+            - monitoring
+            - velero
+            - isms-psa-probe
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - pods
+          - pods/ephemeralcontainers
+      - apiGroups:
+          - apps
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - daemonsets
+          - deployments
+          - replicasets
+          - statefulsets
+      - apiGroups:
+          - batch
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - cronjobs
+          - jobs
+  matchConditions:
+    - name: not-a-restore-test
+      expression: "!request.namespace.endsWith('-restore-test') && !request.namespace.endsWith('-rt-probe')"
+  variables: []
+  validations:
+    - expression: >-
+        variables.baselineViolations[0].size() == 0
+        || (variables.baselineViolations.size() > 1 && variables.baselineViolations[1].size() > 0)
+      messageExpression: >-
+        'It violates PodSecurity "baseline:latest": ' + variables.baselineViolations[0].map(k,
+        '(Forbidden reason: ' + k + ', field error list: [' + variables.baseline[0][k].join(', ') + '])').join('')
+---
+# falco and velero carry the namespace label "privileged" because one DaemonSet
+# in each needs the host. This policy puts the baseline back for everything else
+# there, and for those two DaemonSets for every control but the ones they need
+# (CIS 5.2.1):
+#   falco                        hostPath; BPF, PERFMON, SYS_PTRACE, SYS_RESOURCE
+#   node-agent, and the pods     hostPath: they read the volume through the
+#   Velero starts per volume     kubelet's directory. Without them here every
+#                                volume backup fails (2026-12-30).
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: pod-security-host-agents-enforced
+  labels:
+    k8s-ops/pod-security-variables: "true"
+  annotations:
+    k8s-ops/report-as: pod-security-baseline/host-agents-enforced
+spec:
+  validationActions:
+    - Audit
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+            - falco
+            - velero
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - pods
+          - pods/ephemeralcontainers
+  variables: []
+  validations:
+    - expression: >-
+        variables.baselineViolations[0].all(k, k in (
+          request.namespace == 'falco' && object.metadata.?labels[?'app.kubernetes.io/name'].orValue('') == 'falco' ?
+            ['hostPath volumes', 'non-default capabilities'] :
+          request.namespace == 'velero' && (
+            object.metadata.?labels[?'name'].orValue('') == 'node-agent'
+            || 'velero.io/pod-volume-backup' in object.metadata.?labels.orValue({})
+            || 'velero.io/pod-volume-restore' in object.metadata.?labels.orValue({})) ?
+            ['hostPath volumes'] :
+          []))
+        || (variables.baselineViolations.size() > 1 && variables.baselineViolations[1].exists(k, !(k in (
+          request.namespace == 'falco' && oldObject.metadata.?labels[?'app.kubernetes.io/name'].orValue('') == 'falco' ?
+            ['hostPath volumes', 'non-default capabilities'] :
+          request.namespace == 'velero' && (
+            oldObject.metadata.?labels[?'name'].orValue('') == 'node-agent'
+            || 'velero.io/pod-volume-backup' in oldObject.metadata.?labels.orValue({})
+            || 'velero.io/pod-volume-restore' in oldObject.metadata.?labels.orValue({})) ?
+            ['hostPath volumes'] :
+          []))))
+      messageExpression: >-
+        'It violates PodSecurity "baseline:latest": ' + variables.baselineViolations[0].map(k,
+        '(Forbidden reason: ' + k + ', field error list: [' + variables.baseline[0][k].join(', ') + '])').join('')
+---
+# Accepted deviations: POAM-064, POAM-065 and POAM-070. A new entry here needs
+# an exception there as well.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: pod-security-restricted-enforced
+  labels:
+    k8s-ops/pod-security-variables: "true"
+  annotations:
+    k8s-ops/report-as: pod-security-restricted-enforced/restricted-enforced
+spec:
+  validationActions:
+    - Audit
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          # The runner in gitlab-runner sets up its job pods itself.
+          values:
+            - kube-system
+            - falco
+            - monitoring
+            - isms-psa-probe
+            - gitlab-runner
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - pods
+          - pods/ephemeralcontainers
+  matchConditions:
+    - name: not-a-restore-test
+      expression: "!request.namespace.endsWith('-restore-test') && !request.namespace.endsWith('-rt-probe')"
+    # Velero's DaemonSet and the pods it starts for each volume
+    - name: not-a-velero-host-pod
+      expression: >-
+        request.namespace != 'velero' || !(
+          object.metadata.?labels[?'name'].orValue('') == 'node-agent'
+          || 'velero.io/pod-volume-backup' in object.metadata.?labels.orValue({})
+          || 'velero.io/pod-volume-restore' in object.metadata.?labels.orValue({}))
+    # Images that need root or extra capabilities
+    - name: not-an-accepted-deviation
+      expression: >-
+        !(object.metadata.?labels[?'app.kubernetes.io/name'].orValue('') in {
+          'automation': ['dnssrv-ansible', 'n8n-sandbox-ansible', 'proxmox-ansible', 'pve-audit'],
+          'gitlab': ['gitlab'],
+          'immich': ['immich'],
+          'mail': ['mailu'],
+          'nextcloud': ['clamav', 'collabora', 'elasticsearch', 'nextcloud'],
+          'open-webui': ['open-terminal', 'open-webui'],
+          'paperless': ['paperless']
+        }[?request.namespace].orValue([]))
+    - name: not-wazuh
+      expression: >-
+        request.namespace != 'wazuh' || !(object.metadata.?labels[?'app'].orValue('') in
+        ['wazuh-dashboard', 'wazuh-indexer', 'wazuh-manager', 'wazuh-setup', 'wazuh-syslog'])
+  variables: []
+  validations:
+    - expression: >-
+        variables.restrictedViolations[0].size() == 0
+        || (variables.restrictedViolations.size() > 1 && variables.restrictedViolations[1].size() > 0)
+      messageExpression: >-
+        'It violates PodSecurity "restricted:latest": ' + variables.restrictedViolations[0].map(k,
+        '(Forbidden reason: ' + k + ', field error list: ['
+        + (k in variables.restricted[0] && variables.restricted[0][k].size() > 0 ? variables.restricted[0][k] : variables.baseline[0][k]).join(', ')
+        + '])').join('')

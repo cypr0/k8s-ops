@@ -1,0 +1,54 @@
+---
+# CIS 5.1.6 — Ensure that Service Account Tokens are only mounted where
+# necessary (Kubescape C-0190). Broader than restrict-default-serviceaccount
+# (which is CIS 5.1.5, default-SA usage): this flags ANY Pod that leaves the
+# SA token automounted, regardless of which ServiceAccount it uses. A pod that
+# never calls the Kubernetes API should set automountServiceAccountToken:false.
+#
+# Audit-only and deliberately broad — Kyverno can't know which workloads
+# actually need API access, so this is visibility ("who still mounts a token")
+# rather than an enforceable rule.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: restrict-token-automount
+  annotations:
+    k8s-ops/report-as: restrict-token-automount/token-automount-disabled
+spec:
+  validationActions:
+    - Audit
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: true
+  # Evaluate real Pods only: the token volume exists in no Pod template.
+  autogen:
+    podControllers:
+      controllers: []
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: NotIn
+          values:
+            - kube-system
+            - falco
+            - monitoring
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - pods
+  validations:
+    # The volume the API server adds to a Pod when it mounts the token. It covers
+    # both places the mount can be turned off, Pod and ServiceAccount.
+    - expression: "!object.spec.?volumes.orValue([]).exists(v, v.name.startsWith('kube-api-access-'))"
+      message: >-
+        CIS 5.1.6: Pod leaves the ServiceAccount token automounted. If it
+        doesn't call the Kubernetes API, set
+        automountServiceAccountToken: false on the pod spec.

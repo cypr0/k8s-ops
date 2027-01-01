@@ -1,0 +1,63 @@
+---
+# CIS 5.6.3/5.6.4 — The default namespace should not be used. Already
+# proactively fixed once (the "echo" app moved out of targetNamespace:
+# default on 2026-07-04, see project memory project_cis_benchmark_review)
+# — this policy exists so a future regression gets caught by an audit
+# report instead of relying on manual review again.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: restrict-default-namespace
+  annotations:
+    k8s-ops/report-as: restrict-default-namespace/no-workloads-in-default
+spec:
+  validationActions:
+    - Audit
+  failurePolicy: Ignore
+  evaluation:
+    background:
+      enabled: true
+  matchConstraints:
+    namespaceSelector:
+      matchExpressions:
+        - key: kubernetes.io/metadata.name
+          operator: In
+          values:
+            - default
+    resourceRules:
+      - apiGroups:
+          - ""
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - configmaps
+          - pods
+          - secrets
+          - services
+      - apiGroups:
+          - apps
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - daemonsets
+          - deployments
+          - statefulsets
+      - apiGroups:
+          - batch
+        apiVersions:
+          - v1
+        operations:
+          - CREATE
+          - UPDATE
+        resources:
+          - cronjobs
+          - jobs
+  validations:
+    - expression: "false"
+      message: "CIS 5.6.3: the default namespace should not be used for application resources."
