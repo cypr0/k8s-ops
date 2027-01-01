@@ -1,7 +1,7 @@
 # Kyverno
 
 > **Namespace**  `kyverno` (workload namespace; the Flux Kustomization objects live in `security`, see `kubernetes/apps/security/kyverno/ks.yaml`)
-> **Source**     Helm chart `kyverno/kyverno` v3.8.1 from `https://kyverno.github.io/kyverno/` (`kubernetes/apps/security/kyverno/app/helmrepository.yaml`, `kubernetes/apps/security/kyverno/app/helmrelease.yaml`)
+> **Source**     Helm chart `kyverno/kyverno` v3.9.2 from `https://kyverno.github.io/kyverno/` (`kubernetes/apps/security/kyverno/app/helmrepository.yaml`, `kubernetes/apps/security/kyverno/app/helmrelease.yaml`)
 > **Hostname**   none — no HTTPRoute; Kyverno is only reachable as a `ValidatingWebhookConfiguration`/`MutatingWebhookConfiguration` target called by kube-apiserver, plus a Prometheus scrape target
 
 ## What it does here
