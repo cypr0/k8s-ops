@@ -27,7 +27,7 @@ spec:
     image:
       registry: docker.io
       repository: gitlab/gitlab-runner
-      tag: alpine-v19.5.1
+      tag: alpine-v19.7.0
 
     # Internal Service, not the public URL: no round trip through Envoy, and
     # the runner namespace's egress policy only needs the gitlab Service.
@@ -114,7 +114,7 @@ spec:
           [runners.kubernetes]
             namespace = "{{ .Release.Namespace }}"
             image = "docker.io/library/alpine:3.22"
-            helper_image = "docker.io/gitlab/gitlab-runner-helper:x86_64-v19.5.1"
+            helper_image = "docker.io/gitlab/gitlab-runner-helper:x86_64-v19.7.0"
             privileged = false
             allow_privilege_escalation = false
             automount_service_account_token = false
