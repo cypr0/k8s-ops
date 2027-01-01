@@ -47,11 +47,11 @@ spec:
               export NEXTCLOUD_REDIS_PASSWORD="$(cat /secrets/DRAGONFLY_PASSWORD)"
               child=""
               trap 'kill -TERM "$child" 2>/dev/null; wait "$child"; exit 0' TERM INT
-              # A worker keeps the settings it started with, so it is replaced
-              # every five minutes. During an upgrade the command fails until
-              # Nextcloud is ready again.
+              # A worker knows only the apps and settings it started with, so it is
+              # replaced every minute, as the manual recommends. During an upgrade
+              # the command fails until Nextcloud is ready again.
               while true; do
-                php /var/www/html/occ taskprocessing:worker --no-warnings --timeout=300 --interval=2 &
+                php /var/www/html/occ taskprocessing:worker --no-warnings --timeout=60 --interval=2 &
                 child=$!
                 wait "$child" || { echo "worker failed, next try in 15s"; sleep 15; }
               done

@@ -115,6 +115,8 @@ spec:
 
               echo "Configuring Assistant (OpenRouter)..."
               php /scripts/configure-assistant.php
+              # OpenRouter returns no subtitle formats, so this task would always fail.
+              php occ taskprocessing:task-type:set-enabled core:audio2text:subtitles 0
 
               echo "Post-install configuration complete."
           volumeMounts:

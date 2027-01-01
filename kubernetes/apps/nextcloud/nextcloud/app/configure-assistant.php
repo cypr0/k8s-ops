@@ -36,10 +36,23 @@ $wanted = ServiceConfig::fromArray(SERVICE_ID, [
 	'llm_extra_params' => '{"provider":{"zdr":true,"data_collection":"deny"}}',
 	// The default of 1000 cuts longer answers off.
 	'max_tokens' => 4000,
-	// Text only: no image, speech or audio models are connected.
-	'image_enabled' => false,
-	'stt_enabled' => false,
-	'tts_enabled' => false,
+	// The connector sends the demand above only with text requests. The models
+	// below therefore have to be ones that OpenRouter offers solely through
+	// providers without data retention. Compare before changing one:
+	// https://openrouter.ai/api/v1/models/<model>/endpoints
+	// https://openrouter.ai/api/v1/endpoints/zdr
+	'image_models' => ['microsoft/mai-image-2.7-flash'],
+	'stt_models' => ['mistralai/voxtral-mini-transcribe-3-1'],
+	'tts_models' => ['microsoft/mai-voice-2.1-flash'],
+	// Voices belong to the model. The names OpenAI uses are rejected.
+	'tts_voices' => [
+		'de-DE-Mia:MAI-Voice-2.1-Flash',
+		'de-DE-Klaus:MAI-Voice-2.1-Flash',
+		'en-GB-Emily:MAI-Voice-2.1-Flash',
+		'en-GB-Harry:MAI-Voice-2.1-Flash',
+	],
+	'default_tts_voice' => 'de-DE-Mia:MAI-Voice-2.1-Flash',
+	// The text model cannot listen. Spoken chats are transcribed first.
 	'multimodal_audio_enabled' => false,
 ]);
 
