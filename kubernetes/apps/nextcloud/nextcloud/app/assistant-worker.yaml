@@ -1,0 +1,116 @@
+---
+# Runs the AI tasks of Nextcloud Assistant. Without it they wait for the cron
+# job, which starts only every five minutes. Separate from the Nextcloud pod, so
+# a problem here never takes the web interface down.
+# https://docs.nextcloud.com/server/latest/admin_manual/ai/overview.html
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nextcloud-assistant-worker
+  namespace: nextcloud
+  annotations:
+    # The config file is a subPath mount, which never updates in a running pod.
+    reloader.stakater.com/auto: "true"
+spec:
+  # One task at a time per pod. Nextcloud recommends four for larger servers.
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: nextcloud
+      app.kubernetes.io/component: assistant-worker
+  template:
+    metadata:
+      labels:
+        # Selected by the CiliumNetworkPolicy `nextcloud`. The Service asks for
+        # component "app", so no web traffic comes here.
+        app.kubernetes.io/name: nextcloud
+        app.kubernetes.io/component: assistant-worker
+    spec:
+      automountServiceAccountToken: false
+      # A running answer may finish before the pod stops.
+      terminationGracePeriodSeconds: 120
+      # No fsGroup: see helmrelease.yaml.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          # Same image as in helmrelease.yaml.
+          image: docker.io/library/nextcloud:35.0.4-fpm-alpine@sha256:7482c7fdea7301b0b48b52a954a9bde5c88870118a6d7ac83993c23af8671cec
+          command:
+            - sh
+            - -c
+          args:
+            - |
+              set -u
+              export NEXTCLOUD_REDIS_PASSWORD="$(cat /secrets/DRAGONFLY_PASSWORD)"
+              child=""
+              trap 'kill -TERM "$child" 2>/dev/null; wait "$child"; exit 0' TERM INT
+              # A worker keeps the settings it started with, so it is replaced
+              # every five minutes. During an upgrade the command fails until
+              # Nextcloud is ready again.
+              while true; do
+                php /var/www/html/occ taskprocessing:worker --no-warnings --timeout=300 --interval=2 &
+                child=$!
+                wait "$child" || { echo "worker failed, next try in 15s"; sleep 15; }
+              done
+          env:
+            - name: NEXTCLOUD_REDIS_HOST
+              value: dragonfly.database.svc.cluster.local
+          resources:
+            requests:
+              cpu: 20m
+              memory: 96Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            runAsUser: 82
+            runAsGroup: 82
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities:
+              drop:
+                - "ALL"
+          volumeMounts:
+            - name: secrets
+              mountPath: /secrets
+              readOnly: true
+            - name: nextcloud-main
+              mountPath: /var/www
+              subPath: root
+            - name: nextcloud-main
+              mountPath: /var/www/html
+              subPath: html
+            - name: nextcloud-main
+              mountPath: /var/www/html/config
+              subPath: config
+            - name: nextcloud-config
+              mountPath: /var/www/html/config/local.config.php
+              subPath: local.config.php
+              readOnly: true
+            - name: nextcloud-main
+              mountPath: /var/www/html/custom_apps
+              subPath: custom_apps
+            - name: nextcloud-data
+              mountPath: /var/www/html/data
+              subPath: data
+      volumes:
+        - name: secrets
+          secret:
+            secretName: nextcloud-credentials
+            # Root owns the file and uid 82 reads it, as in post-install-job.yaml.
+            defaultMode: 0444
+            items:
+              - key: DRAGONFLY_PASSWORD
+                path: DRAGONFLY_PASSWORD
+        - name: nextcloud-config
+          configMap:
+            name: nextcloud-config
+        - name: nextcloud-main
+          persistentVolumeClaim:
+            claimName: nextcloud-pvc
+        - name: nextcloud-data
+          persistentVolumeClaim:
+            claimName: nextcloud-data-pvc
