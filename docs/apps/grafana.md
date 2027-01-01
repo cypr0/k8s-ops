@@ -18,7 +18,7 @@ See **Dashboards** below for how they are wired and, more importantly, how to ch
 ## Repo layout
 | File | Purpose |
 | --- | --- |
-| `kubernetes/apps/monitoring/grafana/app/helmrelease.yaml` | Chart version, image, autoscaling, datasources, dashboard providers, OIDC config, persistence |
+| `kubernetes/apps/monitoring/grafana/app/helmrelease.yaml` | Chart version, image, single instance, datasources, dashboard providers, OIDC config, persistence |
 | `kubernetes/apps/monitoring/grafana/dashboards/` | The dashboards kept in this repo, one directory per folder, assembled into ConfigMaps by `configMapGenerator` |
 | `kubernetes/apps/monitoring/grafana/app/helmrepository.yaml` | Upstream chart source (`grafana.github.io/helm-charts`) |
 | `kubernetes/apps/monitoring/grafana/app/externalsecret.yaml` | Admin credentials + OIDC client id/secret, from 1Password |
