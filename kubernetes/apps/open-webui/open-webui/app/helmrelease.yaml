@@ -97,20 +97,18 @@ spec:
               ENABLE_OLLAMA_API: "false"
               OPENAI_API_BASE_URL: https://openrouter.ai/api/v1
 
-              # Web search via self-hosted Firecrawl (kubernetes/apps/hermes-agent/
-              # firecrawl/), same backend hermes-agent's own web tool uses.
-              # Replaces the searxng sidecar, which was flaky.
+              # Tavily searches, Firecrawl (../../firecrawl/) reads the pages found.
+              # Firecrawl cannot search itself: it scrapes DuckDuckGo, which blocks
+              # the cluster as a bot. These values only seed a new database; on the
+              # running one workspace/workspace.yaml `config` sets them.
               ENABLE_WEB_SEARCH: "true"
               ENABLE_SEARCH_QUERY_GENERATION: "true"
               WEB_SEARCH_RESULT_COUNT: "5"
-              WEB_SEARCH_ENGINE: firecrawl
-              # app-template names Services "<release>-<service-key>" -- so
-              # firecrawl's HelmRelease (release "firecrawl", service key "api")
-              # produces Service "firecrawl-api" in the hermes-agent namespace.
-              FIRECRAWL_API_BASE_URL: http://firecrawl-api.hermes-agent.svc.cluster.local:3002
-              # Not a real secret: firecrawl runs with USE_DB_AUTHENTICATION=false
-              # (kubernetes/apps/hermes-agent/firecrawl/app/configmap.yaml), so it
-              # never validates this value -- open-webui just requires it non-empty.
+              WEB_SEARCH_ENGINE: tavily
+              WEB_LOADER_ENGINE: firecrawl
+              FIRECRAWL_API_BASE_URL: http://firecrawl-api.open-webui.svc.cluster.local:3002
+              # Not a real secret: Firecrawl runs without authentication, but
+              # open-webui needs a value here.
               FIRECRAWL_API_KEY: internal-unused
 
               ENABLE_WEBSOCKET_SUPPORT: "true"

@@ -1,7 +1,7 @@
 ---
 # yaml-language-server: $schema=https://raw.githubusercontent.com/fluxcd-community/flux2-schemas/main/helmrelease-helm-v2.json
 #
-# Self-hosted Firecrawl (web-search/scrape backend for open-webui) via bjw-s app-template, matching the pattern the
+# Self-hosted Firecrawl (reads web pages for open-webui's search) via bjw-s app-template, matching the pattern the
 # rest of this repo already uses for multi-container apps (e.g. open-webui's
 # app+searxng) instead of hand-rolled Deployments. Follows the official
 # Kubernetes reference architecture at
@@ -320,7 +320,7 @@ spec:
             playwright-service:
               - path: /tmp
       # Chromium crashes under load with the tiny default /dev/shm -- same
-      # fix hermes-agent's own browser tool already needed.
+      # fix other Chromium pods needed.
       playwright-dshm:
         type: emptyDir
         medium: Memory

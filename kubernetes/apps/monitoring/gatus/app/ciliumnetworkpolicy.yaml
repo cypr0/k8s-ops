@@ -151,10 +151,10 @@ spec:
         - ports:
             - port: "5678"
               protocol: TCP
-    # Firecrawl health check (hermes-agent namespace)
+    # Firecrawl health check (open-webui namespace)
     - toEndpoints:
         - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": hermes-agent
+            "k8s:io.kubernetes.pod.namespace": open-webui
       toPorts:
         - ports:
             - port: "3002"

@@ -36,7 +36,7 @@ manifests on 2026-12-27. Runbooks that are not about a single app:
 | Envoy Gateway | network | [envoy-gateway.md](envoy-gateway.md) |
 | external-secrets | security | [external-secrets.md](external-secrets.md) |
 | Falco & Falcosidekick | falco | [falco.md](falco.md) |
-| firecrawl | hermes-agent | [firecrawl.md](firecrawl.md) |
+| firecrawl | open-webui | [firecrawl.md](firecrawl.md) |
 | Fluent Bit | monitoring | [fluent-bit.md](fluent-bit.md) |
 | Flux Instance | flux-system | [flux-instance.md](flux-instance.md) |
 | flux-operator | flux-system | [flux-operator.md](flux-operator.md) |

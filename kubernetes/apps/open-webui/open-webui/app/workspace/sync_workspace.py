@@ -138,6 +138,7 @@ def main() -> None:
         db.commit()
 
     _sync_openai_connections(spec.get("openai_connections") or [])
+    _sync_config(spec.get("config") or {}, spec.get("config_from_secret") or {})
 
     log.info("Workspace sync OK")
 
@@ -325,6 +326,31 @@ def _reconcile_model_grants(
                 created_at=now,
             )
         )
+
+
+def _sync_config(values: dict, from_secret: dict) -> None:
+    """Write the settings rows listed in workspace.yaml. Rows that are not
+    listed stay as they are. Logs key names only, never a value.
+    """
+    wanted = {**values, **{key: _env(name) for key, name in from_secret.items()}}
+    if not wanted:
+        return
+    import asyncio
+
+    from open_webui.models.config import Config
+
+    unknown = sorted(set(wanted) - set(Config.DEFAULTS))
+    if unknown:
+        log.error("Unknown settings in workspace.yaml: %s", ", ".join(unknown))
+        sys.exit(1)
+
+    async def run() -> None:
+        changed = {k: v for k, v in wanted.items() if await Config.get(k) != v}
+        if changed:
+            await Config.upsert(changed)
+        log.info("Settings changed: %s", ", ".join(sorted(changed)) or "none")
+
+    asyncio.run(run())
 
 
 def _sync_openai_connections(entries: list) -> None:

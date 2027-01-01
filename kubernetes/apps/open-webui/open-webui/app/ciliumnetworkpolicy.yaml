@@ -149,12 +149,10 @@ spec:
               protocol: TCP
             - port: "80"
               protocol: TCP
-    # Firecrawl's api service (kubernetes/apps/hermes-agent/firecrawl/),
-    # this app's web search backend -- same target hermes-agent's own CNP
-    # already allows (app.kubernetes.io/name: firecrawl, verified live there).
+    # Firecrawl's api service (../../firecrawl/): reads the pages a search finds
     - toEndpoints:
         - matchLabels:
-            "k8s:io.kubernetes.pod.namespace": hermes-agent
+            "k8s:io.kubernetes.pod.namespace": open-webui
             app.kubernetes.io/name: firecrawl
             app.kubernetes.io/controller: api
       toPorts:
