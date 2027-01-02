@@ -10,8 +10,8 @@ kind: CronJob
 metadata:
   name: backup-copy
 spec:
-  # Saturday noon: the nightly backups are done, the restore test is on Sunday.
-  schedule: "0 12 * * 6"
+  # Noon: the nightly backups and their retries are mostly done.
+  schedule: "0 12 * * *"
   timeZone: Europe/Berlin
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3

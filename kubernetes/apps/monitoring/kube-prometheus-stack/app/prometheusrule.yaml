@@ -264,11 +264,11 @@ spec:
       rules:
         - alert: BackupCopyStale
           annotations:
-            description: 'No complete protected copy of the backups for over 9 days. Check `kubectl -n automation logs -l app.kubernetes.io/name=backup-copy --tail=60`. "FAIL the key may" means the key at the provider has too many rights (docs/apps/backup-copy.md).'
+            description: 'No complete protected copy of the backups for over 3 days. Check `kubectl -n automation logs -l app.kubernetes.io/name=backup-copy --tail=60`. "FAIL the key may" means the key at the provider has too many rights (docs/apps/backup-copy.md).'
             summary: The protected backup copy is overdue.
           expr: |
-            time() - kube_cronjob_status_last_successful_time{namespace="automation", cronjob="backup-copy"} > 777600
-            or (time() - kube_cronjob_created{namespace="automation", cronjob="backup-copy"} > 777600
+            time() - kube_cronjob_status_last_successful_time{namespace="automation", cronjob="backup-copy"} > 259200
+            or (time() - kube_cronjob_created{namespace="automation", cronjob="backup-copy"} > 259200
               unless on (namespace, cronjob) kube_cronjob_status_last_successful_time{namespace="automation", cronjob="backup-copy"})
           for: 30m
           labels:

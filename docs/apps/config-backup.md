@@ -53,7 +53,7 @@ System › Configuration › Backups › Git:
 - **The bucket needs its own name** (`k8s-config-backup`): Velero marks its storage location unavailable when it finds foreign top-level folders.
 - **The Proxmox host key is pinned** in `scripts/known_hosts_pve`. After a reinstall of the host it has to be replaced there.
 - **An empty `/etc/pve` is an error.** Without a running `pve-cluster` the directory is empty, so the fetch stage refuses an archive without VM definitions and `storage.cfg`.
-- The bucket is part of the weekly protected copy ([backup-copy.md](backup-copy.md)).
+- The bucket is part of the daily protected copy ([backup-copy.md](backup-copy.md)).
 - Objects are never deleted; the OPNsense copies add up to roughly 60 MB a year.
 
 ## Common operations
