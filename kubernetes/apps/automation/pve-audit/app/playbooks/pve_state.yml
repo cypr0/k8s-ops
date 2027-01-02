@@ -72,12 +72,14 @@ pve_vms:
   "100":
     config:
       name: secsrv
-      balloon: "4096"
       boot: order=scsi0;ide2
       cores: "4"
       cpu: host,flags=+aes
       ide2: zfs-isos:iso/OPNsense-26.1.6-dvd-amd64.iso,media=cdrom,size=2172402K
-      memory: "8192"
+      # Fixed, no ballooning: the host is above 80 % memory use, so PVE had
+      # shrunk the firewall to 4 GB and Suricata was killed while it reloaded
+      # its rules (2027-01-02).
+      memory: "12288"
       startup: order=1,up=90
       net0: virtio=BC:24:11:E0:EC:2E,bridge=vmbr0,firewall=1,queues=8
       net1: virtio=BC:24:11:06:FB:FE,bridge=vmbr1,firewall=1,queues=8
