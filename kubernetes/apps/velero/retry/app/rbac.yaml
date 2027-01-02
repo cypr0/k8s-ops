@@ -8,7 +8,7 @@ automountServiceAccountToken: true
 ---
 # Read the schedules and their backups, and create one Backup. Deliberately
 # enumerated rather than wildcarded: the restrict-rbac-least-privilege
-# ClusterPolicy rejects `*` in resources or verbs.
+# policy rejects `*` in resources or verbs.
 #
 # No delete anywhere. A retry only ever adds a Backup; removing one is left to
 # Velero's own expiry, which also has to delete the data from the object

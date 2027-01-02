@@ -182,12 +182,6 @@
       allowedVersions: "<9",
     },
     {
-      description: "kyverno: hold on chart 3.9.x (app 1.19) until the policies are ValidatingPolicy. 1.20 no longer enforces ClusterPolicy, and its chart refuses the upgrade while there are any.",
-      matchDatasources: ["helm"],
-      matchPackageNames: ["kyverno"],
-      allowedVersions: "<3.10",
-    },
-    {
       description: "velero-plugin-for-aws: needs manual verification against Intercolo S3 before any bump (past silent regression broke uploads, see kubernetes/apps/velero/app/helmrelease.yaml)",
       matchPackageNames: ["velero/velero-plugin-for-aws"],
       enabled: false,
