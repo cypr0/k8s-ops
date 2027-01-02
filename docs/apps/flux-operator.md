@@ -10,7 +10,7 @@ The operator that installs and upgrades the actual Flux controllers (source-cont
 ## Architecture at a glance
 - **Depends on:** nothing in-cluster — installed at bootstrap by `bootstrap/helmfile/apps.yaml`, then reconciled by the `cluster-apps` root Kustomization (`kubernetes/flux/cluster/ks.yaml`), same as every other top-level app.
 - **Depended on by:** `flux-instance`, explicitly — its Kustomization declares `dependsOn: [name: flux-operator]` (`kubernetes/apps/flux-system/flux-instance/ks.yaml`). So the chain is flux-operator → flux-instance. Since flux-operator renders the actual Flux controllers, a broken flux-operator stalls reconciliation cluster-wide (though an already-running Flux control plane can keep functioning even if the operator itself is temporarily down — it manages the controllers, it isn't in their runtime path).
-- Also referenced by name in `kubernetes/apps/security/kyverno/policies/clusterpolicy-rbac-cluster-admin.yaml`, which allowlists the `flux-operator` ServiceAccount (alongside `kustomize-controller` and `helm-controller`) as the only ones permitted to bind `cluster-admin` — a deliberate, reviewed exception to the CIS 5.1.1 "no cluster-admin bindings" check, not an oversight.
+- Also referenced by name in `kubernetes/apps/security/kyverno/policies/validatingpolicy-rbac-cluster-admin.yaml`, which allowlists the `flux-operator` ServiceAccount (alongside `kustomize-controller` and `helm-controller`) as the only ones permitted to bind `cluster-admin` — a deliberate, reviewed exception to the CIS 5.1.1 "no cluster-admin bindings" check, not an oversight.
 
 ## Repo layout
 | File | Purpose |

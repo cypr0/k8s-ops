@@ -37,6 +37,14 @@ spec:
       backgroundScan:
         backgroundScanInterval: 2h
 
+    # The chart leaves the finished migration job behind after every upgrade. It
+    # gets its token as a projected volume, so that the pod does not count as a
+    # finding of restrict-token-automount.
+    crds:
+      migration:
+        serviceAccount:
+          automountServiceAccountToken: false
+
     # Control-plane nodes here run kube-apiserver + etcd + controller-manager
     # + scheduler on 4GB of RAM each, with basically no headroom (confirmed
     # live: the Talos OOM controller was killing cgroups on a CP node during

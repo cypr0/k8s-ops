@@ -1,7 +1,7 @@
 ---
 # Grants Kyverno's controllers read access to CiliumNetworkPolicies so the
-# `require-network-policy` ClusterPolicy's context.apiCall can resolve (it was
-# erroring with "permission denied" on /apis/cilium.io/... at both admission
+# `require-network-policy` policy can count them (without it, it errors
+# with "permission denied" on /apis/cilium.io/... at both admission
 # and background/report scan time). Aggregated into all three controller roles
 # via Kyverno's documented aggregate-to-* labels.
 apiVersion: rbac.authorization.k8s.io/v1

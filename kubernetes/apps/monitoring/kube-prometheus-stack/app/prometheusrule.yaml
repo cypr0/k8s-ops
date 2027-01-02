@@ -361,7 +361,7 @@ spec:
             severity: warning
     # A refused pod is otherwise only an event of its ReplicaSet or Job. The
     # second half covers a counter that did not exist 30m ago, for which
-    # increase() is 0. ValidatingPolicy counts in a metric of its own.
+    # increase() is 0.
     - name: kyverno
       rules:
         - alert: KyvernoPodBlocked
@@ -369,10 +369,6 @@ spec:
             description: 'Kyverno refused a resource in {{ $labels.resource_namespace }} because of {{ $labels.policy_name }}. See `kubectl -n {{ $labels.resource_namespace }} get events`.'
             summary: Kyverno blocked a workload.
           expr: |-
-            sum by (policy_name, resource_namespace) (increase(kyverno_policy_results_total{policy_validation_mode="enforce", rule_result="fail", rule_execution_cause="admission_request", dry_run="false"}[30m])) > 0
-            or
-            sum by (policy_name, resource_namespace) (kyverno_policy_results_total{policy_validation_mode="enforce", rule_result="fail", rule_execution_cause="admission_request", dry_run="false"} unless kyverno_policy_results_total{policy_validation_mode="enforce", rule_result="fail", rule_execution_cause="admission_request", dry_run="false"} offset 30m) > 0
-            or
             sum by (policy_name, resource_namespace) (increase(kyverno_validating_policy_results_total{policy_validation_mode="Deny", result="fail", execution_cause="admission_request"}[30m])) > 0
             or
             sum by (policy_name, resource_namespace) (kyverno_validating_policy_results_total{policy_validation_mode="Deny", result="fail", execution_cause="admission_request"} unless kyverno_validating_policy_results_total{policy_validation_mode="Deny", result="fail", execution_cause="admission_request"} offset 30m) > 0

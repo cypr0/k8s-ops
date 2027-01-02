@@ -43,5 +43,5 @@ spec:
     namespace: flux-system
   targetNamespace: kyverno
   timeout: 5m
-  # ClusterPolicy CRD health status not consistently recognized by Flux
+  # Policy health status not consistently recognized by Flux
   wait: false
