@@ -300,7 +300,7 @@ spec:
       # start.py only copies /overrides into rspamd's local.d at container
       # start, so a config-only change would otherwise never take effect.
       podAnnotations:
-        k8s-ops/rspamd-config-revision: "2"
+        k8s-ops/rspamd-config-revision: "3"
       # rspamd resolves through its own unbound sidecar (initContainers
       # below), not cluster DNS. Two independent reasons, both confirmed
       # live 2026-10-17:
@@ -464,10 +464,31 @@ spec:
           # (PayPal) are legitimate senders found in the mailboxes. Amazon
           # and Apple are left out: their real mail also comes from
           # primevideo.com/medallia.com.
+          # Extended 2027-01-02: BBBank, Sparda, PSD, DHL and Wuerth, and
+          # names that carry a fake address ("BB ... <info@bbbank.de>"
+          # <someone@unrelated.example>), which the old pattern skipped.
+          # Rechecked on 24,511 messages: 23 hits, all phishing.
           BRAND_NAME_SPOOF {
-            re = "From=/^[^<@]*\\b(?:elster|finanzamt|bundeszentralamt|postbank|sparkasse|volksbank(?:en)?|raiffeisenbank|commerzbank|deutsche bank|dkb|n26|comdirect|consorsbank|santander|targobank|hypovereinsbank|ing-diba|paypal|klarna|telekom|netflix)\\b[^<]*</i{header} & !From=/@(?:[\\w-]+\\.)*(?:elster|finanzamt|bzst|postbank|sparkasse|volksbank|vrbank|voba|raiffeisen|atruvia|commerzbank|deutsche-bank|db|dkb|n26|comdirect|consorsbank|santander|targobank|hypovereinsbank|hvb|ing|paypal|xoom|klarna|telekom|t-online|netflix|f-i|ipsos-cx)[\\w-]*\\.[a-z.]+>?\\s*$$/i{header}";
+            re = "From=/^.*\\b(?:elster|finanzamt|bundeszentralamt|postbank|sparkasse|volksbank(?:en)?|raiffeisenbank|commerzbank|deutsche bank|dkb|n26|comdirect|consorsbank|santander|targobank|hypovereinsbank|ing-diba|paypal|klarna|telekom|netflix|bb ?bank|sparda(?:-bank)?|psd bank|dhl|w(?:ü|ue?)rth(?: group)?)\\b.*<[^<>]+>\\s*$$/i{header} & !From=/@(?:[\\w-]+\\.)*(?:elster|finanzamt|bzst|postbank|sparkasse|volksbank|vrbank|voba|raiffeisen|atruvia|commerzbank|deutsche-bank|db|dkb|n26|comdirect|consorsbank|santander|targobank|hypovereinsbank|hvb|ing|paypal|xoom|klarna|telekom|t-online|netflix|f-i|ipsos-cx|bbbank|sparda|psd|dhl|deutschepost|wuerth)[\\w-]*\\.[a-z.]+>?\\s*$$/i{header}";
             score = 8.0;
             description = "Bank/authority/payment brand in the From name, foreign sender domain";
+          }
+          # "Rechnung zu Ihre Wurth Group", "Rechnung zu Ihre
+          # Telekom_Rechnung_...": one campaign with a ZIP download, sent
+          # through hacked but otherwise clean German mailboxes.
+          FAKE_INVOICE_SUBJECT {
+            re = "Subject=/^Rechnung zu Ihre\\b/i{header}";
+            score = 6.0;
+            description = "Broken German subject of a fake-invoice campaign";
+          }
+          # Links to throwaway domains: booking phishing with real names and
+          # travel dates, sent through hacked university mailboxes
+          # (stay-spot.sbs, inn-travel.cfd). No other stored message links
+          # to one of these three TLDs.
+          THROWAWAY_TLD_URL {
+            re = "/^https?:\\/\\/[^\\/?#]+\\.(?:sbs|cfd|icu)(?:[\\/?#:]|$$)/i{url}";
+            score = 5.5;
+            description = "Links to a TLD used only by phishing here";
           }
           # Throwaway product-spam domains, mostly arriving through the UniBw
           # forward (coust-wels.baby, beauty-room.bond, doitnow.lat). None

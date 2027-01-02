@@ -21,12 +21,10 @@ spec:
       mailu-redis:
         replicas: 1
         pod:
-          annotations:
-            # Greylisting/quota/ratelimit counters only -- disposable,
-            # already documented below as fail-open on a pod restart. Not
-            # worth Velero's fs-backup time/storage, same reasoning as
-            # hermes-agent's scratch emptyDirs.
-            backup.velero.io/backup-volumes-excludes: tmp
+          securityContext:
+            # Lets uid 999 write to the NFS volume. The recursive chown on
+            # every start is harmless here: the volume holds one file.
+            fsGroup: 999
         containers:
           app:
             image:
@@ -38,8 +36,13 @@ spec:
               # externalRedis has no password/auth field) — network
               # isolation via ciliumnetworkpolicy.yaml is the only control
               # here, same trust model the chart's own bundled Redis has.
+              # RDB snapshot after 15 min with 1 change or 5 min with 100,
+              # plus one on every clean shutdown -- see persistence below.
               - --save
-              - ""
+              - "900"
+              - "1"
+              - "300"
+              - "100"
               - --appendonly
               - "no"
             resources:
@@ -76,9 +79,15 @@ spec:
           redis:
             port: 6379
     persistence:
-      # Greylisting/quota/ratelimit counters only — disposable, resets to
-      # empty (fail-open, not fail-closed) on a pod restart.
-      tmp:
-        type: emptyDir
+      # NOT only greylisting/ratelimit counters: rspamd also keeps its Bayes
+      # classifier and the local fuzzy hashes here. On an emptyDir every
+      # Redis bump wiped them, and Bayes is off below 200 learned mails per
+      # class. Found 2027-01-02: 12 spam learned instead of 252, no BAYES
+      # symbol in the last 200 scans.
+      data:
+        type: persistentVolumeClaim
+        storageClass: zfs-nfs
+        accessMode: ReadWriteOnce
+        size: 1Gi
         globalMounts:
           - path: /data
